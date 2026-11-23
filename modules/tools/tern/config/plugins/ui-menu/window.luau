@@ -43,6 +43,11 @@ local TWEAKS = {
 		layer = true,
 	},
 	{
+		id = "theme-fonts",
+		label = "Use theme fonts",
+		group = "Look layers",
+	},
+	{
 		id = "attention",
 		label = "status dot attention colours",
 		group = "Chrome",
@@ -466,11 +471,27 @@ local function live(t)
 	return true
 end
 
+local function fonts(css: string): string
+	return (css:gsub("(%-%-([%w-]+)%s*:)([^;{}]*);", function(head, name, value)
+		local base = name == "sans" or name == "mono"
+		if not base and not name:match("%-sans$") and not name:match("%-mono$") and not name:match("%-font$") then
+			return nil
+		end
+		if on["theme-fonts"] then
+			return if base then head .. value:gsub("%s*!important%s*$", "") .. " !important;" else nil
+		end
+		return if base then "" elseif name:match("mono") or name:match("code") then head .. " var(--mono);" else head .. " var(--sans);"
+	end))
+end
+
 local shown = {}
 local function paint(from: number?, to: number?)
 	for index = from or 1, to or #TWEAKS do
 		local t = TWEAKS[index]
 		local own = snippet(t)
+		if own and t.layer then
+			own = fonts(own)
+		end
 		if own then
 			local text = if live(t) then own else ""
 			if shown[t.id] ~= text then
