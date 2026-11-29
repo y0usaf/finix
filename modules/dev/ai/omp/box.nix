@@ -873,6 +873,8 @@
       startup:
         setupWizard: false
         checkUpdate: false
+      plan:
+        enabled: false
       advisor:
         enabled: false
       spelling:
@@ -917,6 +919,8 @@
           enabled: true
           thresholdMs: 3600000
         js: false
+      plan:
+        enabled: false
       todo:
         enabled: false
       grep:

@@ -785,6 +785,7 @@ in {
           debug.enabled = false;
           exa.enabled = false;
           hideThinkingBlock = true;
+          plan.enabled = false;
           todo.enabled = false;
           grep.enabled = false;
           glob.enabled = false;
@@ -838,6 +839,10 @@ in {
             "tools.ts"
           ];
         };
+      };
+      ".omp/agent/keybindings.yml" = {
+        generator = lib.generators.toYAML {};
+        value."app.plan.toggle" = [];
       };
       ".omp/agent/work-fold.json" = {
         generator = toJSON;
