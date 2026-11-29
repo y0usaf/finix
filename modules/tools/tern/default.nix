@@ -25,6 +25,17 @@
     '';
   };
 
+  serveHelp = ''
+    if [ "''${1:-}" = serve ]; then
+      case "''${2:-}" in
+        -h | --help)
+          printf '%s\n' 'usage: tern serve [--control EP] [--out DIR] [ARGS]' 'A headless session on control endpoint EP (default /tmp/tern.sock) until `tern ctl quit`; `tern help dev` has the rest.'
+          exit 0
+          ;;
+      esac
+    fi
+  '';
+
   tern = pkgs.stdenv.mkDerivation {
     pname = "tern";
     inherit version src;
@@ -45,7 +56,7 @@
     installPhase = ''
       runHook preInstall
       install -Dm755 tern $out/bin/tern
-      wrapProgram $out/bin/tern --prefix GIO_EXTRA_MODULES : ${pkgs.glib-networking}/lib/gio/modules --prefix PATH : ${lib.makeBinPath [pkgs.bubblewrap]}
+      wrapProgram $out/bin/tern --prefix GIO_EXTRA_MODULES : ${pkgs.glib-networking}/lib/gio/modules --prefix PATH : ${lib.makeBinPath [pkgs.bubblewrap]} --run ${lib.escapeShellArg serveHelp}
       runHook postInstall
     '';
 

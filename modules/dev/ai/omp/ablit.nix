@@ -108,6 +108,16 @@
   inklingUrl = "http://127.0.0.1:${toString inkling.port}";
   inkling-ingine = import ../../../../pkgs/inkling-ingine.nix {inherit pkgs;};
 
+  helpAt = arg: usage: ''
+    case "${arg}" in
+      -h | --help)
+        printf '%s\n' ${lib.escapeShellArg usage}
+        exit 0
+        ;;
+    esac
+  '';
+  help = helpAt "\${1:-}";
+
   ephemeralTernPrelude = ''
     if [ -n "''${TERN_PANE:-}" ] && [ -z "''${OMP_ABLIT_EPHEMERAL_TERM:-}" ] && [ -z "''${OMP_ABLIT_INLINE:-}" ] && [ -n "''${WAYLAND_DISPLAY:-}" ] && [ -t 0 ] && [ -t 1 ] && command -v tern >/dev/null 2>&1; then
       ephemeral=$(mktemp -d "''${XDG_RUNTIME_DIR:-/tmp}/omp-ablit-term.XXXXXX")
@@ -177,6 +187,7 @@
       name = binName;
       runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.jq pkgs.llama-cpp];
       text = ''
+        ${help "usage: ${binName} [omp args...]\nStarts ${spec.name} with llama-server on 127.0.0.1:${toString spec.port} (fetching it once), then omp in omp-box against it."}
         ${ephemeralTernPrelude}
         dir=${dir}
         file="$dir/${spec.file}"
@@ -295,6 +306,7 @@
     name = "omp-ablit-inkling";
     runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.jq inkling-ingine];
     text = ''
+      ${help "usage: omp-ablit-inkling [omp args...]\nStarts ${inkling.name} with ingine-serve on ${inklingUrl} (fetching it once), then omp in omp-box against it."}
       ${ephemeralTernPrelude}
       model_dir=${dir}/${inkling.subdir}
       url=${inklingUrl}
@@ -475,6 +487,11 @@
     name = "omp-ablit";
     runtimeInputs = [pkgs.coreutils pkgs.jq];
     text = ''
+      help_arg=''${1:-}
+      case "$help_arg" in
+        inkling | gemma | qwen) help_arg=''${2:-} ;;
+      esac
+      ${helpAt "$help_arg" "usage: omp-ablit [inkling|gemma|qwen] [omp args...]\nStarts the chosen local model, then omp in omp-box against it; with no choice it asks on a terminal, else takes ${selector.defaultChoice}."}
       ${ephemeralTernPrelude}
       choice=""
       case "''${1:-}" in
