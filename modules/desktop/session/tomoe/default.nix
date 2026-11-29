@@ -377,7 +377,7 @@
         drag-shader = "${./shaders/radiant-drag.glsl}";
       };
       lisp = ./lisp/rail-radiant-kinetic.lisp;
-      description = "cel-shaded kinetic energy rail: a 34 px seam carrying a central strut and slim faceted spine with clock, CPU, memory, shader-animated focus/voice core, GPU, VRAM and date cells, compact cel-shaded bar strips on no-seam/focal-frame layouts, cel-shaded window title tabs and focus notches, a diagonal-banded opaque backdrop with mode wipe, an animated kinetic flow overlay for L/R focus switches, vertical stack slides and real level-history voice waves, and a per-window kinetic drag shader.";
+      description = "cel-shaded kinetic energy rail: a 64 px seam carrying a central strut and 44 px high-contrast spine with clock, CPU, memory, shader-animated focus/voice core, GPU, VRAM and date cells, snug 48 px cel-shaded bar strips on no-seam/focal-frame layouts, a diagonal-banded opaque backdrop with mode wipe, an animated kinetic flow overlay for directional focus switches, glides and real level-history voice waves, and a per-window kinetic drag shader.";
     }
     {
       name = "thread";

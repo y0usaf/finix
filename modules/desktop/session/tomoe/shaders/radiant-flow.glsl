@@ -59,7 +59,7 @@ float sd_chevron(vec2 q, float ang, float scale) {
     float sa = sin(-ang);
     vec2 rq = vec2(ca * qs.x - sa * qs.y, sa * qs.x + ca * qs.y);
     vec2 sq = vec2(rq.x, abs(rq.y));
-    return sd_triangle(sq, vec2(5.4, 0.0), vec2(-4.2, 5.4), vec2(-1.4, 0.0)) * scale;
+    return sd_triangle(sq, vec2(6.2, 0.0), vec2(-4.8, 6.2), vec2(-1.6, 0.0)) * scale;
 }
 
 vec4 winBox(int i, vec2 orig) {
@@ -72,10 +72,10 @@ bool winShown(int i) {
     return i >= 0 && i < iWindowCount && iWindow[i].z > 1.0 && iWindow[i].w > 1.0;
 }
 
-float winDocked(int i, vec4 b, bool allowVertSlide) {
+float winDocked(int i, vec4 b, bool allowGlide) {
+    if (allowGlide) return 1.0;
     vec2 rest = vec2(D(40 + i * 2), D(41 + i * 2));
     if (rest.x < -5000.0) return 1.0;
-    if (allowVertSlide && abs(b.x - rest.x) < 6.0) return 1.0;
     return 1.0 - sm(2.0, 22.0, length(b.xy - rest));
 }
 
@@ -120,6 +120,17 @@ vec2 perimFromEdgeY(vec2 p, vec4 b, float vDir) {
     return vec2(q, 0.5 * P);
 }
 
+vec2 perimFromEdgeX(vec2 p, vec4 b, float hDir) {
+    float w = max(b.z - b.x, 1.0);
+    float h = max(b.w - b.y, 1.0);
+    float P;
+    float u = perimCoord(p, b, P);
+    float uStart = (hDir >= 0.0) ? (2.0 * w + h + 0.5 * h) : (w + 0.5 * h);
+    float du = abs(u - uStart);
+    float q = min(du, P - du);
+    return vec2(q, 0.5 * P);
+}
+
 float sampleVoiceHistIdx(float idx) {
     if (idx <= -1.0 || idx >= 15.5) return 0.0;
     if (idx < 0.0) {
@@ -150,11 +161,11 @@ void over(inout vec3 dstRgb, inout float dstA, vec3 srcRgb, float srcA) {
     dstA = a + dstA * (1.0 - a);
 }
 
-vec4 shadeArmor(vec2 p, vec4 box, float winR, float dOuter, float dWin, float dSpine,
+vec4 shadeArmor(vec2 p, vec4 box, float winR, float dOuter, float dWin, float dOcc,
                 float outerInkW, float innerInkW, vec3 cHi, vec3 cMid, vec3 cLo,
                 vec3 cSpec, vec3 cInset, vec3 ink, float maskA) {
     if (dOuter > 1.0 || maskA <= 0.001) return vec4(0.0);
-    float cov = (1.0 - sm(-0.6, 0.6, dOuter)) * sm(-0.6, 0.6, dWin) * sm(-1.8, -0.4, dSpine) * maskA;
+    float cov = (1.0 - sm(-0.6, 0.6, dOuter)) * sm(-0.6, 0.6, dWin) * sm(-1.8, -0.4, dOcc) * maskA;
     if (cov <= 0.001) return vec4(0.0);
 
     vec2 u = clamp((p - box.xy) / max(box.zw - box.xy, vec2(1.0)), 0.0, 1.0);
@@ -173,6 +184,54 @@ vec4 shadeArmor(vec2 p, vec4 box, float winR, float dOuter, float dWin, float dS
     float innerInk = 1.0 - sm(innerInkW - 0.5, innerInkW + 0.5, dWin);
     vec3 rgb = mix(fill, ink, max(outerInk, innerInk));
     return vec4(rgb, cov);
+}
+
+vec4 shadeCore(vec2 p, vec2 center, vec2 halfSz, float coreR, float vPulse,
+               float arrowFrom, float arrowTo, float arrowRotStart, float arrowRotDur,
+               vec3 iceSpec, vec3 voiceHi, vec3 voiceMid, vec3 voiceLo, vec3 ink) {
+    vec4 coreInner = vec4(center.x - halfSz.x, center.y - halfSz.y,
+                          center.x + halfSz.x, center.y + halfSz.y);
+    float dCore = sd_rbox(p, coreInner, coreR);
+    if (dCore >= 0.8) return vec4(0.0);
+
+    vec3 cRgb = vec3(0.0);
+    float cA = 0.0;
+    float coreClip = 1.0 - sm(-0.6, 0.6, dCore);
+
+    if (vPulse > 0.004) {
+        vec2 cp = (p - center) / max(halfSz, vec2(1.0));
+        float cr = length(cp);
+        vec3 vFill = (cr < 0.35) ? voiceHi : ((cr < 0.72) ? voiceMid : voiceLo);
+        over(cRgb, cA, vFill, coreClip * clamp(vPulse * 1.15, 0.0, 0.92));
+    }
+
+    float dtRot = iTime - arrowRotStart;
+    bool rotActive = (arrowRotStart > -1e4) && (dtRot >= 0.0) && (dtRot < arrowRotDur);
+    float tRot = rotActive ? clamp(dtRot / arrowRotDur, 0.0, 1.0) : 1.0;
+    float ang = rotActive ? mix(arrowFrom, arrowTo, easeKinetic(tRot)) : arrowTo;
+    float rotPop = rotActive ? (0.14 * sin(tRot * PI)) : 0.0;
+    float arrowScale = 1.0 + 0.28 * clamp(vPulse, 0.0, 1.0) + rotPop;
+
+    vec2 aq = p - center;
+    float dHi = sd_chevron(aq - vec2(1.1, 1.3), ang, arrowScale);
+    float hiCov = (1.0 - sm(-0.5, 0.5, dHi)) * coreClip;
+    if (hiCov > 0.002) {
+        over(cRgb, cA, iceSpec, hiCov * 0.78);
+    }
+
+    float dArr = sd_chevron(aq, ang, arrowScale);
+    float arrCov = (1.0 - sm(-0.5, 0.5, dArr)) * coreClip;
+    if (arrCov > 0.002) {
+        float energyGlow = clamp(max(vPulse * 1.15, rotPop * 3.5), 0.0, 1.0);
+        vec3 aCol = ink;
+        if (energyGlow > 0.03 && dArr < -1.3) {
+            float innerMask = 1.0 - sm(-2.2, -1.2, dArr);
+            vec3 eCol = (vPulse > 0.04) ? mix(voiceHi, iceSpec, sm(0.35, 0.85, vPulse)) : iceSpec;
+            aCol = mix(ink, eCol, innerMask * energyGlow * 0.90);
+        }
+        over(cRgb, cA, aCol, arrCov);
+    }
+    return vec4(clamp(cRgb, 0.0, 1.0), clamp(cA, 0.0, 1.0));
 }
 
 void drawStar(inout vec3 outRgb, inout float outA, vec2 gp, float starSz, float dAllWin,
@@ -225,6 +284,14 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float vDir = (D(65) >= 0.0) ? 1.0 : -1.0;
     float vOldCy = D(66);
     float vNewCy = D(67);
+    float layoutMoveEnd = D(68);
+    float hDir = (D(69) >= 0.0) ? 1.0 : -1.0;
+    bool hasBarCore = D(70) > 0.5;
+    vec2 barCorePos = vec2(D(71), D(72));
+    vec4 botBarBox = vec4(D(73), D(74), D(75), D(76));
+    vec4 topBarBox = vec4(D(77), D(78), D(79), D(80));
+    bool hasBotBar = botBarBox.z > botBarBox.x + 1.0;
+    bool hasTopBar = topBarBox.z > topBarBox.x + 1.0;
 
     vec3 ink = vec3(0.024, 0.035, 0.071);
     vec3 shadowCol = vec3(0.016, 0.027, 0.059);
@@ -256,51 +323,30 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float vPeakClean = sm(0.008, 0.035, vPeak) * vPeak * max(sm(0.01, 0.04, vLevel), vPeakDecay);
     float vAmp = vEnv * clamp(max(vLevelClean, vPeakClean * 0.65) * 1.25, 0.0, 1.35);
 
-    float dSpine = hasSpine ? sd_rbox(p, spineBox, 7.0) : 1e6;
+    float dSpine = hasSpine ? sd_rbox(p, spineBox, 8.0) : 1e6;
+    float dBotBar = hasBotBar ? sd_rbox(p, botBarBox, 8.0) : 1e6;
+    float dTopBar = hasTopBar ? sd_rbox(p, topBarBox, 8.0) : 1e6;
+    float dBars = min(dBotBar, dTopBar);
+    float dOcc = min(dSpine, dBars);
 
-    if (hasSpine && dSpine < -1.2) {
-        vec4 coreInner = vec4(spineCx - 10.0, coreY - 17.0, spineCx + 10.0, coreY + 17.0);
-        float dCore = sd_rbox(p, coreInner, 6.0);
-        if (dCore < 0.8) {
-            vec3 cRgb = vec3(0.0);
-            float cA = 0.0;
-            float coreClip = 1.0 - sm(-0.6, 0.6, dCore);
-            float vPulse = vEnv * vLevelClean;
+    float wipeStart = D(22);
+    float wipeDur = max(D(23), 0.05);
+    float wipeActive = D(57);
+    float wt = clamp((iTime - wipeStart) / wipeDur, 0.0, 1.0);
+    bool wiping = (wipeActive > 0.5) && (iTime >= wipeStart) && (wt < 1.0);
 
-            if (vPulse > 0.004) {
-                vec2 cp = (p - vec2(spineCx, coreY)) / vec2(10.0, 17.0);
-                float cr = length(cp);
-                vec3 vFill = (cr < 0.35) ? voiceHi : ((cr < 0.72) ? voiceMid : voiceLo);
-                over(cRgb, cA, vFill, coreClip * clamp(vPulse * 1.15, 0.0, 0.92));
-            }
+    if (hasSpine && dSpine < -1.0) {
+        fragColor = shadeCore(p, vec2(spineCx, coreY), vec2(15.0, 17.0), 6.0,
+                              vEnv * vLevelClean, arrowFrom, arrowTo, arrowRotStart, arrowRotDur,
+                              iceSpec, voiceHi, voiceMid, voiceLo, ink);
+        return;
+    }
 
-            float dtRot = iTime - arrowRotStart;
-            bool rotActive = (arrowRotStart > -1e4) && (dtRot >= 0.0) && (dtRot < arrowRotDur);
-            float tRot = rotActive ? clamp(dtRot / arrowRotDur, 0.0, 1.0) : 1.0;
-            float ang = rotActive ? mix(arrowFrom, arrowTo, easeKinetic(tRot)) : arrowTo;
-            float rotPop = rotActive ? (0.14 * sin(tRot * PI)) : 0.0;
-            float arrowScale = 1.0 + 0.28 * clamp(vPulse, 0.0, 1.0) + rotPop;
-
-            vec2 aq = p - vec2(spineCx, coreY);
-            float dHi = sd_chevron(aq - vec2(1.1, 1.3), ang, arrowScale);
-            float hiCov = (1.0 - sm(-0.5, 0.5, dHi)) * coreClip;
-            if (hiCov > 0.002) {
-                over(cRgb, cA, iceSpec, hiCov * 0.78);
-            }
-
-            float dArr = sd_chevron(aq, ang, arrowScale);
-            float arrCov = (1.0 - sm(-0.5, 0.5, dArr)) * coreClip;
-            if (arrCov > 0.002) {
-                float energyGlow = clamp(max(vPulse * 1.15, rotPop * 3.5), 0.0, 1.0);
-                vec3 aCol = ink;
-                if (energyGlow > 0.03 && dArr < -1.3) {
-                    float innerMask = 1.0 - sm(-2.2, -1.2, dArr);
-                    vec3 eCol = (vPulse > 0.04) ? mix(voiceHi, iceSpec, sm(0.35, 0.85, vPulse)) : iceSpec;
-                    aCol = mix(ink, eCol, innerMask * energyGlow * 0.90);
-                }
-                over(cRgb, cA, aCol, arrCov);
-            }
-            fragColor = vec4(clamp(cRgb, 0.0, 1.0), clamp(cA, 0.0, 1.0));
+    if (dBars < -1.0) {
+        if (hasBarCore && dBotBar < -1.0) {
+            fragColor = shadeCore(p, barCorePos, vec2(13.0, 13.0), 6.0,
+                                  vEnv * vLevelClean, arrowFrom, arrowTo, arrowRotStart, arrowRotDur,
+                                  iceSpec, voiceHi, voiceMid, voiceLo, ink);
             return;
         }
         fragColor = vec4(0.0);
@@ -313,12 +359,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         vec4 b = winBox(i, orig);
         dAllWin = min(dAllWin, sd_rbox(p, b, winR));
     }
-
-    float wipeStart = D(22);
-    float wipeDur = max(D(23), 0.05);
-    float wipeActive = D(57);
-    float wt = clamp((iTime - wipeStart) / wipeDur, 0.0, 1.0);
-    bool wiping = (wipeActive > 0.5) && (iTime >= wipeStart) && (wt < 1.0);
 
     vec3 outRgb = vec3(0.0);
     float outA = 0.0;
@@ -355,7 +395,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     }
 
     if (vEnv > 0.004 && vAmp > 0.002) {
-        float gutterMask = sm(-0.4, 1.0, dAllWin) * sm(-0.4, 1.0, dSpine);
+        float gutterMask = sm(-0.4, 1.0, dAllWin) * sm(-0.4, 1.0, dOcc);
         float uRad = -1.0;
         float uRadSh = -1.0;
         float spanR = 210.0;
@@ -367,8 +407,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             vec2 dpSh = (p - vec2(spineCx + 4.0, coreY + 5.0)) * vec2(1.0, 0.38);
             float rSh = length(dpSh);
             spanR = 210.0;
-            uRad = (r - 18.0) / spanR;
-            uRadSh = (rSh - 18.0) / spanR;
+            uRad = (r - 24.0) / spanR;
+            uRadSh = (rSh - 24.0) / spanR;
             nd = dp / max(r, 0.001);
         } else if (focusIdx >= 0 && winShown(focusIdx)) {
             vec4 fb = winBox(focusIdx, orig);
@@ -424,7 +464,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         }
 
         if (hasSpine && vLevelClean > 0.008) {
-            vec4 coreHaloBox = vec4(spineBox.x - 2.0, coreY - 21.0, spineBox.z + 2.0, coreY + 21.0);
+            vec4 coreHaloBox = vec4(spineBox.x - 2.0, coreY - 23.0, spineBox.z + 2.0, coreY + 23.0);
             float pulseW = (3.0 + 7.5 * vLevelClean) * vEnv;
             float dHalo = sd_rbox(p, coreHaloBox, 9.0) - pulseW;
             if (dHalo < 1.0 && dSpine > -0.5) {
@@ -439,11 +479,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float dtSw = iTime - swStart;
     bool isSiphon = swFlow > 0.5;
     bool swActive = (swFlow >= -0.5) && (dtSw >= 0.0) && (dtSw < swDur + 0.09);
+    bool layoutGliding = swActive || (layoutMoveEnd > -1e4 && iTime < layoutMoveEnd);
 
     for (int i = 0; i < 8; i++) {
         if (!winShown(i)) continue;
         vec4 b = winBox(i, orig);
-        float docked = winDocked(i, b, swActive && isVertical);
+        float docked = winDocked(i, b, layoutGliding);
         if (docked <= 0.01) continue;
 
         bool isFocusRest = (i == focusIdx) && (!swActive || dtSw >= swDur);
@@ -454,12 +495,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float dOuter = dWin - unfBezel;
 
         float dSh = sd_rbox(p - vec2(4.0, 5.0), b, winR) - unfBezel;
-        float shMask = (1.0 - sm(-0.6, 0.6, dSh)) * sm(-0.4, 0.6, dOuter) * sm(-0.4, 0.6, dAllWin) * sm(-0.4, 0.6, dSpine);
+        float shMask = (1.0 - sm(-0.6, 0.6, dSh)) * sm(-0.4, 0.6, dOuter) * sm(-0.4, 0.6, dAllWin) * sm(-0.4, 0.6, dOcc);
         if (shMask > 0.002) {
             over(outRgb, outA, shadowCol, shMask * 0.86 * docked);
         }
 
-        vec4 unfCol = shadeArmor(p, b, winR, dOuter, dWin, dSpine,
+        vec4 unfCol = shadeArmor(p, b, winR, dOuter, dWin, dOcc,
                                  2.0, 1.6, unfHi, unfMid, unfLo,
                                  iceSpec, unfInset, ink, docked);
         if (unfCol.a > 0.002) {
@@ -469,14 +510,14 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     if (swActive && oldIdx >= 0 && oldIdx != focusIdx && winShown(oldIdx)) {
         vec4 b = winBox(oldIdx, orig);
-        float docked = winDocked(oldIdx, b, isVertical);
+        float docked = winDocked(oldIdx, b, layoutGliding);
         float drainDur = isSiphon ? 0.22 : 0.11;
         float uDrain = clamp(dtSw / drainDur, 0.0, 1.0);
         if (uDrain < 1.0 && docked > 0.01) {
             float oldSide = (swFrom != 0.0) ? swFrom : ((0.5 * (b.x + b.z) < spineCx) ? -1.0 : 1.0);
-            vec2 pq = (!isVertical && hasSpine)
-                ? perimFromWeld(p, b, oldSide, coreY)
-                : perimFromEdgeY(p, b, -vDir);
+            vec2 pq = isVertical
+                ? perimFromEdgeY(p, b, -vDir)
+                : (hasSpine ? perimFromWeld(p, b, oldSide, coreY) : perimFromEdgeX(p, b, -hDir));
             float q = pq.x;
             float Qmax = pq.y;
             float qDrain = Qmax * (1.0 - pow(uDrain, 1.45));
@@ -522,7 +563,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
                         cHi = iceSpec; cMid = cyanHi; cLo = cyanMid;
                     }
                 }
-                vec4 oldCol = shadeArmor(p, b, winR, dField, dWin, dSpine,
+                vec4 oldCol = shadeArmor(p, b, winR, dField, dWin, dOcc,
                                          2.4, 1.8, cHi, cMid, cLo,
                                          iceSpec, cobaltInset, ink, activeMask);
                 if (oldCol.a > 0.002) {
@@ -534,12 +575,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     if (focusIdx >= 0 && winShown(focusIdx)) {
         vec4 b = winBox(focusIdx, orig);
-        float docked = winDocked(focusIdx, b, swActive && isVertical);
+        float docked = winDocked(focusIdx, b, layoutGliding);
         if (docked > 0.01) {
             float fSide = (sideSign != 0.0) ? sideSign : ((0.5 * (b.x + b.z) < spineCx) ? -1.0 : 1.0);
             vec2 pq = (swActive && isVertical)
                 ? perimFromEdgeY(p, b, vDir)
-                : (hasSpine ? perimFromWeld(p, b, fSide, coreY) : perimFromEdgeY(p, b, 1.0));
+                : (hasSpine ? perimFromWeld(p, b, fSide, coreY) : perimFromEdgeX(p, b, hDir));
             float q = pq.x;
             float Qmax = pq.y;
 
@@ -606,7 +647,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
             float finalMask = surgeMask * docked;
 
-            float shMask = (1.0 - sm(-0.6, 0.6, dFieldSh)) * sm(-0.4, 0.6, dField) * sm(-0.4, 0.6, dAllWin) * sm(-0.4, 0.6, dSpine);
+            float shMask = (1.0 - sm(-0.6, 0.6, dFieldSh)) * sm(-0.4, 0.6, dField) * sm(-0.4, 0.6, dAllWin) * sm(-0.4, 0.6, dOcc);
             if (shMask > 0.002 && finalMask > 0.01) {
                 over(outRgb, outA, shadowCol, shMask * 0.90 * finalMask);
             }
@@ -642,7 +683,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
                 }
             }
 
-            vec4 focCol = shadeArmor(p, b, winR, dField, dWin, dSpine,
+            vec4 focCol = shadeArmor(p, b, winR, dField, dWin, dOcc,
                                      2.4, 1.8, cHi, cMid, cLo,
                                      iceSpec, cobaltInset, ink, finalMask);
             if (focCol.a > 0.002) {
@@ -663,8 +704,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
                     vec4 leftRib = vec4(b.x - 5.5 - ribHalfW, yLo, b.x - 5.5 + ribHalfW, yHi);
                     vec4 rightRib = vec4(b.z + 5.5 - ribHalfW, yLo, b.z + 5.5 + ribHalfW, yHi);
                     float dRib = min(sd_rbox(p, leftRib, 3.0), sd_rbox(p, rightRib, 3.0));
-                    if (dRib < 1.2 && dAllWin > -0.2 && dSpine > -0.4) {
-                        float rCov = (1.0 - sm(-0.6, 0.6, dRib)) * sm(-0.3, 0.5, dAllWin) * sm(-0.4, 0.6, dSpine);
+                    if (dRib < 1.2 && dAllWin > -0.2 && dOcc > -0.4) {
+                        float rCov = (1.0 - sm(-0.6, 0.6, dRib)) * sm(-0.3, 0.5, dAllWin) * sm(-0.4, 0.6, dOcc);
                         float along = clamp((headY - p.y) * vDir / max(tailLen, 1.0), 0.0, 1.0);
                         vec3 rCol = (along < 0.30) ? iceSpec : ((along < 0.68) ? cyanHi : cyanMid);
                         float rInk = sm(-2.2, -1.2, dRib);
@@ -685,7 +726,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
                         float farY = clamp(coreY, b.y + 80.0, b.w - 80.0);
                         starPt = vec2(farX, farY);
                     } else {
-                        starPt = vec2(0.5 * (b.x + b.z), b.w + bezelW * 0.45);
+                        starPt = vec2((hDir >= 0.0) ? (b.z + bezelW * 0.45) : (b.x - bezelW * 0.45), 0.5 * (b.y + b.w));
                     }
                     float starSz = (isSiphon ? 28.0 : 18.0) * gEnv;
                     drawStar(outRgb, outA, p - starPt, starSz, dAllWin, iceSpec, cyanHi, ink);
