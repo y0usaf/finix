@@ -12,7 +12,7 @@
   cfg = config.programs.limine;
   emitWorld = import "${flakeInputs.luin}/nix/emit-world.nix" {
     inherit pkgs lib;
-    luinc = inputPackages.luin.luinc;
+    inherit (inputPackages.luin) luinc;
     luinSrc = flakeInputs.luin;
   };
   luinitCtl = "${inputPackages.luin.luinit-ctl}/bin/luinit-ctl";
@@ -42,10 +42,8 @@
     activateCmd = ["${luinitActivate}"];
     services = builtins.removeAttrs config.finit.services ["boot-screen"];
     tasks = builtins.removeAttrs config.finit.tasks ["ctrl-alt-del"];
-    run = config.finit.run;
-    ttys = config.finit.ttys;
-    users = config.users.users;
-    groups = config.users.groups;
+    inherit (config.finit) run ttys;
+    inherit (config.users) users groups;
   };
   luinitReload = pkgs.writeShellScript "luinit-reload" ''
     set -eu
@@ -234,7 +232,6 @@ in {
 
   hardware = {
     firmware = [pkgs.linux-firmware gpuUnlock.firmware];
-    cpu.amd.updateMicrocode = true;
     nvidia = {
       enable = true;
       gsp.enable = false;
@@ -244,7 +241,6 @@ in {
   environment.etc."modprobe.d/nvidia-uvm.conf".text = lib.mkForce "softdep nvidia pre: gpu_unlock post: nvidia_uvm\n";
 
   boot = {
-    kernelPackages = pkgs.linuxPackages_latest;
     extraModulePackages = [config.boot.kernelPackages.zenpower config.hardware.nvidia.package.mod gpuUnlock.module];
     initrd.availableKernelModules = [
       "nvme"
@@ -278,7 +274,6 @@ in {
       "nvidia.NVreg_TemporaryFilePath=/var/tmp"
       "gpu_unlock.targets=all"
     ];
-    loader.efi.canTouchEfiVariables = true;
   };
 
   providers.bootloader.installHook = lib.mkForce (pkgs.replaceVarsWith {
@@ -336,10 +331,6 @@ in {
   };
 
   programs.limine = {
-    enable = true;
-
-    maxGenerations = 20;
-
     additionalFiles = {
       "EFI/luinos/kernel" = "${config.boot.kernelPackages.kernel}/bzImage";
       "EFI/luinos/initrd" = "${config.boot.initrd.package}/initrd";
@@ -362,7 +353,6 @@ in {
     '';
 
     settings = {
-      timeout = 5;
       hash_mismatch_panic = true;
       editor_enabled = false;
     };
