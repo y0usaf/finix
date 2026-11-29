@@ -27,16 +27,21 @@
 
             repo=""
             input=""
+            lint=1
             while [ "$#" -gt 0 ]; do
               case "$1" in
                 -h | --help)
-                  echo "usage: ship [REPO] [--input NAME]"
+                  echo "usage: ship [REPO] [--input NAME] [--no-lint]"
                   exit 0
                   ;;
                 --input)
                   [ "$#" -ge 2 ] || die "--input wants an input name"
                   input=$2
                   shift 2
+                  ;;
+                --no-lint)
+                  lint=0
+                  shift
                   ;;
                 -*)
                   die "unknown option: $1"
@@ -50,16 +55,63 @@
             done
 
             finix=$(realpath -m "''${FINIX_DIR:-$HOME/finix}")
+            dev_developing=$(realpath -m "$HOME/dev/developing")
+            dev_maintaining=$(realpath -m "$HOME/dev/maintaining")
             remotes=''${SHIP_FINIX_REMOTES:-github forgejo}
             lock=''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/agent/finix-switch.lock
             repo=$(realpath "''${repo:-$PWD}")
 
             git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "$repo is not a git repository"
-            dirty=$(git -C "$repo" status --porcelain --untracked-files=no)
-            [ -z "$dirty" ] || { printf 'ship: %s has uncommitted changes:\n%s\n' "$repo" "$dirty" >&2; exit 1; }
+            dirty=$(git -C "$repo" status --porcelain)
+            [ -z "$dirty" ] || { printf 'ship: %s has uncommitted or untracked changes:\n%s\n' "$repo" "$dirty" >&2; exit 1; }
             branch=$(git -C "$repo" symbolic-ref --quiet --short HEAD) || die "$repo has a detached HEAD"
             rev=$(git -C "$repo" rev-parse HEAD)
             subject=$(git -C "$repo" log -1 --format=%s)
+
+            is_personal_repo() {
+              [ "$repo" = "$finix" ] && return 0
+              case "$repo" in
+                "$dev_developing"/* | "$dev_maintaining"/*) return 0 ;;
+              esac
+              return 1
+            }
+
+            repo_lint() {
+              local base path
+              local -a lint_errors=()
+              base=$(
+                git -C "$repo" rev-parse --verify --quiet '@{u}' 2>/dev/null \
+                  || git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch" 2>/dev/null \
+                  || git -C "$repo" rev-parse --verify --quiet refs/remotes/origin/HEAD 2>/dev/null \
+                  || printf '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+              )
+              while IFS= read -r -d "" path; do
+                case "$path" in
+                  *.orig | *.bak)
+                    lint_errors+=("disallowed backup file: $path")
+                    ;;
+                esac
+                case "$path" in
+                  */*) ;;
+                  *.md)
+                    case "$path" in
+                      README.md | AGENTS.md | CHANGELOG.md | CONTRIBUTING.md | LICENSE.md) ;;
+                      *) lint_errors+=("disallowed root markdown file: $path") ;;
+                    esac
+                    ;;
+                esac
+              done < <(git -C "$repo" diff --name-only -z --diff-filter=A "$base" HEAD)
+              if [ "''${#lint_errors[@]}" -gt 0 ]; then
+                printf 'ship: repo-lint failed in %s:\n' "$repo" >&2
+                printf '  %s\n' "''${lint_errors[@]}" >&2
+                echo "ship: pass --no-lint to bypass" >&2
+                exit 1
+              fi
+            }
+
+            if [ "$lint" -eq 1 ] && is_personal_repo; then
+              repo_lint
+            fi
 
             switch_and_push_finix() {
               local finix_rev

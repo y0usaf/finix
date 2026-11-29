@@ -1,14 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import {
-	type AgentDefinition,
-	type ExtensionAPI,
-	type ExtensionContext,
-	runSubprocess,
-	settings,
-} from "@oh-my-pi/pi-coding-agent";
 
 export type GoldfishKind = "design" | "code" | "repo";
 export type GoldfishVerdict = "SHIP" | "FIX_FIRST" | "RETHINK";
@@ -34,6 +27,7 @@ export interface GoldfishAuditOptions {
 	base_ref?: string;
 	check?: string;
 	check_output?: GoldfishCheckOutput;
+	check_file?: string;
 }
 
 export interface GoldfishAuditResult {
@@ -44,11 +38,20 @@ export interface GoldfishAuditResult {
 	raw: string;
 }
 
-const MAX_DIFF_BYTES = 200000;
-const MAX_CHECK_CHARS = 40000;
-const CHECK_TIMEOUT_MS = 300000;
+export interface AuditSnapshots {
+	snapDir: string;
+	resolvedTargets: string[];
+	targetDirs: string[];
+	snapFiles: string[];
+	prompt: string;
+	cleanup: () => void;
+}
 
-const OUTPUT_SCHEMA = {
+export const MAX_DIFF_BYTES = 200000;
+export const MAX_CHECK_CHARS = 40000;
+export const CHECK_TIMEOUT_MS = 300000;
+
+export const OUTPUT_SCHEMA = {
 	type: "object",
 	additionalProperties: false,
 	required: ["verdict", "summary", "findings"],
@@ -74,19 +77,7 @@ const OUTPUT_SCHEMA = {
 	},
 };
 
-const TOOL_SCHEMA = {
-	type: "object",
-	additionalProperties: false,
-	required: ["kind", "targets"],
-	properties: {
-		kind: { type: "string", enum: ["design", "code", "repo"] },
-		targets: { type: "array", items: { type: "string" }, minItems: 1 },
-		base_ref: { type: "string" },
-		check: { type: "string" },
-	},
-};
-
-const DEFAULT_PROMPT = [
+export const DEFAULT_PROMPT = [
 	"You are Goldfish, a blind, zero-history adversarial auditor. You have no conversation history and no allegiance to the author.",
 	"",
 	"Rules:",
@@ -114,7 +105,7 @@ const DEFAULT_PROMPT = [
 	"}",
 ].join("\n");
 
-function makeSnapDir(): string {
+export function makeSnapDir(): string {
 	const rand = randomBytes(6).toString("hex");
 	const dir = process.env.XDG_RUNTIME_DIR
 		? join(process.env.XDG_RUNTIME_DIR, "agent", `goldfish-${rand}`)
@@ -123,32 +114,17 @@ function makeSnapDir(): string {
 	return dir;
 }
 
-function loadGoldfishAgent(): AgentDefinition {
-	return {
-		name: "goldfish",
-		description: "Blind zero-history adversarial auditor",
-		systemPrompt: DEFAULT_PROMPT,
-		tools: ["read", "grep", "find"],
-		model: ["@advisor"],
-		thinkingLevel: "auto",
-		structured: true,
-		readSummarize: false,
-		advisor: false,
-		source: "user",
-	};
-}
-
-function capText(text: string, max: number): string {
+export function capText(text: string, max: number): string {
 	if (text.length <= max) return text;
 	return `${text.slice(0, max)}\n...[truncated]`;
 }
 
-function tailText(text: string, max: number): string {
+export function tailText(text: string, max: number): string {
 	if (text.length <= max) return text;
 	return `...[truncated]\n${text.slice(-max)}`;
 }
 
-function runGit(cwd: string, args: string[]): string {
+export function runGit(cwd: string, args: string[]): string {
 	const res = spawnSync("git", ["-C", cwd, ...args], {
 		encoding: "utf8",
 		timeout: 15000,
@@ -158,7 +134,135 @@ function runGit(cwd: string, args: string[]): string {
 	return (res.stdout ?? "").trimEnd();
 }
 
-function parseJsonPayload(raw: string): unknown {
+export function buildAuditSnapshots(opts: GoldfishAuditOptions, cwd: string): AuditSnapshots {
+	if (opts.kind !== "design" && opts.kind !== "code" && opts.kind !== "repo") {
+		throw new Error(`goldfish invalid kind: ${String(opts.kind)}`);
+	}
+	if (!Array.isArray(opts.targets) || opts.targets.length === 0) {
+		throw new Error("goldfish requires at least one target path");
+	}
+	const baseRef = opts.base_ref?.trim();
+	if (baseRef && baseRef.startsWith("-")) {
+		throw new Error("goldfish base_ref must not start with '-'");
+	}
+
+	const resolvedTargets: string[] = [];
+	const targetDirs = new Set<string>();
+	for (const rawTarget of opts.targets) {
+		const target = isAbsolute(rawTarget) ? resolve(rawTarget) : resolve(cwd, rawTarget);
+		if (!existsSync(target)) {
+			throw new Error(`goldfish target does not exist: ${rawTarget}`);
+		}
+		resolvedTargets.push(target);
+		targetDirs.add(statSync(target).isDirectory() ? target : dirname(target));
+	}
+
+	let checkFileSource: string | undefined;
+	if (!opts.check_output && opts.check_file?.trim()) {
+		const rawCheckFile = opts.check_file.trim();
+		const resolvedCheckFile = isAbsolute(rawCheckFile) ? resolve(rawCheckFile) : resolve(cwd, rawCheckFile);
+		if (!existsSync(resolvedCheckFile) || statSync(resolvedCheckFile).isDirectory()) {
+			throw new Error(`goldfish check_file does not exist: ${rawCheckFile}`);
+		}
+		checkFileSource = resolvedCheckFile;
+	}
+
+	const snapDir = makeSnapDir();
+	try {
+		const snapFiles: string[] = [];
+		const repoRoots = new Set<string>();
+		for (const dir of targetDirs) {
+			const root = runGit(dir, ["rev-parse", "--show-toplevel"]);
+			if (root) repoRoots.add(root);
+		}
+
+		let repoIdx = 0;
+		for (const root of repoRoots) {
+			const status = runGit(root, ["status", "--short", "--branch"]);
+			if (status) {
+				const p = join(snapDir, `git-status-${repoIdx}.txt`);
+				writeFileSync(p, `repo: ${root}\n${status}\n`, "utf8");
+				snapFiles.push(p);
+			}
+			const diffArgs = baseRef ? ["diff", "--stat", baseRef] : ["diff", "--stat", "HEAD"];
+			const stat = runGit(root, diffArgs) || runGit(root, ["diff", "--stat"]);
+			if (stat) {
+				const p = join(snapDir, `git-diff-stat-${repoIdx}.txt`);
+				writeFileSync(p, `repo: ${root}\n${stat}\n`, "utf8");
+				snapFiles.push(p);
+			}
+			const patchArgs = baseRef ? ["diff", baseRef] : ["diff", "HEAD"];
+			const patch = runGit(root, patchArgs) || runGit(root, ["diff"]);
+			if (patch) {
+				const p = join(snapDir, `git-diff-${repoIdx}.patch`);
+				writeFileSync(p, `repo: ${root}\n${capText(patch, MAX_DIFF_BYTES)}\n`, "utf8");
+				snapFiles.push(p);
+			}
+			repoIdx += 1;
+		}
+
+		let checkInfo: GoldfishCheckOutput | undefined = opts.check_output;
+		if (!checkInfo && !checkFileSource && opts.check?.trim()) {
+			const command = opts.check.trim();
+			const res = spawnSync("sh", ["-c", command], {
+				cwd,
+				encoding: "utf8",
+				timeout: CHECK_TIMEOUT_MS,
+				maxBuffer: 4 * 1024 * 1024,
+			});
+			const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`.trim();
+			checkInfo = {
+				command,
+				code: res.status ?? 1,
+				output: tailText(combined, MAX_CHECK_CHARS),
+			};
+		}
+
+		let checkFile: string | undefined;
+		if (checkInfo) {
+			checkFile = join(snapDir, "check.txt");
+			writeFileSync(
+				checkFile,
+				`command: ${checkInfo.command}\nexit_code: ${checkInfo.code}\n\n${tailText(checkInfo.output, MAX_CHECK_CHARS)}\n`,
+				"utf8",
+			);
+			snapFiles.push(checkFile);
+		} else if (checkFileSource) {
+			checkFile = join(snapDir, "check.txt");
+			const rawContent = readFileSync(checkFileSource, "utf8");
+			writeFileSync(checkFile, `${tailText(rawContent.trimEnd(), MAX_CHECK_CHARS)}\n`, "utf8");
+			snapFiles.push(checkFile);
+		}
+
+		const promptLines: string[] = [
+			`Audit kind: ${opts.kind}`,
+			"Targets:",
+			...resolvedTargets.map(t => `- ${t}`),
+		];
+		if (snapFiles.length > 0) {
+			promptLines.push("Snapshots:", ...snapFiles.map(s => `- ${s}`));
+		}
+		if (checkInfo && checkFile) {
+			promptLines.push(`Check: ${checkInfo.command} (exit ${checkInfo.code}, output in ${checkFile})`);
+		} else if (checkFileSource && checkFile) {
+			promptLines.push(`Check output: ${checkFile}`);
+		}
+
+		return {
+			snapDir,
+			resolvedTargets,
+			targetDirs: [...targetDirs],
+			snapFiles,
+			prompt: promptLines.join("\n"),
+			cleanup: () => rmSync(snapDir, { recursive: true, force: true }),
+		};
+	} catch (err) {
+		rmSync(snapDir, { recursive: true, force: true });
+		throw err;
+	}
+}
+
+export function parseJsonPayload(raw: string): unknown {
 	const trimmed = raw.trim();
 	if (!trimmed) return undefined;
 	try {
@@ -180,7 +284,7 @@ function parseJsonPayload(raw: string): unknown {
 	return undefined;
 }
 
-function normalizeResult(data: unknown, model: string, raw: string): GoldfishAuditResult | undefined {
+export function normalizeResult(data: unknown, model: string, raw: string): GoldfishAuditResult | undefined {
 	if (!data || typeof data !== "object") return undefined;
 	const rec = data as Record<string, unknown>;
 	const rawVerdict = rec.verdict;
@@ -228,178 +332,4 @@ export function formatGoldfishReport(result: GoldfishAuditResult): string {
 		}
 	}
 	return lines.join("\n");
-}
-
-export async function runGoldfishAudit(
-	opts: GoldfishAuditOptions,
-	ctx: ExtensionContext,
-	signal?: AbortSignal,
-): Promise<GoldfishAuditResult> {
-	if (!Array.isArray(opts.targets) || opts.targets.length === 0) {
-		throw new Error("goldfish requires at least one target path");
-	}
-	const baseRef = opts.base_ref?.trim();
-	if (baseRef && baseRef.startsWith("-")) {
-		throw new Error("goldfish base_ref must not start with '-'");
-	}
-
-	const resolvedTargets: string[] = [];
-	const targetDirs = new Set<string>();
-	for (const rawTarget of opts.targets) {
-		const target = isAbsolute(rawTarget) ? resolve(rawTarget) : resolve(ctx.cwd, rawTarget);
-		if (!existsSync(target)) {
-			throw new Error(`goldfish target does not exist: ${rawTarget}`);
-		}
-		resolvedTargets.push(target);
-		targetDirs.add(statSync(target).isDirectory() ? target : dirname(target));
-	}
-
-	const snapDir = makeSnapDir();
-	try {
-		const snapFiles: string[] = [];
-		const repoRoots = new Set<string>();
-		for (const dir of targetDirs) {
-			const root = runGit(dir, ["rev-parse", "--show-toplevel"]);
-			if (root) repoRoots.add(root);
-		}
-
-		let repoIdx = 0;
-		for (const root of repoRoots) {
-			const status = runGit(root, ["status", "--short", "--branch"]);
-			if (status) {
-				const p = join(snapDir, `git-status-${repoIdx}.txt`);
-				writeFileSync(p, `repo: ${root}\n${status}\n`, "utf8");
-				snapFiles.push(p);
-			}
-			const diffArgs = baseRef ? ["diff", "--stat", baseRef] : ["diff", "--stat", "HEAD"];
-			const stat = runGit(root, diffArgs) || runGit(root, ["diff", "--stat"]);
-			if (stat) {
-				const p = join(snapDir, `git-diff-stat-${repoIdx}.txt`);
-				writeFileSync(p, `repo: ${root}\n${stat}\n`, "utf8");
-				snapFiles.push(p);
-			}
-			const patchArgs = baseRef ? ["diff", baseRef] : ["diff", "HEAD"];
-			const patch = runGit(root, patchArgs) || runGit(root, ["diff"]);
-			if (patch) {
-				const p = join(snapDir, `git-diff-${repoIdx}.patch`);
-				writeFileSync(p, `repo: ${root}\n${capText(patch, MAX_DIFF_BYTES)}\n`, "utf8");
-				snapFiles.push(p);
-			}
-			repoIdx += 1;
-		}
-
-		let checkInfo: GoldfishCheckOutput | undefined = opts.check_output;
-		if (!checkInfo && opts.check?.trim()) {
-			const command = opts.check.trim();
-			const res = spawnSync("sh", ["-c", command], {
-				cwd: ctx.cwd,
-				encoding: "utf8",
-				timeout: CHECK_TIMEOUT_MS,
-				maxBuffer: 4 * 1024 * 1024,
-			});
-			const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`.trim();
-			checkInfo = {
-				command,
-				code: res.status ?? 1,
-				output: tailText(combined, MAX_CHECK_CHARS),
-			};
-		}
-
-		let checkFile: string | undefined;
-		if (checkInfo) {
-			checkFile = join(snapDir, "check.txt");
-			writeFileSync(
-				checkFile,
-				`command: ${checkInfo.command}\nexit_code: ${checkInfo.code}\n\n${tailText(checkInfo.output, MAX_CHECK_CHARS)}\n`,
-				"utf8",
-			);
-			snapFiles.push(checkFile);
-		}
-
-		const promptLines: string[] = [
-			`Audit kind: ${opts.kind}`,
-			"Targets:",
-			...resolvedTargets.map(t => `- ${t}`),
-		];
-		if (snapFiles.length > 0) {
-			promptLines.push("Snapshots:", ...snapFiles.map(s => `- ${s}`));
-		}
-		if (checkInfo && checkFile) {
-			promptLines.push(`Check: ${checkInfo.command} (exit ${checkInfo.code}, output in ${checkFile})`);
-		}
-
-		const agent = loadGoldfishAgent();
-		const result = await runSubprocess({
-			cwd: ctx.cwd,
-			additionalDirectories: [snapDir, ...targetDirs],
-			agent,
-			task: promptLines.join("\n"),
-			index: 0,
-			id: `goldfish-${randomBytes(4).toString("hex")}`,
-			structured: true,
-			outputSchema: OUTPUT_SCHEMA,
-			outputSchemaMode: "strict",
-			outputSchemaSource: "caller",
-			outputSchemaOverridesAgent: true,
-			restrictToolNames: true,
-			enableMCP: false,
-			enableLsp: false,
-			enableIrc: false,
-			noContextFiles: true,
-			sessionFile: null,
-			persistArtifacts: false,
-			modelRegistry: ctx.modelRegistry,
-			settings: settings.overlay(
-				{
-					"grep.enabled": true,
-					"glob.enabled": true,
-					"find.enabled": "on",
-				},
-				{ derived: true },
-			),
-			signal,
-		});
-
-		const candidate =
-			result.structuredOutput?.status === "valid"
-				? result.structuredOutput.data
-				: result.structuredOutput?.data ?? parseJsonPayload(result.output);
-		const normalized = normalizeResult(candidate, result.resolvedModel ?? "", result.output);
-		if (!normalized) {
-			const detail = result.structuredOutput?.error || result.stderr || result.output.slice(0, 400) || "invalid structured output";
-			throw new Error(`Goldfish audit failed (exit ${result.exitCode}): ${detail}`);
-		}
-		return normalized;
-	} finally {
-		rmSync(snapDir, { recursive: true, force: true });
-	}
-}
-
-export default function goldfish(pi: ExtensionAPI): void {
-	pi.on("session_start", (_event, ctx) => {
-		if (ctx.agent?.name === "goldfish") return;
-		pi.registerTool({
-			name: "goldfish",
-			label: "Goldfish",
-			description: "Run a blind, zero-history, read-only adversarial audit on specified targets.",
-			parameters: TOOL_SCHEMA,
-			async execute(_toolCallId, params, signal, _onUpdate, toolCtx) {
-				const input = params as unknown as GoldfishAuditOptions;
-				const result = await runGoldfishAudit(
-					{
-						kind: input.kind,
-						targets: input.targets,
-						base_ref: input.base_ref,
-						check: input.check,
-					},
-					toolCtx,
-					signal,
-				);
-				return {
-					content: [{ type: "text", text: formatGoldfishReport(result) }],
-					details: result,
-				};
-			},
-		});
-	});
 }

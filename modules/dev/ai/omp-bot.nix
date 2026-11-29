@@ -17,7 +17,18 @@
     exec ${omp}/bin/omp "$@"
   '';
   src = flakeInputs.omp-bot;
-  tools = [pkgs.bun pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash];
+  tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash];
+  botGuards = pkgs.runCommand "omp-bot-guards" {} ''
+    mkdir -p $out/bin
+    for cmd in pkill killall; do
+      cat > "$out/bin/$cmd" <<EOF
+    #!${pkgs.runtimeShell}
+    echo "refused: $cmd is disabled in bot environments; use kill <PID> or omp-bot-helper kill NAME" >&2
+    exit 2
+    EOF
+      chmod +x "$out/bin/$cmd"
+    done
+  '';
   persistentHome = "/persist/home/${userName}";
   ext = "${home}/.omp/agent/ext";
   persistPaths = pkgs.writeShellScript "omp-bot-persist-paths" ''
@@ -74,16 +85,33 @@
     pkgs.writeShellScriptBin name ''
       PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/${name} "$@"
     '';
+  ompBot = pkgs.writeShellScriptBin "omp-bot" ''
+    PATH=${botGuards}/bin:${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/omp-bot "$@"
+  '';
+  ompBotHelper = pkgs.writeShellScriptBin "omp-bot-helper" ''
+    : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
+    export OMP_HELPER_BIN
+    PATH=${botGuards}/bin:${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/omp-bot-helper "$@"
+  '';
 in {
   user.persist = {
     directories = [".local/state/omp-bot"];
     directorySources = [persistPaths];
   };
-  environment.systemPackages = [(command "omp-bot") (command "omp-bot-ctl") pkgs.age pkgs.gnutar];
+  environment.systemPackages = [
+    ompBot
+    ompBotHelper
+    (command "omp-bot-ctl")
+    (command "omp-bot-msg")
+    pkgs.age
+    pkgs.gnutar
+  ];
 
   user.files = {
     ".config/omp-bot/env".text = ''
       : "''${OMP_BIN:=${botOmp}/bin/omp}"
+      : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
+      : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
       : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
       : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
       : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"

@@ -7,6 +7,7 @@
   generators,
   ...
 }: let
+  inherit (inputPackages.oh-my-pi) omp;
   catalog = config.user.dev.modelCatalog;
   prompts = config.user.dev.ompPrompts;
   toJSON = lib.generators.toJSON {};
@@ -22,7 +23,7 @@
       "message-interrupts.ts" = ./message-interrupts.ts;
       "crest-reroute.ts" = ./crest-reroute.ts;
       "tools.ts" = ./tools.ts;
-      "goldfish.ts" = ./goldfish.ts;
+      goldfish = ./goldfish;
       "message-helper.ts" = ./message-helper.ts;
       "chat-look.ts" = generators.sourceFile "chat-look.ts" (generators.ts.render (({
           Array,
@@ -754,6 +755,9 @@
   ompSecret = pkgs.writeShellScriptBin "secret" ''
     PATH=${lib.makeBinPath [pkgs.age]}:$PATH exec ${pkgs.bun}/bin/bun ${secrets}/omp-secret.ts "$@"
   '';
+  goldfishAudit = pkgs.writeShellScriptBin "goldfish-audit" ''
+    OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="$PATH:${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
+  '';
 in {
   user.persist.directories = [
     ".omp"
@@ -761,7 +765,7 @@ in {
     ".local/state/omp-secrets"
   ];
 
-  environment.systemPackages = [pkgs.jq pkgs.age pkgs.poppler-utils pkgs.sqlite ompSecret];
+  environment.systemPackages = [pkgs.jq pkgs.age pkgs.poppler-utils pkgs.sqlite ompSecret goldfishAudit];
 
   user.files =
     lib.mapAttrs' (name: source: lib.nameValuePair ".omp/agent/ext/${name}" {source = "${source}";}) extLinks
@@ -772,6 +776,7 @@ in {
           defaultThinkingLevel = catalog.ompThinkingLevel;
           advisor.enabled = true;
           advisor.reviewMode = "agent-end";
+          bash.gitGuard = true;
           task.agentAdvisor.task = "on";
           startup.checkUpdate = false;
           startup.setupWizard = false;
@@ -827,7 +832,7 @@ in {
             "crest-auth.ts"
             "crest-reroute.ts"
             "optchat/extension.ts"
-            "goldfish.ts"
+            "goldfish/goldfish.ts"
             "message-helper.ts"
             "ablit-system.ts"
             "tools.ts"
