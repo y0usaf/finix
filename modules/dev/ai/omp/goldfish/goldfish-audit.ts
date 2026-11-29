@@ -140,7 +140,7 @@ function runOmp(bin: string, args: string[], cwd: string): Promise<{ code: numbe
 		});
 
 		const forward = (sig: NodeJS.Signals) => {
-			if (!child.killed) child.kill(sig);
+			if (child.exitCode === null && child.signalCode === null) child.kill(sig);
 		};
 		const onSigterm = () => forward("SIGTERM");
 		const onSigint = () => forward("SIGINT");

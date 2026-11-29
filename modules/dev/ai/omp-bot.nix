@@ -112,6 +112,7 @@ in {
       : "''${OMP_BIN:=${botOmp}/bin/omp}"
       : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
       : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
+      export OMP_HELPER_BIN OMP_GOLDFISH_EXT
       : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
       : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
       : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"

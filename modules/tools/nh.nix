@@ -78,13 +78,18 @@
 
             repo_lint() {
               local base path
-              local -a lint_errors=()
+              local -a lint_errors=() diff_range=()
               base=$(
                 git -C "$repo" rev-parse --verify --quiet '@{u}' 2>/dev/null \
                   || git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch" 2>/dev/null \
                   || git -C "$repo" rev-parse --verify --quiet refs/remotes/origin/HEAD 2>/dev/null \
                   || printf '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
               )
+              if [ "$base" = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" ]; then
+                diff_range=("$base" HEAD)
+              else
+                diff_range=("$base...HEAD")
+              fi
               while IFS= read -r -d "" path; do
                 case "$path" in
                   *.orig | *.bak)
@@ -100,7 +105,7 @@
                     esac
                     ;;
                 esac
-              done < <(git -C "$repo" diff --name-only -z --diff-filter=A "$base" HEAD)
+              done < <(git -C "$repo" diff --name-only -z --no-renames --diff-filter=A "''${diff_range[@]}")
               if [ "''${#lint_errors[@]}" -gt 0 ]; then
                 printf 'ship: repo-lint failed in %s:\n' "$repo" >&2
                 printf '  %s\n' "''${lint_errors[@]}" >&2

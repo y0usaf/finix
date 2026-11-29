@@ -756,7 +756,7 @@
     PATH=${lib.makeBinPath [pkgs.age]}:$PATH exec ${pkgs.bun}/bin/bun ${secrets}/omp-secret.ts "$@"
   '';
   goldfishAudit = pkgs.writeShellScriptBin "goldfish-audit" ''
-    OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="$PATH:${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
+    OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="''${PATH:+$PATH:}${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
   '';
 in {
   user.persist.directories = [
