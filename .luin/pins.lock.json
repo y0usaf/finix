@@ -498,12 +498,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1795870388,
-      "narHash": "sha256-cqM7vfk/pO7+qziZYCdYMkvjg509sKqGtCvxmFflcmg=",
+      "lastModified": 1795921428,
+      "narHash": "sha256-V0zCzAWRvDVoZKML8rP/kRHBR8GQ/YShXs9yTpr+1QA=",
       "pinType": "flake",
       "ref": "refs/heads/main",
-      "rev": "0ecf825e6d651f390a19c219533440cf63df15ea",
-      "revCount": 40,
+      "rev": "dc524f1de514be40e61bd3245ad5d31962854196",
+      "revCount": 41,
       "type": "git",
       "url": "ssh://git@github.com/y0usaf/luin.git"
     },
@@ -865,12 +865,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1795842055,
-      "narHash": "sha256-d56fh32xCX6jJbxo3Jw79LOCbW/18YZXtjiEFnj/y6M=",
+      "lastModified": 1795911953,
+      "narHash": "sha256-KoXhy+voOs7iLhtl36LCOj55ax8pzI8HNmZCkKutLUA=",
       "owner": "y0usaf",
       "pinType": "flake",
       "repo": "tomoe",
-      "rev": "4606c4c7d4f92b3e6a3392beb18d345b8b6a9e4b",
+      "rev": "e0b757effb9f936805c5278821321a1e9612a1c6",
       "type": "github"
     },
     "tomoe-stable": {

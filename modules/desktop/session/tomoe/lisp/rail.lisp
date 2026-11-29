@@ -1538,6 +1538,7 @@ CONTEXT."
               (append (list (interval :clock :minute)
                             (publish-state :hud-hot (and hot t))
                             (publish-state :rail-theme theme)
+                            (publish-state :rail-backdrop (and (getf *rail--look* :backdrop) t))
                             (publish-state :rail-frame
                                            (if (and focal (null deck) (not has-seam))
                                                (list* :seam 0 (getf *rail--look* :frame))

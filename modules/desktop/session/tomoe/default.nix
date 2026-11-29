@@ -368,42 +368,25 @@
       ["const int T_MODE = THEME + 1, T_BR = THEME + 2, T_BN = THEME + 6;"]
       (builtins.readFile ./shaders/thread.glsl));
 
-  membraneBarShader =
-    pkgs.writeText "membrane-bar.glsl"
-    (builtins.replaceStrings ["const int THEME = 132;"] ["const int THEME = 2;"]
-      (builtins.readFile ./shaders/kit.glsl)
-      + "\n"
-      + builtins.replaceStrings
-      ["const int T_MODE = THEME + 59, T_BR = THEME + 48, T_BN = THEME + 52;"]
-      ["const int T_MODE = THEME + 1, T_BR = THEME + 2, T_BN = THEME + 6;"]
-      (builtins.readFile ./shaders/membrane.glsl));
-
   railThemes = [
     {
+      name = "radiant-kinetic";
+      shaders = {
+        bg-shader = "${./shaders/radiant-bg.glsl}";
+        flow-shader = "${./shaders/radiant-flow.glsl}";
+        drag-shader = "${./shaders/radiant-drag.glsl}";
+      };
+      lisp = ./lisp/rail-radiant-kinetic.lisp;
+      description = "cel-shaded kinetic energy rail: a 112 px seam carrying a central strut and faceted spine with clock, CPU, memory, focus/voice core, GPU, VRAM and date cells, cel-shaded window title tabs and focus notches, a diagonal-banded opaque backdrop with mode wipe, an animated kinetic flow overlay for focus switches and voice turns, and a per-window kinetic drag shader.";
+    }
+    {
       name = "thread";
-      shader = kitShader "thread" ./shaders/thread.glsl;
-      barShader = threadBarShader;
+      shaders = {
+        shader = "${kitShader "thread" ./shaders/thread.glsl}";
+        bar-shader = "${threadBarShader}";
+      };
       lisp = ./lisp/rail-thread.lisp;
       description = "liquid glass on a thin seam: a 34 px seam with one glass thread down its middle, 11 px wide and as tall as the cards, carrying the readings as beads on it -- the clock as hours over minutes, the date as day over month, CPU, memory, bolo's voice at the weld, the GPU and the VRAM -- each gauge bead holding a level of denser glass from its foot up to its load with a small label over its value, every bead's block centred on it. Three beads hang above the voice dot at the weld and three below, one every 118 px of the mock, so the run is symmetric about it: the time at the top, the date at the bottom, the gauges either side of the middle. The focused card wears a 5 px glass rim welded to the thread by a meniscus at the weld; every other card keeps what bar.rail.focus asks for -- a pair of hairlines, the dark one alone and dimmer, nothing at all, or nothing under a soft halo round the focused rim. One set of glass numbers serves dark and light: the backdrop frosted and refracted toward the rim, a light tint lift, a bright inner highlight on the lit side, a dark outer hairline all round, and each bead's type inked from the luminance of what lies behind it. A switch across the seam bends the thread after the new side on a damped spring while the old rim drains back into the thread and the new one fills out of the weld both ways; within a column the weld stays and the rims only drain and fill. bolo plucks the thread -- a travelling wave out from the weld, each stretch as loud as the voice was when it passed, the beads the nodes of the string, the voice bead swelling -- and the ripple runs round the focused rim, thickening and brightening it, dying away over the settle.";
-    }
-    {
-      name = "membrane";
-      shader = kitShader "membrane" ./shaders/membrane.glsl;
-      barShader = membraneBarShader;
-      lisp = [./lisp/rail-thread.lisp ./lisp/rail-membrane.lisp];
-      description = "thread in living glass: the same seam, beads, readings, weld, rim and motion, but the glass reads as glass and grows like tissue -- its edges bend what lies beneath them, the primaries slightly apart, its body carries the windows' own blur of the backdrop, a Fresnel rim mirrors the sky and the desktop beside it, a highlight runs down the lit side and the light it gathers falls beside it; its walls are a soap film with a thin inner membrane, organelles drift in its plasm and bolo's bead is a nucleus. A switch sends a swell along the thread, the new rim buds out of the weld and the old one pearls into droplets as it drains. One set of glass numbers for both modes, +rail-membrane--glass+ in lisp/rail-membrane.lisp.";
-    }
-    {
-      name = "morph";
-      shader = ./shaders/morph.glsl;
-      lisp = null;
-      description = "one slab in the deck's seam, as tall as the readings it carries, cast in one material with the focused card's frame -- same colour, same thickness, welded smoothly where they meet, rounded 14px corners -- with each gauge swelling the slab's free edge by its load and the readings, clock and bolo's voice set into it in IBM Plex Mono; every other card keeps a thin darker line. A focus change across the seam hops the slab on two springs, one within a column leaves it on its side; either way, after a pause the old frame drains back into the slab and the new one fills out of it, a quick switch only pours one frame into the other. With no card holding focus -- Alt+P's peek, an empty desktop -- the old frame drains back into the slab, which lets go of the cards and stands alone in the middle of the seam as a drop around the readings, swelling and rippling on both edges, until a focused card draws it back and its frame fills out again. Bolo's turn ripples the slab's free edge, and the focused card's whole frame comes alive with it -- a ripple runs out of the weld round its perimeter, the level history laid along it, each crest swelling the frame and catching the light -- so the frame shows which card is being spoken into; every other card's line stays still. Drawn by one GPU shader that rests once nothing moves; the material, geometry and timings are +rail--cast+ and +rail--tide+ in lisp/rail.lisp.";
-    }
-    {
-      name = "glass";
-      shader = pkgs.writeText "glass.glsl" ("#define GLASS\n" + builtins.readFile ./shaders/morph.glsl);
-      lisp = ./lisp/rail-glass.lisp;
-      description = "morph in liquid glass: the same slab, frames, gauges, motion and voice -- the focused frame's ripple bending what lies under it and running light along its rim while bolo listens -- but the slab and the focused frame take no colour of their own and nothing from the mode: they bend what lies beneath them towards their rims, frost it and lift its colour, with light caught along their rims and a dark line just inside them, so they read over light and dark alike; only the readings' ink follows the mode, and where what is beneath sits too near it the glass darkens or brightens it, keeping its hue, until the readings stand clear. Every other card's line is etched out of what lies beneath it. The glass is +rail-glass+ in lisp/rail-glass.lisp.";
     }
   ];
 
@@ -450,12 +433,15 @@
 
   railThemeLisp = let
     themes = map railTheme bar.rail.themes;
+    themeShaders = theme:
+      lib.concatStringsSep " "
+      (lib.mapAttrsToList (key: value: ":${key} \"${value}\"") theme.shaders);
   in
     builtins.readFile ./lisp/rail-kit.lisp
     + "\n"
     + lib.concatMapStrings (file: builtins.readFile file + "\n")
     (lib.unique (lib.concatMap (theme: lib.optionals (theme.lisp != null) (lib.toList theme.lisp)) themes))
-    + "(defparameter +rail-themes+ (list ${lib.concatMapStringsSep " " (theme: ":${theme.name} (list* :shader \"${theme.shader}\" :bar-shader \"${theme.barShader or theme.shader}\" +rail-${theme.name}+)") themes}))\n";
+    + "(defparameter +rail-themes+ (list ${lib.concatMapStringsSep " " (theme: ":${theme.name} (list* ${themeShaders theme} +rail-${theme.name}+)") themes}))\n";
 
   railParameters = {
     inherit (barParameters) modules time date;
@@ -3426,7 +3412,7 @@ in {
           curve = lib.mkOption {
             type = lib.types.enum ["linear" "ease-out-quad" "ease-out-cubic" "ease-out-expo"];
             default = "ease-out-cubic";
-            description = "The shape of a focus change's clock: linear moves at one pace, the ease-out curves put the movement at the front and settle it at the end. thread moves on this clock; morph and glass move on their own springs and take only the duration.";
+            description = "The shape of a focus change's clock: linear moves at one pace, the ease-out curves put the movement at the front and settle it at the end. thread moves on this clock; radiant-kinetic uses its own kinetic timing.";
           };
         };
         focus = lib.mkOption {
@@ -4535,7 +4521,8 @@ in {
       (define-extension "shader-wallpaper" (:reads (:command :ui :outputs :data) :state nil) (snapshot state event)
         (let* ((shaders (getf +shader-wallpaper+ :shaders))
                (count (length shaders))
-               (theme (state-value snapshot :theme-mode)))
+               (theme (state-value snapshot :theme-mode))
+               (rail-backdrop (state-value snapshot :rail-backdrop)))
           (destructuring-bind (&key index menu family mode apply command &allow-other-keys) state
             (when (equal (getf event :owner) "shader-wallpaper")
               (let ((name (if (eq (getf event :type) :command)
@@ -4578,7 +4565,7 @@ in {
                       (append (list (define-command "shader-wallpaper-menu"
                                       :description "Choose the shader wallpaper.")
                                     (apply #'bind-key (getf +shader-wallpaper+ :bind)))
-                              (when (and index shown)
+                              (when (and index shown (not rail-backdrop))
                                 (list (shell-surface :shader-wallpaper (ui :stack)
                                                      :anchors '(:top :right :bottom :left)
                                                      :layer :background
