@@ -28,6 +28,7 @@ inputs: let
         ./dev/ai/omp/eval-only-nested-tools.patch
         ./dev/ai/omp/mcp-reliability.patch
         ./dev/ai/omp/agy-checkpoint-and-replay-budget.patch
+        ./dev/ai/omp/ablate-plan-mode.patch
       ];
     postPatch =
       (old.postPatch or "")
@@ -43,6 +44,12 @@ inputs: let
           system/browser-user-session.md \
           system/browser-x11.md \
           system/computer-use.md \
+          system/plan-mode-active.md \
+          system/plan-mode-approved.md \
+          system/plan-mode-compact-instructions.md \
+          system/plan-mode-reference.md \
+          system/plan-mode-subagent.md \
+          system/plan-mode-tool-decision-reminder.md \
           system/system-prompt.md \
           tools/commit-guidance.md \
           tools/dsm-guidance.md; do

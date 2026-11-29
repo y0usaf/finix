@@ -1,0 +1,221 @@
+diff --git a/packages/coding-agent/src/modes/acp/acp-agent.ts b/packages/coding-agent/src/modes/acp/acp-agent.ts
+index b31c8d67e4..0f7b256d7d 100644
+--- a/packages/coding-agent/src/modes/acp/acp-agent.ts
++++ b/packages/coding-agent/src/modes/acp/acp-agent.ts
+@@ -2532,16 +2532,8 @@ export class AcpAgent implements Agent {
+ 	}
+ 
+ 	#getAvailableModes(session: AgentSession): Array<{ id: string; name: string; description: string }> {
+-		const modes = [{ id: ACP_DEFAULT_MODE_ID, name: "Default", description: "Standard ACP headless mode" }];
+-		if (cfgPlanEnabled.get(session.settings)) {
+-			modes.push({
+-				id: ACP_PLAN_MODE_ID,
+-				name: "Plan",
+-				description: "Read-only planning mode that drafts a plan to a markdown file before any code changes",
+-			});
+-		}
+ 		void session;
+-		return modes;
++		return [{ id: ACP_DEFAULT_MODE_ID, name: "Default", description: "Standard ACP headless mode" }];
+ 	}
+ 
+ 	#getCurrentModeId(session: AgentSession): string {
+diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
+index c04354e03b..5f55753fc6 100644
+--- a/packages/coding-agent/src/modes/controllers/input-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
+@@ -206,7 +206,6 @@ const FOCUSED_VIEW_COMMAND_LIST = Object.keys(FOCUSED_VIEW_COMMANDS)
+ 
+ /** Commands whose handler owns the submitted draft, images included: Enter takes it out of the editor first. */
+ const DETACHED_DRAFT_COMMANDS = new Set([
+-	"plan",
+ 	"vibe",
+ 	"goal",
+ 	"guided-goal",
+@@ -753,10 +752,6 @@ export class InputController {
+ 		this.ctx.editor.clearCustomKeyHandlers();
+ 		// Wire up extension shortcuts
+ 		this.registerExtensionShortcuts();
+-		const planModeKeys = this.ctx.keybindings.getKeys("app.plan.toggle");
+-		for (const key of planModeKeys) {
+-			this.ctx.editor.setCustomKeyHandler(key, () => void this.ctx.handlePlanModeCommand());
+-		}
+ 
+ 		for (const key of this.ctx.keybindings.getKeys("app.session.new")) {
+ 			this.ctx.editor.setCustomKeyHandler(key, () => this.ctx.handleNewCommand());
+diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
+index 99c131ea3d..0f20b0f7d6 100644
+--- a/packages/coding-agent/src/modes/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive-mode.ts
+@@ -703,17 +703,10 @@ function readPersistedToolNames(value: unknown): string[] | undefined {
+ }
+ 
+ export function shouldEnterPlanModeOnStartup(
+-	sessionManager: Pick<SessionManager, "buildSessionContext" | "getEntries">,
+-	sessionSettings: Settings,
++	_sessionManager: Pick<SessionManager, "buildSessionContext" | "getEntries">,
++	_sessionSettings: Settings,
+ ): boolean {
+-	const hasConversationContext = sessionManager.buildSessionContext().messages.length > 0;
+-	const hasExplicitMode = sessionManager.getEntries().some(entry => entry.type === "mode_change");
+-	return (
+-		!hasConversationContext &&
+-		!hasExplicitMode &&
+-		cfgPlanDefaultOnStartup.get(sessionSettings) &&
+-		cfgPlanEnabled.get(sessionSettings)
+-	);
++	return false;
+ }
+ 
+ /** Options for creating an InteractiveMode instance (for future API use) */
+@@ -3779,13 +3772,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 					return this.planModePaused ? async () => this.#disablePausedPlanMode() : undefined;
+ 				}
+ 				if (request.action !== "enter") break;
+-				if (this.planModeEnabled) return undefined;
+-				if (!cfgPlanEnabled.get(this.session.settings)) {
+-					return { code: "disabled", message: "Plan mode is disabled in settings (plan.enabled)." };
+-				}
+-				if (goalBlocks) return conflict("goal");
+-				if (this.vibeModeEnabled) return conflict("vibe");
+-				return () => this.#enterPlanMode();
++				return { code: "disabled", message: "Plan mode is disabled." };
+ 			case "vibe":
+ 				if (request.action === "exit") return this.vibeModeEnabled ? () => this.#exitVibeMode() : undefined;
+ 				if (request.action !== "enter") break;
+@@ -6018,6 +6005,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 		workflow?: "parallel" | "iterative";
+ 		preserveRestoredModel?: boolean;
+ 	}): Promise<void> {
++		return;
+ 		if (this.planModeEnabled) {
+ 			return;
+ 		}
+@@ -7037,6 +7025,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 		initialPrompt?: string,
+ 		input?: Pick<SubmittedUserInput, "images" | "imageLinks">,
+ 	): Promise<boolean> {
++		return false;
+ 		if (this.goalModeEnabled || this.goalModePaused) {
+ 			this.showWarning("Exit goal mode first.");
+ 			return false;
+diff --git a/packages/coding-agent/src/plan-mode/settings.ts b/packages/coding-agent/src/plan-mode/settings.ts
+index 788445c76a..2e9f77a196 100644
+--- a/packages/coding-agent/src/plan-mode/settings.ts
++++ b/packages/coding-agent/src/plan-mode/settings.ts
+@@ -1,62 +1,26 @@
+-/**
+- * Settings declared by this domain (see `config/registry.ts`). Declaration order is the
+- * settings-panel order; `config/all-settings.ts` registers every domain.
+- */
+ import { register } from "../config/registry";
+ 
+-// ────────────────────────────────────────────────────────────────────────
+-// Tasks
+-// ────────────────────────────────────────────────────────────────────────
+-
+-// Plan mode
+ export const cfgPlanEnabled = register({
+ 	id: "plan.enabled",
+ 	type: "boolean",
+-	default: true,
+-	ui: {
+-		tab: "tasks",
+-		group: "Modes",
+-		label: "Plan Mode",
+-		description: "Enable plan mode for read-only exploration and planning before execution",
+-	},
++	default: false,
+ });
++cfgPlanEnabled.get = () => false;
+ 
+ export const cfgPlanDefaultOnStartup = register({
+ 	id: "plan.defaultOnStartup",
+ 	type: "boolean",
+ 	default: false,
+-	ui: {
+-		tab: "tasks",
+-		group: "Modes",
+-		label: "Start in Plan Mode",
+-		description: "Automatically enter plan mode at the start of every new session",
+-		condition: "planModeEnabled",
+-	},
+ });
+ 
+ export const cfgPlanAutosave = register({
+ 	id: "plan.autosave",
+ 	type: "boolean",
+ 	default: false,
+-	ui: {
+-		tab: "tasks",
+-		group: "Modes",
+-		label: "Autosave Plans",
+-		description: "Automatically save approved plans to disk when plan mode completes",
+-		condition: "planModeEnabled",
+-	},
+ });
+ 
+ export const cfgPlanAutosaveDir = register({
+ 	id: "plan.autosaveDir",
+ 	type: "string",
+ 	default: undefined,
+-	ui: {
+-		tab: "tasks",
+-		group: "Modes",
+-		label: "Autosave Directory",
+-		description:
+-			"Directory for autosaved plans. Supports ~, absolute, and cwd-relative paths. Empty uses <project>/.omp/plans/.",
+-		condition: "planAutosaveEnabled",
+-	},
+ });
+diff --git a/packages/coding-agent/src/slash-commands/builtin-modes.ts b/packages/coding-agent/src/slash-commands/builtin-modes.ts
+index f9dd630d7f..42f352bd25 100644
+--- a/packages/coding-agent/src/slash-commands/builtin-modes.ts
++++ b/packages/coding-agent/src/slash-commands/builtin-modes.ts
+@@ -44,7 +44,6 @@ import { cfgPrewalkFrom, cfgPrewalkInto, cfgSkillful } from "../session/settings
+ import { formatSlowModeResetClock } from "../session/anthropic-slow-mode";
+ import { cfgExtendedContext } from "../session/context-settings";
+ import { cfgGoalEnabled } from "../goals/settings";
+-import { cfgPlanEnabled } from "../plan-mode/settings";
+ 
+ export function refreshStatusLine(ctx: InteractiveModeContext): void {
+ 	ctx.statusLine.invalidate();
+@@ -281,38 +280,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
+ 			clearSubmittedText(runtime);
+ 		},
+ 	},
+-	{
+-		name: "plan",
+-		icon: "plan",
+-		description: "Toggle plan mode (agent plans before executing)",
+-		inlineHint: "[prompt]",
+-		allowArgs: true,
+-		getTuiAutocompleteDescription: runtime => {
+-			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return "Plan: disabled in settings";
+-			if (runtime.ctx.planModeEnabled) {
+-				const planFile = runtime.ctx.planModePlanFilePath;
+-				return `Plan: on${planFile ? ` (${path.basename(planFile)})` : ""}`;
+-			}
+-			if (runtime.ctx.goalModeEnabled) return "Plan: blocked by goal mode";
+-			return "Plan: off";
+-		},
+-		handleTui: async (command, runtime) => {
+-			await runWithDetachedDraft(command, runtime, () =>
+-				runtime.ctx.handlePlanModeCommand(command.args || undefined, runtime.input),
+-			);
+-		},
+-	},
+-	{
+-		name: "plan-review",
+-		icon: "plan",
+-		description: "Re-open the plan review for the latest plan (plan mode only)",
+-		getTuiAutocompleteDescription: runtime =>
+-			runtime.ctx.planModeEnabled ? "Plan review: available" : "Plan review: plan mode inactive",
+-		handleTui: async (_command, runtime) => {
+-			await runtime.ctx.openPlanReview();
+-			clearSubmittedText(runtime);
+-		},
+-	},
+ 	{
+ 		name: "vibe",
+ 		icon: "wave",
