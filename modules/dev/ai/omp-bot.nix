@@ -109,6 +109,7 @@ in {
 
   user.files = {
     ".config/omp-bot/env".text = ''
+      case ":$PATH:" in *":${botGuards}/bin:"*) ;; *) PATH="${botGuards}/bin:$PATH"; export PATH ;; esac
       : "''${OMP_BIN:=${botOmp}/bin/omp}"
       : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
       : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
