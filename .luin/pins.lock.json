@@ -865,12 +865,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1795911953,
-      "narHash": "sha256-KoXhy+voOs7iLhtl36LCOj55ax8pzI8HNmZCkKutLUA=",
+      "lastModified": 1795934819,
+      "narHash": "sha256-L3C0ZtOZz/CNkLcGNZ2TOuWCx9MPD/1E4QOcGEdSiFI=",
       "owner": "y0usaf",
       "pinType": "flake",
       "repo": "tomoe",
-      "rev": "e0b757effb9f936805c5278821321a1e9612a1c6",
+      "rev": "130ebefcfdb2d2b8cb03b24becff64e8bba1b81b",
       "type": "github"
     },
     "tomoe-stable": {
