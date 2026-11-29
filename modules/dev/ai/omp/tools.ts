@@ -9,6 +9,7 @@ const GOLDFISH_ALLOW: Record<string, true> = {
 	read: true,
 	grep: true,
 	find: true,
+	yield: true,
 };
 
 async function prune(pi: ExtensionAPI, ctx?: ExtensionContext): Promise<void> {
