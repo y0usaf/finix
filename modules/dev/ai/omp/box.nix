@@ -921,6 +921,10 @@
         js: false
       plan:
         enabled: false
+      lsp:
+        enabled: false
+      edit:
+        mode: "none"
       todo:
         enabled: false
       grep:

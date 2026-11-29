@@ -786,6 +786,8 @@ in {
           exa.enabled = false;
           hideThinkingBlock = true;
           plan.enabled = false;
+          lsp.enabled = false;
+          edit.mode = "none";
           todo.enabled = false;
           grep.enabled = false;
           glob.enabled = false;
@@ -807,7 +809,10 @@ in {
             js = false;
           };
           python.interpreter = "${pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools])}/bin/python3";
-          codexResets.autoRedeem = "no";
+          codexResets = {
+            autoRedeem5h = "no";
+            autoRedeemWeekly = "no";
+          };
           modelRoles = {
             default = "${catalog.defaultProvider}/${catalog.defaultModel}";
             advisor = catalog.advisorModel;
