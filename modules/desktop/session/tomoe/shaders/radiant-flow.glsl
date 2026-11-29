@@ -131,6 +131,19 @@ vec2 perimFromEdgeX(vec2 p, vec4 b, float hDir) {
     return vec2(q, 0.5 * P);
 }
 
+vec2 perimFromBarCore(vec2 p, vec4 b, float coreX) {
+    float w = max(b.z - b.x, 1.0);
+    float h = max(b.w - b.y, 1.0);
+    float P;
+    float u = perimCoord(p, b, P);
+    float margin = min(40.0, 0.5 * w);
+    float wx = clamp(coreX, b.x + margin, b.z - margin);
+    float uWeld = w + h + (b.z - wx);
+    float du = abs(u - uWeld);
+    float q = min(du, P - du);
+    return vec2(q, 0.5 * P);
+}
+
 float sampleVoiceHistIdx(float idx) {
     if (idx <= -1.0 || idx >= 15.5) return 0.0;
     if (idx < 0.0) {
@@ -580,7 +593,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             float fSide = (sideSign != 0.0) ? sideSign : ((0.5 * (b.x + b.z) < spineCx) ? -1.0 : 1.0);
             vec2 pq = (swActive && isVertical)
                 ? perimFromEdgeY(p, b, vDir)
-                : (hasSpine ? perimFromWeld(p, b, fSide, coreY) : perimFromEdgeX(p, b, hDir));
+                : (hasSpine
+                    ? perimFromWeld(p, b, fSide, coreY)
+                    : (swActive
+                        ? perimFromEdgeX(p, b, hDir)
+                        : (hasBarCore ? perimFromBarCore(p, b, barCorePos.x) : perimFromEdgeY(p, b, -1.0))));
             float q = pq.x;
             float Qmax = pq.y;
 
@@ -599,7 +616,10 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             float rimEnergy = 0.0;
             float vRipple = 0.0;
             if (vEnv > 0.003 && vAmp > 0.002) {
-                float qFrac = q / max(Qmax, 1.0);
+                vec2 pqVoice = hasSpine
+                    ? perimFromWeld(p, b, fSide, coreY)
+                    : (hasBarCore ? perimFromBarCore(p, b, barCorePos.x) : pq);
+                float qFrac = pqVoice.x / max(pqVoice.y, 1.0);
                 float hSamp = sampleVoiceHistIdx(qFrac * 15.0 - dtSample * 26.0);
                 float hClean = sm(0.01, 0.045, hSamp) * hSamp;
                 float liveNear = vLevelClean * (1.0 - sm(0.0, 0.45, qFrac));

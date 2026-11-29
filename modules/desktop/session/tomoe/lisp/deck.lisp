@@ -1,7 +1,7 @@
 (in-package #:tomoe-user)
 
 (defun deck--state ()
-  (list :grid nil :ratio 1 :focus nil
+  (list :grid nil :ratio 1 :split nil :seam-drag nil :focus nil
         :columns nil :windows nil
         :fronts (list (cons :left nil) (cons :right nil))
         :floating nil :floats nil :fullscreen nil :frame nil))
@@ -100,9 +100,69 @@ gone window left behind, or the keys go dead."
 frame names one, the layout's otherwise."
   (getf (getf state :frame) :seam (getf +layout+ :seam)))
 
+(defun deck--ratio (state)
+  (or (getf state :split)
+      (nth (1- (getf state :ratio)) (getf +layout+ :ratios))))
+
+(defun deck--clamp-split (left-width usable)
+  (if (plusp usable)
+      (let* ((min-ratio (min 1/2 (max 1/5 (/ 240 usable))))
+             (max-ratio (- 1 min-ratio)))
+        (max min-ratio (min max-ratio (/ left-width usable))))
+      1/2))
+
 (defun deck--left-width (state width)
   "How wide the left column is, out of WIDTH less the seam between the columns."
-  (floor (* (- width (deck--seam-width state)) (nth (1- (getf state :ratio)) (getf +layout+ :ratios)))))
+  (floor (* (max 0 (- width (deck--seam-width state))) (deck--ratio state))))
+
+(defun deck--seam-bounds (state area)
+  (when (and area (not (getf state :grid)) (not (getf state :fullscreen))
+             (not (deck--narrow-p area))
+             (plusp (- (deck--seam-width state) (* 2 (getf +layout+ :gaps)))))
+    (let* ((edge (deck--edge state))
+           (seam-width (deck--seam-width state))
+           (region-x (+ (getf area :x) edge))
+           (region-width (- (getf area :width) (* 2 edge)))
+           (usable (- region-width seam-width))
+           (split (deck--left-width state region-width))
+           (seam-x (+ region-x split))
+           (seam-y (getf area :y))
+           (seam-height (getf area :height)))
+      (when (and (plusp seam-width) (plusp usable) (plusp seam-height))
+        (list :region-x region-x :usable usable
+              :x0 seam-x :x1 (+ seam-x seam-width)
+              :y0 seam-y :y1 (+ seam-y seam-height))))))
+
+(defun deck--seam-drag-step (state area event)
+  (let* ((type (getf event :type))
+         (drag (getf state :seam-drag))
+         (bounds (deck--seam-bounds state area)))
+    (cond
+      ((null bounds)
+       (setf (getf state :seam-drag) nil))
+      ((and (eq type :button) (eq (getf event :state) :pressed)
+            (eql (getf event :button) 272))
+       (let ((px (getf event :x))
+             (py (getf event :y)))
+         (if (and (eql (getf event :id) 0)
+                  (zerop (or (getf event :modifiers) 0))
+                  (integerp px) (integerp py)
+                  (<= (getf bounds :x0) px (getf bounds :x1))
+                  (<= (getf bounds :y0) py (getf bounds :y1)))
+             (setf (getf state :seam-drag)
+                   (list :offset (- px (getf bounds :x0))))
+             (when drag
+               (setf (getf state :seam-drag) nil)))))
+      ((and drag (eq type :button) (eq (getf event :state) :released)
+            (eql (getf event :button) 272))
+       (setf (getf state :seam-drag) nil))
+      ((and drag (eq type :grab) (eq (getf event :mode) :pointer)
+            (eql (getf event :id) 0))
+       (let ((px (getf event :x)))
+         (when (integerp px)
+           (setf (getf state :split)
+                 (deck--clamp-split (- px (getf drag :offset) (getf bounds :region-x))
+                                    (getf bounds :usable)))))))))
 
 (defun deck--grid-columns (state)
   (ceiling (sqrt (count-if (lambda (id) (deck--manageable-p state id)) (deck--windows state)))))
@@ -339,9 +399,13 @@ carry them. A grid keeps ordinary borders, so it publishes nothing either."
     ((equal command "move-up") (deck--reorder state -1))
     ((equal command "to-left") (deck--to-column state :left))
     ((equal command "to-right") (deck--to-column state :right))
-    ((equal command "grid") (setf (getf state :grid) (not (getf state :grid))))
+    ((equal command "grid")
+     (setf (getf state :grid) (not (getf state :grid))
+           (getf state :seam-drag) nil))
     ((equal command "ratio")
-     (setf (getf state :ratio) (1+ (mod (getf state :ratio) (length (getf +layout+ :ratios))))))
+     (setf (getf state :split) nil
+           (getf state :seam-drag) nil
+           (getf state :ratio) (1+ (mod (getf state :ratio) (length (getf +layout+ :ratios))))))
     ((equal command "floating") (deck--toggle-floating state area))
     ((equal command "fullscreen")
      (let ((id (deck--current state)))
@@ -365,8 +429,8 @@ carry them. A grid keeps ordinary borders, so it publishes nothing either."
                   (getf state :fullscreen))))
 
 (define-extension "deck"
-    (:reads (:windows :rules :data :outputs :workareas :layout :focus :command :button :pointer :request
-             :settings)
+    (:reads (:windows :rules :data :outputs :workareas :layout :focus :command :button :pointer :grab
+             :request :settings)
      :state (deck--state) :admission t)
     (snapshot state event)
   (let* ((windows (remove-if (lambda (window) (policy--unmanaged-p snapshot window))
@@ -442,6 +506,7 @@ carry them. A grid keeps ordinary borders, so it publishes nothing either."
           (when (and (deck--manageable-p state id) (deck--side-of state id))
             (deck--adopt-front state (deck--side-of state id) id))
           (deck--focus-window state id))))
+    (deck--seam-drag-step state area event)
     (let* ((current (deck--current state))
            (seam (deck--seam state area)))
       (values state
@@ -453,6 +518,7 @@ carry them. A grid keeps ordinary borders, so it publishes nothing either."
                                              +layout-bindings+)
                                   +layout-bindings+))
                       (list (motion-contract :hover t))
+                      (when (getf state :seam-drag) (list (grab nil :pointer)))
                       (when area (deck--places windows state area))
                       (list (publish-state :deck-seam seam)
                             (publish-state :deck-columns (deck--columns state seam)))
