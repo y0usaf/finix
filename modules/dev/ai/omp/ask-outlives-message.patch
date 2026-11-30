@@ -1,0 +1,169 @@
+diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
+index e955af1..59bcba1 100644
+--- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
+@@ -862,15 +862,8 @@ export class ExtensionUiController {
+ 		return this.ctx.shell.focused() === this.ctx.composer.field;
+ 	}
+ 
+-	/**
+-	 * Whether sending the composer's draft now skips the ask shown: a plain message, which reaches the
+-	 * agent as the user's and closes the ask, not a command, a shell run or a `/btw` follow-up.
+-	 */
+ 	#draftSkipsAsk(): boolean {
+-		if (!this.#ask() || this.ctx.isBtwFocused || this.ctx.isBashMode || this.ctx.isPythonMode || this.ctx.isBtwMode)
+-			return false;
+-		const draft = this.ctx.composer.text().trim();
+-		return draft.length > 0 && !draft.startsWith("/");
++		return false;
+ 	}
+ 
+ 	/** The ask's warning while sending the composer's draft would skip it, with the key back to it. */
+diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
+index 82cf082..e56f5d0 100644
+--- a/packages/coding-agent/src/modes/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive-mode.ts
+@@ -554,9 +554,9 @@ const JUDGMENT_BATCH_PROGRESS_RETAIN_MS = 1_000;
+ /** A transcript action naming an agent to view (a live task card's agent row). */
+ const SUBAGENT_FOCUS_ACT = "subagents.focus=";
+ /** The composer's hint while an ask waits above it. */
+-const ASK_COMPOSER_HINT = "↑ answer the questions above, or type here to skip them";
++const ASK_COMPOSER_HINT = "↑ answer the questions above, or keep chatting: they stay open";
+ /** Tern's placeholder while an ask waits above the composer. */
+-const NATIVE_ASK_PLACEHOLDER = "Answer above, or type here to skip the questions";
++const NATIVE_ASK_PLACEHOLDER = "Answer above, or keep chatting: the questions stay open";
+ /** Slash-command type glyph for the autocomplete icon column (none under ASCII symbols), and its name. */
+ function slashIconFields(iconName: string): { icon: string | undefined; iconName: string } {
+ 	const symbols = currentTheme().symbols;
+diff --git a/packages/coding-agent/src/tools/ask.ts b/packages/coding-agent/src/tools/ask.ts
+index 9645bda..bc7b4b6 100644
+--- a/packages/coding-agent/src/tools/ask.ts
++++ b/packages/coding-agent/src/tools/ask.ts
+@@ -71,6 +71,9 @@ const NO_NAMED_CONTROLS_ERROR =
+ 
+ const ASK_TIMED_OUT_UNANSWERED = "The ask timed out before the user answered its required fields; no answer was given.";
+ const INVALID_ASK_ERROR = "Error: ask takes one `html` string holding a <form>.";
++const ASK_DETACHED =
++	"The user sent a message instead of answering. The form stays open: if they answer it, the answer arrives later as a user message. Do not ask it again.";
++const ASK_LATE_ANSWER = "Answer to the form you asked earlier, which stayed open:";
+ 
+ // Window after the timeout deadline within which an `undefined` answer is
+ // attributed to a UI-enforced timeout (for surfaces that close the dialog at
+@@ -502,8 +505,30 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
+ 	readonly concurrency = "exclusive";
+ 	readonly loadMode = "discoverable";
+ 
++	#detached: AbortController | undefined;
++
+ 	constructor(private readonly session: ToolSession) {}
+ 
++	#detach(live: AbortController, pending: Promise<ExtensionFormDialogResult | undefined>, form: HtmlForm): void {
++		this.#detached = live;
++		void pending
++			.then(async answered => {
++				if (this.#detached === live) this.#detached = undefined;
++				if (!answered || answered.timedOut) return;
++				const lines = [
++					...formAnswers(form, answered.data).map(a => `- ${a.question} → ${a.answer || "(no answer)"}`),
++					...(answered.notes ?? []).map(n => `- note on ${n.option}: ${n.text.replace(/\s+/g, " ").trim()}`),
++				];
++				const text = `${ASK_LATE_ANSWER}\n\n${lines.join("\n")}\n\n\`\`\`json\n${JSON.stringify(answered.data)}\n\`\`\``;
++				await this.session.getAgentSession?.()?.prompt(text, {
++					streamingBehavior: "steer",
++					expandPromptTemplates: false,
++					runCommands: false,
++				});
++			})
++			.catch(error => logger.warn("late ask answer was not delivered", { error: String(error) }));
++	}
++
+ 	readonly description = prompt.render(askDescription);
+ 
+ 	static createIf(session: ToolSession): AskTool | null {
+@@ -625,23 +650,8 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
+ 		if (steeringSignal?.aborted) onSteer();
+ 		else steeringSignal?.addEventListener("abort", onSteer, { once: true });
+ 		const dialogSignal = signal ? AbortSignal.any([signal, userSteering.signal]) : userSteering.signal;
+-		// What the user answered before a message closed the form; the model gets it with the interruption.
+-		let given: ExtensionFormDialogResult | undefined;
+-		const abortError = (): ToolAbortError => {
+-			if (!userSteering.signal.aborted) return new ToolAbortError("Ask input was cancelled");
+-			if (!given) return new ToolAbortError("Ask interrupted by message");
+-			const notes = given.notes?.map(({ images: _images, ...note }) => ({
+-				...note,
+-				text: note.text.replace(/\s+/g, " ").trim(),
+-			}));
+-			return new ToolAbortError(
+-				prompt.render(askResultTemplate, {
+-					interrupted: true,
+-					json: JSON.stringify(given.data, null, 2),
+-					notes: notes?.length ? notes : undefined,
+-				}),
+-			);
+-		};
++		const abortError = (): ToolAbortError =>
++			new ToolAbortError(userSteering.signal.aborted ? "Ask interrupted by message" : "Ask input was cancelled");
+ 		const cancelAsk = (): never => {
+ 			if (userSteering.signal.aborted) throw abortError();
+ 			context.abort();
+@@ -663,17 +673,21 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
+ 		let answered: { data: HtmlFormData; notes?: OptionNote[]; timedOut?: boolean } | undefined;
+ 		try {
+ 			if (extensionUi.formDialog) {
+-				const formDialog = extensionUi.formDialog.bind(extensionUi);
+-				answered = await untilAborted(dialogSignal, () =>
+-					formDialog(html, {
+-						timeout,
+-						signal: dialogSignal,
+-						acceptImages: true,
+-						onAbandon: partial => {
+-							given = partial;
+-						},
+-					}),
+-				);
++				this.#detached?.abort();
++				const live = new AbortController();
++				const close = () => live.abort();
++				signal?.addEventListener("abort", close, { once: true });
++				const pending = extensionUi.formDialog(html, { timeout, signal: live.signal, acceptImages: true });
++				const steered = Promise.withResolvers<"steered">();
++				if (userSteering.signal.aborted) steered.resolve("steered");
++				else userSteering.signal.addEventListener("abort", () => steered.resolve("steered"), { once: true });
++				const outcome = await untilAborted(signal, () => Promise.race([pending, steered.promise]));
++				signal?.removeEventListener("abort", close);
++				if (outcome === "steered") {
++					this.#detach(live, pending, form);
++					return { content: [{ type: "text", text: ASK_DETACHED }], details: { answers: [], detached: true } };
++				}
++				answered = outcome;
+ 			} else {
+ 				answered = await askFieldByField(extensionUi, form, timeout, dialogSignal);
+ 			}
+diff --git a/packages/coding-agent/src/tools/details/ask.ts b/packages/coding-agent/src/tools/details/ask.ts
+index 7daee9d..aa4aca8 100644
+--- a/packages/coding-agent/src/tools/details/ask.ts
++++ b/packages/coding-agent/src/tools/details/ask.ts
+@@ -8,4 +8,5 @@ export interface AskToolDetails {
+ 	notes?: OptionNote[];
+ 	/** The deadline submitted the form's current values instead of the user. */
+ 	timedOut?: boolean;
++	detached?: boolean;
+ }
+diff --git a/packages/coding-agent/src/ui/forms/html-form/model.ts b/packages/coding-agent/src/ui/forms/html-form/model.ts
+index d48a65e..1a7edd5 100644
+--- a/packages/coding-agent/src/ui/forms/html-form/model.ts
++++ b/packages/coding-agent/src/ui/forms/html-form/model.ts
+@@ -843,6 +843,13 @@ export class HtmlFormModel {
+ 				this.#advance();
+ 				return true;
+ 		}
++		const at = key.text?.length === 1 ? key.text.toLowerCase().charCodeAt(0) - 97 : -1;
++		const target = at >= 0 && at < field.options.length ? at : at === field.options.length && field.other ? OTHER_ROW : -2;
++		if (target !== -2 && !field.options[target]?.disabled) {
++			if (target !== OTHER_ROW) this.pick(index, target);
++			this.row.set(target);
++			return true;
++		}
+ 		if (!getKeybindings().matches(key, "app.ask.note")) return false;
+ 		this.startNote();
+ 		return true;
