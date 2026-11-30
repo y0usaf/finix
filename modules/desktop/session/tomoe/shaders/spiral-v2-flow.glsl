@@ -3,7 +3,6 @@
 #define V_HIST_N 24
 #define SW_T 0.55
 #define SW_B 1.0
-#define VEIL 0.19
 #define CREST_FOCUS 55
 #define CREST_PREV 59
 #define GLYPH_C 13.0
@@ -517,11 +516,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     vec3 rgb = vec3(0.0);
     float a = 0.0;
-    vec3 veilCol = disp(vec3(0.0016, 0.0018, 0.0042));
 
     if (dF < 0.0) {
         float edgeIn = -dF;
-        over(rgb, a, veilCol, VEIL * (1.0 - wNew));
         if (edgeIn < 4.0 && wNew < 0.999) {
             over(rgb, a, disp(vec3(0.05, 0.06, 0.12)), exp(-edgeIn / 0.9) * 0.6 * (1.0 - wNew));
         }
@@ -541,7 +538,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     if (dOther < 0.0) {
         float edgeIn = -dOther;
         float oldIn = (hasO && dO < 0.0) ? wOld : 0.0;
-        over(rgb, a, veilCol, VEIL * (1.0 - oldIn));
         if (edgeIn < 4.0) {
             over(rgb, a, disp(vec3(0.05, 0.06, 0.12)), exp(-edgeIn / 0.9) * 0.6 * (1.0 - oldIn));
         }

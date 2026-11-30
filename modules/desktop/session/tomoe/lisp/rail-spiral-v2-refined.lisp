@@ -14,7 +14,8 @@
         :plate-hot "#071524E4"
         :plate-border "#34E8DE88"
         :plate-border-hot "#4CFCE2DC"
-        :clear "#00000000"))
+        :clear "#00000000"
+        :dim "#05060C30"))
 
 (defparameter +sv--mono+ "IBM Plex Mono")
 (defparameter +sv--mono-medium+ "IBM Plex Mono Medium")
@@ -580,7 +581,7 @@
                collect (window-properties id
                                           :radius 0
                                           :blur nil
-                                          :tint (sv--c :clear)
+                                          :tint (if (eql id key-id) (sv--c :clear) (sv--c :dim))
                                           :border (list :focused (sv--c :clear) :unfocused (sv--c :clear))))
          (list (sv--flow-surface look sv motion context eff-carried key-id seam-active clear))
          (when seam-active
