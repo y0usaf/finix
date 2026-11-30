@@ -11,12 +11,9 @@
   inherit (inputPackages.oh-my-pi) omp;
   lloydConfig = pkgs.writeText "lloyd-advisor.yml" (lib.generators.toYAML {} {advisor.enabled = true;});
   askInboxBots = ["Lloyd"];
+  askInboxArgs = lib.concatMapStrings (bot: "[ \"\${OMP_BOT_NAME-}\" != ${lib.escapeShellArg bot} ] || set -- \"$@\" -e ${./omp/ask-inbox.ts}\n") askInboxBots;
   botOmp = pkgs.writeShellScriptBin "omp" ''
-    ${lib.concatMapStrings (bot: ''
-        [ "''${OMP_BOT_NAME-}" != ${lib.escapeShellArg bot} ] || set -- "$@" -e ${./omp/ask-inbox.ts}
-      '')
-      askInboxBots}
-    if [ "''${OMP_BOT_NAME-}" = Lloyd ]; then
+    ${askInboxArgs}if [ "''${OMP_BOT_NAME-}" = Lloyd ]; then
       exec ${omp}/bin/omp "$@" --config ${lloydConfig}
     fi
     exec ${omp}/bin/omp "$@"

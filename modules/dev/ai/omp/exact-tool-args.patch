@@ -27,10 +27,31 @@ index 9a63c38..3e85daf 100644
  	 * Whether the agent loop may abort this tool mid-execution — or skip it
  	 * before it starts — to deliver a queued steering message. A function
 diff --git a/packages/ai/src/utils/validation.ts b/packages/ai/src/utils/validation.ts
-index 9c737bf..b73b06b 100644
+index 9c737bf..d98fbd6 100644
 --- a/packages/ai/src/utils/validation.ts
 +++ b/packages/ai/src/utils/validation.ts
-@@ -2041,6 +2041,7 @@ export interface ValidateToolArgumentsOptions {
+@@ -672,6 +672,20 @@ function branchMatchesSchema(branch: unknown, value: unknown, root: unknown = br
+ 	return isJsonSchemaValueValid(branch, value, root);
+ }
+ 
++function stripOptionalNulls(schema: unknown, value: unknown): unknown {
++	if (schema === null || typeof schema !== "object" || value === null || typeof value !== "object") return value;
++	const s = schema as { properties?: Record<string, unknown>; required?: string[]; items?: unknown };
++	if (Array.isArray(value)) return s.items === undefined ? value : value.map(v => stripOptionalNulls(s.items, v));
++	if (!s.properties) return value;
++	const required = new Set(s.required ?? []);
++	const out: Record<string, unknown> = {};
++	for (const [k, v] of Object.entries(value)) {
++		if (v === null && !required.has(k) && k in s.properties) continue;
++		out[k] = k in s.properties ? stripOptionalNulls(s.properties[k], v) : v;
++	}
++	return out;
++}
++
+ function normalizeOptionalNullsForSchema(
+ 	schema: unknown,
+ 	value: unknown,
+@@ -2041,6 +2055,7 @@ export interface ValidateToolArgumentsOptions {
  	 * fields the model sent rather than run without them.
  	 */
  	keepUnknownRootKeys?: boolean;
@@ -38,12 +59,12 @@ index 9c737bf..b73b06b 100644
  }
  
  /**
-@@ -2065,6 +2066,14 @@ export function validateToolArguments(
+@@ -2065,6 +2080,14 @@ export function validateToolArguments(
  	const ctx = getValidationContext(tool);
  	const { json } = ctx;
  
 +	if (options.exact) {
-+		const exact = validateContext(ctx, normalizeOptionalNullsForSchema(json, originalArgs).value);
++		const exact = validateContext(ctx, stripOptionalNulls(json, originalArgs));
 +		if (exact.success) return exact.value as ToolCall["arguments"];
 +		throw new AIError.ValidationError(
 +			`Validation failed for tool "${toolCall.name}":\n${exact.messages.join("\n") || "Unknown validation error"}\n\nReceived arguments:\n${JSON.stringify(truncateArgsForError(originalArgs), null, 2)}`,
@@ -65,3 +86,15 @@ index ff1c2bc..ce57d25 100644
  	/** MCP server name for discovery/search metadata when this tool fronts an MCP server. */
  	mcpServerName?: string;
  	/** Original MCP tool name for discovery/search metadata. */
+diff --git a/packages/coding-agent/src/sdk.ts b/packages/coding-agent/src/sdk.ts
+index e2cde9e..1484488 100644
+--- a/packages/coding-agent/src/sdk.ts
++++ b/packages/coding-agent/src/sdk.ts
+@@ -1648,6 +1648,7 @@ const CAPTURE_ADVERTISED_KEYS = [
+ 	"deferrable",
+ 	"delegationGuidance",
+ 	"lenientArgValidation",
++	"exactArgs",
+ ] as const satisfies readonly (keyof AgentTool)[];
+ 
+ /** `AgentTool` keys that run code or let a call reach an effect; a refused copy has none of them. */

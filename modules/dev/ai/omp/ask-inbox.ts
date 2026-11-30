@@ -62,7 +62,7 @@ const GOLDFISH_OUTPUT = {
 
 const GOLDFISH_PROMPT = [
 	"You are Goldfish, a blind, zero-history advisor. You see one question, its numbered options and the asker's context; nothing else.",
-	"Use read, grep and find only to check facts the context points at. You cannot act and your answer authorizes nothing.",
+	"Use read and grep only to check facts the context points at. You cannot act and your answer authorizes nothing.",
 	"Return the 0-based index of the option you would pick (-1 if none is sound) and the reason in at most three sentences.",
 ].join("\n");
 
@@ -71,7 +71,7 @@ const text = (s: string): { content: { type: "text"; text: string }[] } => ({ co
 
 function formHtml(item: Item): string {
 	const radios = [
-		...item.options.map((o, i) => [`opt:${i}`, `${o.label}${i === item.recommended ? " (recommended)" : ""}${o.detail ? ` — ${o.detail}` : ""}`, i === item.recommended]),
+		...item.options.map((o, i) => [`opt:${i}`, `${o.label}${i === item.recommended ? " (recommended)" : ""}${o.detail ? ` — ${o.detail}` : ""}`, i === item.recommended && item.ask !== "approval"]),
 		["ask:goldfish", GOLDFISH, false],
 		["ask:explain", EXPLAIN, false],
 	] as [string, string, boolean][];
@@ -110,7 +110,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 			name: "goldfish",
 			description: "Blind zero-history advisor",
 			systemPrompt: GOLDFISH_PROMPT,
-			tools: ["read", "grep", "find"],
+			tools: ["read", "grep"],
 			model: ["@advisor"],
 			thinkingLevel: "auto",
 			structured: true,
@@ -153,8 +153,10 @@ export default function askInbox(pi: ExtensionAPI): void {
 		const cappedId = capped.get(params.question);
 		if (cappedId) return text(`Ask ${cappedId} already used its ${EXPLAIN_CAP} explain rounds; it waits in the inbox and was not shown again.`);
 		const fields = { ask: params.kind, question: params.question, options: params.options, recommended: params.recommended, context: params.context };
-		const prior = explaining ? items.get(explaining) : undefined;
+		const explained = explaining ? items.get(explaining) : undefined;
 		explaining = undefined;
+		const prior = explained && explained.question === params.question && explained.ask === params.kind ? explained : undefined;
+		if (explained && !prior) write({ ...explained, status: "pending" });
 		const item = prior ? { ...prior, ...fields, status: "pending" as const } : create({ kind: "question", status: "pending", explain_rounds: 0, ...fields });
 		if (prior) write(item);
 		turnAsks.add(item.id);
