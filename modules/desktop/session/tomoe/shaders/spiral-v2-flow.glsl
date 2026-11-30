@@ -4,6 +4,8 @@
 #define SW_T 0.55
 #define SW_B 1.0
 #define VEIL 0.19
+#define CREST_FOCUS 55
+#define CREST_PREV 59
 
 float D(int i) { return iData[i >> 2][i & 3]; }
 
@@ -157,14 +159,95 @@ float crestSideDir(vec4 rect, vec2 orig) {
     return 0.0;
 }
 
+float beadGap(float y) {
+    int bc = int(floor(D(18) + 0.5));
+    float g = 1e5;
+    for (int i = 0; i < 6; i++) {
+        if (i >= bc) break;
+        float by = D(19 + i);
+        if (by < -1e4) continue;
+        g = min(g, abs(y - by));
+    }
+    return g;
+}
+
+float crestClearY() {
+    return 80.0 * max(D(17), 0.25);
+}
+
 float crestAnchorY(vec4 rect) {
     float midY = 0.5 * (rect.y + rect.w);
-    if (D(14) > 0.5) {
-        float sy = D(16);
-        float margin = min(72.0, 0.25 * (rect.w - rect.y));
-        return clamp(sy, rect.y + margin, rect.w - margin);
+    if (D(14) < 0.5) return midY;
+    float scale = max(D(17), 0.25);
+    float lo = rect.y + 40.0 * scale;
+    float hi = max(rect.w - 40.0 * scale, lo);
+    float want = clamp(D(16), lo, hi);
+    float clearY = crestClearY();
+    if (beadGap(want) >= clearY) return want;
+    int bc = int(floor(D(18) + 0.5));
+    float best = want;
+    float bestCost = 2e5 - beadGap(want);
+    for (int i = 0; i < 6; i++) {
+        if (i >= bc) break;
+        float by = D(19 + i);
+        if (by < -1e4) continue;
+        for (int s = -1; s <= 1; s += 2) {
+            float c = clamp(by + float(s) * clearY, lo, hi);
+            float g = beadGap(c);
+            float cost = (g >= clearY - 0.5) ? abs(c - want) : 2e5 - g;
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = c;
+            }
+        }
     }
-    return midY;
+    return best;
+}
+
+float crestClearance(float anchorY) {
+    if (D(14) < 0.5) return 1.0;
+    float clearY = crestClearY();
+    return smoothstep(clearY - 30.0, clearY - 6.0, beadGap(anchorY));
+}
+
+vec4 dataRect(int i) {
+    return vec4(D(i), D(i + 1), D(i + 2), D(i + 3));
+}
+
+bool rectValid(vec4 r) {
+    return r.x > -1e4 && r.z > r.x + 1.0 && r.w > r.y + 1.0;
+}
+
+float screenDist(vec2 p, vec2 orig) {
+    vec2 q = p - orig;
+    return min(min(q.x, iResolution.x - q.x), min(q.y, iResolution.y - q.y));
+}
+
+float otherDist(vec2 p, vec2 orig, int self) {
+    float d = 1e6;
+    for (int i = 0; i < 8; i++) {
+        if (i == self || !winShown(i)) continue;
+        d = min(d, boxSDF(p, winRect(i, orig)));
+    }
+    return d;
+}
+
+float sminf(float x, float y, float k) {
+    float h = clamp(0.5 + 0.5 * (y - x) / k, 0.0, 1.0);
+    return mix(y, x, h) - k * h * (1.0 - h);
+}
+
+vec3 kneeCap(vec3 c, float j) {
+    float peak = max(max(c.r, c.g), c.b);
+    if (peak <= 0.70 || j <= 0.001) return c;
+    float m = 0.70 + 0.18 * (1.0 - exp(-(peak - 0.70) / 0.18));
+    return c * mix(1.0, m / peak, clamp(j, 0.0, 1.0));
+}
+
+vec2 crestCenter(vec4 rect, float sideDir, float anchorY) {
+    float scale = max(D(17), 0.25);
+    float edgeX = (sideDir > 0.0) ? rect.z : rect.x;
+    return vec2(edgeX + sideDir * 18.0 * scale, anchorY);
 }
 
 float perimDistFromSide(vec2 p, vec4 b, float sideDir, float anchorY) {
@@ -222,13 +305,19 @@ vec3 orbTint(float vEnv, float energy) {
     return mix(vec3(0.28, 1.15, 1.22), vec3(0.32, 1.55, 1.18), clamp(vEnv * 0.4 + energy * 0.8, 0.0, 1.0));
 }
 
-void drawSpiralPlasmaAura(vec2 px, vec4 rect, float baseSurge, float vEnv, float vNow, float vSwell, float ign, float sampleAt, float sampleDt, float sideDir, float anchorY, float weight, inout vec3 rgb, inout float a) {
+void drawSpiralPlasmaAura(vec2 px, vec4 rect, float dScr, float dOth, float baseSurge, float vEnv, float vNow, float vSwell, float ign, float sampleAt, float sampleDt, float sideDir, float anchorY, float weight, inout vec3 rgb, inout float a) {
     vec2 c = (rect.xy + rect.zw) * 0.5;
     vec2 hs = (rect.zw - rect.xy) * 0.5;
     float d = boxSDF(px, rect);
     if (d < 0.0 || d > 250.0) return;
 
     float scale = max(D(17), 0.25);
+    float dObs = min(dScr, dOth);
+    float inner = smoothstep(-10.0, 10.0, dScr - dOth);
+    float room = d + dObs;
+    float margin = mix(clamp(0.30 * room, 3.0, 9.0), 0.45 * room, inner);
+    float capF = dObs - margin;
+    float gGain = mix(1.0, 0.30, inner);
     float pDist = perimDistFromSide(px, rect, sideDir, anchorY);
     float wLocal = (vEnv > 0.001) ? vEnv * voiceWave(pDist / (6200.0 * scale), sampleAt, sampleDt) : 0.0;
     float vLocal = mix(vSwell, wLocal, 0.74);
@@ -249,8 +338,8 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float baseSurge, float vEnv, float
     float baseReach = (mix(18.0, 44.0, surge) + 12.0 * vLocal) * waveRipple;
     float shape = 0.65 * cornerBoost + 0.44 * topBoost;
     float reach = baseReach * (0.42 + 1.05 * tongue + shape) * botTrim;
-    float pField = reach - d;
-    float pSmooth = baseReach * (0.42 + 1.05 * 0.40 + shape) * botTrim - d;
+    float pField = sminf(reach - d, capF, 4.0);
+    float pSmooth = sminf(baseReach * (0.42 + 1.05 * 0.40 + shape) * botTrim - d, capF, 4.0);
     float pEdge = max(pField, pSmooth);
 
     float energy = clamp(0.62 * wLocal + 0.55 * vNow + 0.30 * vSwell, 0.0, 1.2);
@@ -258,7 +347,7 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float baseSurge, float vEnv, float
     float bound = 1.0 - smoothstep(205.0, 250.0, d);
     float tight = exp(-outside / (3.5 + 5.0 * energy + 2.0 * ign)) * (0.10 + 0.10 * vEnv + 0.34 * energy + 0.22 * ign);
     float wide = exp(-outside / (14.0 + 12.0 * energy + 6.0 * ign)) * (0.025 + 0.03 * vEnv + 0.10 * energy + 0.07 * ign);
-    rgb += glow(orbTint(vEnv, energy) * (tight + wide)) * weight * bound;
+    rgb += glow(orbTint(vEnv, energy) * (tight + wide) * gGain) * weight * bound;
 
     if (pField > -1.3) {
         float mBody = smoothstep(-1.3, 1.3, pField);
@@ -284,7 +373,7 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float baseSurge, float vEnv, float
 
         float voidNoise = fbm(wp * 1.75 + vec2(9.3, -6.1));
         float midZone = smoothstep(4.0, 9.0, d) * smoothstep(4.0, 10.0, pField);
-        float voidCut = smoothstep(0.515, 0.545, voidNoise) * midZone;
+        float voidCut = smoothstep(0.515, 0.545, voidNoise) * midZone * (1.0 - vEnv) * (1.0 - inner);
 
         vec3 voidCol = vec3(0.005, 0.004, 0.020);
         vec2 sloc = fract(px * 0.16) - 0.5;
@@ -299,14 +388,16 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float baseSurge, float vEnv, float
         }
 
         float outerRim = (1.0 - smoothstep(0.0, 4.0, pField)) * mBody;
-        pCol += orbTint(vEnv, energy) * outerRim * (0.45 + 0.55 * energy + 0.35 * ign);
+        pCol += orbTint(vEnv, energy) * outerRim * (0.45 + 0.55 * energy + 0.35 * ign) * gGain;
 
         over(rgb, a, disp(pCol), mBody * 0.95 * weight);
     }
 }
 
 void drawSideKaminaCrest(vec2 px, vec4 rect, float sideDir, float anchorY, float baseSurge, float vEnv, float vNow, float vSwell, float ign, float glintPos, float weight, inout vec3 rgb, inout float a) {
-    if (abs(sideDir) < 0.5 || weight <= 0.001) return;
+    if (abs(sideDir) < 0.5) return;
+    weight *= crestClearance(anchorY);
+    if (weight <= 0.001) return;
     float scale = max(D(17), 0.25);
     float edgeX = (sideDir > 0.0) ? rect.z : rect.x;
     float along = (px.y - anchorY) / scale;
@@ -324,9 +415,11 @@ void drawSideKaminaCrest(vec2 px, vec4 rect, float sideDir, float anchorY, float
 
     float win = (1.0 - smoothstep(58.0, 78.0, abs(along))) * (1.0 - smoothstep(46.0, 62.0, outD)) * smoothstep(-8.0, -2.0, outD);
     float dOut = max(dV, 0.0);
+    win *= (D(14) > 0.5) ? smoothstep(3.0 * scale, 16.0 * scale, abs(px.x - D(15))) : 1.0;
     float flareCov = exp(-dOut / (2.2 + 2.6 * lit)) * clamp(0.18 + 0.42 * lit, 0.0, 0.85) * win;
     over(rgb, a, disp(vec3(0.95, 0.07, 0.16) * (0.55 + 0.35 * lit)), flareCov * weight);
     float haloW = exp(-dOut / (8.0 + 8.0 * lit));
+    rgb *= mix(vec3(1.0), vec3(1.0, 0.50, 0.56), clamp(haloW * (0.35 + 0.30 * lit), 0.0, 0.85) * weight * win);
     rgb += glow(vec3(0.42, 0.03, 0.08) * haloW * (0.15 + 0.55 * lit)) * weight * win;
 
     float mInk = 1.0 - smoothstep(1.6, 2.8, dV);
@@ -347,11 +440,11 @@ void drawSideKaminaCrest(vec2 px, vec4 rect, float sideDir, float anchorY, float
     }
 }
 
-void drawFocusedFrame(vec2 p, vec4 rect, vec2 orig, float dRect, float baseSurge, float vEnv, float vNow, float vSwell, float ign, float glintPos, float sampleAt, float sampleDt, float weight, inout vec3 rgb, inout float a) {
+void drawFocusedFrame(vec2 p, vec4 rect, vec2 orig, float dRect, float dOth, float baseSurge, float vEnv, float vNow, float vSwell, float ign, float sampleAt, float sampleDt, float weight, inout vec3 rgb, inout float a) {
     if (weight <= 0.001) return;
     float sideDir = crestSideDir(rect, orig);
     float anchorY = crestAnchorY(rect);
-    drawSpiralPlasmaAura(p, rect, baseSurge, vEnv, vNow, vSwell, ign, sampleAt, sampleDt, sideDir, anchorY, weight, rgb, a);
+    drawSpiralPlasmaAura(p, rect, screenDist(p, orig), dOth, baseSurge, vEnv, vNow, vSwell, ign, sampleAt, sampleDt, sideDir, anchorY, weight, rgb, a);
     over(rgb, a, vec3(0.0), exp(-dRect * 0.28) * 0.55 * 0.40 * weight);
     if (dRect < 3.0) {
         float scale = max(D(17), 0.25);
@@ -361,7 +454,6 @@ void drawFocusedFrame(vec2 p, vec4 rect, vec2 orig, float dRect, float baseSurge
         vec3 rimCol = mix(rimBase, vec3(1.25, 1.95, 1.88), 1.0 - smoothstep(0.0, 1.2, dRect));
         over(rgb, a, disp(rimCol), (1.0 - smoothstep(1.2, 2.4, dRect)) * weight);
     }
-    drawSideKaminaCrest(p, rect, sideDir, anchorY, baseSurge, vEnv, vNow, vSwell, ign, glintPos, weight, rgb, a);
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -456,9 +548,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         if (d < 2.2) over(rgb, a, disp(vec3(0.07, 0.08, 0.15)), (1.0 - smoothstep(1.1, 1.9, d)) * dimW);
     }
 
-    if (hasO && wOld > 0.001) drawFocusedFrame(p, orr, orig, dO, baseSurge, vEnv, vNow, vSwell, 0.0, glintPos, sampleAt, sampleDt, wOld, rgb, a);
+    if (hasO && wOld > 0.001) drawFocusedFrame(p, orr, orig, dO, otherDist(p, orig, oIdx), baseSurge, vEnv, vNow, vSwell, 0.0, sampleAt, sampleDt, wOld, rgb, a);
     if (hasF) {
-        drawFocusedFrame(p, fr, orig, dF, baseSurge, vEnv, vNow, vSwell, ign, glintPos, sampleAt, sampleDt, wNew, rgb, a);
+        drawFocusedFrame(p, fr, orig, dF, dOther, baseSurge, vEnv, vNow, vSwell, ign, sampleAt, sampleDt, wNew, rgb, a);
         if (switching && hasDir && dF < 240.0) {
             float s = sweepCoord(p, fr, sdir);
             float ext = sweepExtent(fr, sdir);
@@ -467,6 +559,34 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             rgb += glow(orbTint(vEnv, 1.0) * flare * near * 0.75);
         }
     }
+
+    float cScale = max(D(17), 0.25);
+    float cN = switching ? smoothstep(0.03, 0.30, dtSw) : 1.0;
+    vec4 crF = fr;
+    vec4 crT = dataRect(CREST_FOCUS);
+    if (switching && rectValid(crT)) crF = crT;
+    vec4 crO = dataRect(CREST_PREV);
+    bool hasCO = switching && rectValid(crO);
+    float sdF = hasF ? crestSideDir(crF, orig) : 0.0;
+    float ayF = hasF ? crestAnchorY(crF) : 0.0;
+    float sdO = hasCO ? crestSideDir(crO, orig) : 0.0;
+    float ayO = hasCO ? crestAnchorY(crO) : 0.0;
+    float jn = 0.0;
+    if (D(14) > 0.5) {
+        vec2 q = (p - vec2(D(15), D(16))) / (40.0 * cScale);
+        jn = exp(-0.5 * dot(q, q));
+    }
+    if (hasF && abs(sdF) > 0.5) {
+        vec2 q = (p - crestCenter(crF, sdF, ayF)) / (36.0 * cScale);
+        jn = max(jn, cN * exp(-0.5 * dot(q, q)));
+    }
+    if (hasCO && abs(sdO) > 0.5) {
+        vec2 q = (p - crestCenter(crO, sdO, ayO)) / (36.0 * cScale);
+        jn = max(jn, (1.0 - cN) * exp(-0.5 * dot(q, q)));
+    }
+    rgb = kneeCap(rgb, jn);
+    if (hasCO) drawSideKaminaCrest(p, crO, sdO, ayO, baseSurge, vEnv, vNow, vSwell, 0.0, glintPos, 1.0 - cN, rgb, a);
+    if (hasF) drawSideKaminaCrest(p, crF, sdF, ayF, baseSurge, vEnv, vNow, vSwell, ign, glintPos, cN, rgb, a);
 
     if (D(14) > 0.5) {
         float scale = max(D(17), 0.25);

@@ -453,6 +453,11 @@
      :exclusive-zone (getf strip :zone 0)
      :layer (or (getf context :layer) :top) :background (sv--c :clear) :click-through t)))
 
+(defun sv--crest-rect (rect output)
+  (if (sv--rect-on-output-p rect output)
+      rect
+      (list -1.0d5 -1.0d5 -1.0d5 -1.0d5)))
+
 (defun sv--local-rect (rect output)
   (if (and rect (= (length rect) 4))
       (let* ((ox (coerce (getf output :x) 'double-float))
@@ -543,7 +548,9 @@
                                      (sv--clear-box clear 0 0)
                                      (list (getf motion :sw-dir-x)
                                            (getf motion :sw-dir-y))
-                                     (getf motion :hist))
+                                     (getf motion :hist)
+                                     (sv--crest-rect (sv--rect (rail--layout-entry snapshot key-id)) output)
+                                     (sv--crest-rect (getf sv :prev-rect) output))
                        :windows win-ids
                        :clock (getf context :epoch)
                        :reach 260))))

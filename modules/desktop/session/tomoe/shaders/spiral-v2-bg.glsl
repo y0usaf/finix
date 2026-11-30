@@ -234,7 +234,7 @@ float switchPacket(float py, float seamMidY, float halfLen, float scale, float d
     return exp(-pow((dy - rp) / (34.0 * scale), 2.0)) * sideW * fadeP;
 }
 
-void applySeamThread(vec2 px, float vEnv, float vNow, float vSwell, float sampleAt, float sampleDt, float dtSw, bool started, vec2 sdir, inout vec3 col) {
+void applySeamThread(vec2 px, float vEnv, float vNow, float vSwell, float sampleAt, float sampleDt, float dtSw, bool started, vec2 sdir, inout vec3 col, inout float orbCore) {
     if (D(10) < 0.5) return;
     float scale = max(D(15), 0.25);
     float seamX = D(11);
@@ -304,7 +304,8 @@ void applySeamThread(vec2 px, float vEnv, float vNow, float vSwell, float sample
         float dotCore = 1.0 - smoothstep(dotR - 1.0, dotR + 0.8, cr);
         float dotHalo = exp(-cr / (8.5 + 8.0 * vNow)) * (0.34 + 0.48 * vEnv + 0.65 * vNow);
         vec3 dotTint = mix(vec3(0.28, 1.15, 1.22), vec3(0.32, 1.55, 1.18), clamp(vEnv * 0.4 + vNow * 0.8, 0.0, 1.0));
-        col += dotTint * dotHalo + vec3(0.92, 1.36, 1.38) * dotCore * (0.72 + 0.45 * vNow);
+        col += dotTint * dotHalo;
+        orbCore = dotCore;
 
         float spiralPower = vEnv * (0.18 + 0.82 * vNow);
         if (spiralPower > 0.01 && cr < 32.0) {
@@ -381,7 +382,21 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         col += renderHeroGalaxy(px, rect, surge, vSwell);
     }
 
-    applySeamThread(px, vEnv, vNow, vSwell, sampleAt, sampleDt, dtSw, started, sdir, col);
+    vec3 lit = col;
+    float orbCore = 0.0;
+    applySeamThread(px, vEnv, vNow, vSwell, sampleAt, sampleDt, dtSw, started, sdir, col, orbCore);
+    if (D(10) > 0.5) {
+        float scale = max(D(15), 0.25);
+        vec2 q = (px - vec2(D(11), D(12))) / (vec2(30.0, 120.0) * scale);
+        float jn = exp(-0.5 * dot(q, q));
+        vec3 add = max(col - lit, vec3(0.0));
+        float pk = max(max(add.r, add.g), add.b);
+        if (pk > 0.75 && jn > 0.001) {
+            float capped = 0.75 + 0.45 * (1.0 - exp(-(pk - 0.75) / 0.45));
+            col = lit + add * mix(1.0, capped / pk, jn);
+        }
+        col = mix(col, vec3(0.92, 1.36, 1.38) * 1.1, orbCore);
+    }
 
     vec2 uv = fragCoord / max(iResolution.xy, vec2(1.0));
     vec2 vp = (uv - 0.5) * vec2(1.0, 1.08);
