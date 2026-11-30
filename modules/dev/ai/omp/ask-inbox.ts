@@ -19,7 +19,7 @@ type Item = {
 	options: Option[];
 	recommended: number | null;
 	context?: string;
-	status: "pending" | "explaining" | "answered";
+	status: "pending" | "explaining" | "answered" | "closed";
 	explain_rounds?: number;
 	answer?: Answer;
 	advice?: Answer;
@@ -315,8 +315,11 @@ export default function askInbox(pi: ExtensionAPI): void {
 			}
 			break;
 		}
-		const typed = controller.signal.reason;
-		if (typeof typed === "string" && items.get(item.id)?.status === "pending") answer(null, undefined, typed);
+		if (items.get(item.id)?.status === "pending") {
+			const typed = controller.signal.reason;
+			if (typeof typed === "string") answer(null, undefined, typed);
+			else write({ ...item, status: "closed" });
+		}
 		if (form === controller) form = undefined;
 	}
 
@@ -327,20 +330,26 @@ export default function askInbox(pi: ExtensionAPI): void {
 	pi.on("message_end", (event, ctx) => {
 		if (ctx.agent?.kind !== "main") return;
 		const message = event.message as { role: string; customType?: string; details?: { from?: unknown } };
-		if (message.role === "custom" && message.customType === "bot-message" && message.details?.from !== bot) begin("mail");
+		if (message.role === "custom" && message.customType === "bot-message" && message.details?.from !== bot && turn.origin !== "user") begin("mail");
 		if (message.role !== "user") return;
 		begin("user");
 		stranded = undefined;
+		continuing = false;
 	});
 
-	pi.on("before_agent_start", (_event, ctx) => {
-		if (ctx.agent?.kind !== "main" || !continuing) return;
-		continuing = false;
+	pi.on("before_agent_start", (event, ctx) => {
+		if (ctx.agent?.kind !== "main" || !continuing || event.prompt.trim() !== "continue") return;
 		return { message: { customType: "ask-gate", content: CONTINUE_NOTE, display: false } };
 	});
 
 	pi.on("input", event => {
-		form?.abort(event.text);
+		if (!/^[/!]/.test(event.text.trimStart())) form?.abort(event.text);
+	});
+
+	pi.on("session_switch", () => {
+		form?.abort();
+		continuing = false;
+		stranded = undefined;
 	});
 
 	pi.on("session_shutdown", () => {
