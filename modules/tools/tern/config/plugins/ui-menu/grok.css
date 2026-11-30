@@ -1252,6 +1252,19 @@ html.tn-themed {
 :root:not(#dawn) .sf-chat-reader .sf-item:is(:hover, .sel, .on) {
 	background: var(--sand-bg-hover);
 }
+:root:not(#dawn) .sf-chat-reader [data-role='omp.ask.card'] .sf-item {
+	align-items: flex-start;
+	padding-block: 4px;
+	overflow: visible;
+	white-space: normal;
+}
+:root:not(#dawn) .sf-chat-reader [data-role='omp.ask.card'] .sf-item-label {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+:root:not(#dawn) .tv:has([data-role='omp.ask.card']) .sf-chat-reader .sf-col[data-role^='omp.editor'] {
+	display: none;
+}
 :root:not(#dawn) .sf-chat-reader .sf-picker {
 	position: absolute;
 	inset: 0;
