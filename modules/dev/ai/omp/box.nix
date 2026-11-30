@@ -905,6 +905,7 @@
         setupWizard: false
         checkUpdate: false
       defaultThinkingLevel: ${catalog.ompThinkingLevel}
+      busySubmit: followUp
       modelRoles:
         advisor: ${catalog.advisorModel}
         default: ${catalog.defaultProvider}/${catalog.defaultModel}

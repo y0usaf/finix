@@ -1,0 +1,319 @@
+diff --git a/packages/coding-agent/src/config/keybindings/app-keybindings.ts b/packages/coding-agent/src/config/keybindings/app-keybindings.ts
+index ca37833..0273910 100644
+--- a/packages/coding-agent/src/config/keybindings/app-keybindings.ts
++++ b/packages/coding-agent/src/config/keybindings/app-keybindings.ts
+@@ -25,6 +25,7 @@ interface AppKeybindings {
+ 	"app.editor.external": true;
+ 	"app.local.open": true;
+ 	"app.message.followUp": true;
++	"app.message.steer": true;
+ 	"app.retry": true;
+ 	"app.message.dequeue": true;
+ 	"app.btw.inject": true;
+@@ -173,6 +174,10 @@ export const KEYBINDINGS = {
+ 		defaultKeys: ["ctrl+q", "ctrl+enter"],
+ 		description: "Send follow-up message",
+ 	},
++	"app.message.steer": {
++		defaultKeys: "alt+s",
++		description: "Send now: steer the running turn with the draft, or with the waiting messages when the draft is empty",
++	},
+ 	"app.retry": {
+ 		// F5 leads: it is delivered verbatim by every terminal, unlike modified
+ 		// Enter chords (Ctrl/Alt/Cmd+Enter), which various terminals swallow or
+diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
+index 34b2333..892c12e 100644
+--- a/packages/coding-agent/src/modes/controllers/input-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
+@@ -69,6 +69,7 @@ import { createModelBrowserSource } from "../model-browser-source";
+ import {
+ 	cfgBareExitOnEmptySession,
+ 	cfgBareSlashCommands,
++	cfgBusySubmit,
+ 	cfgDisplayToolActivity,
+ 	cfgDoubleEscapeAction,
+ 	cfgEmojiAutocomplete,
+@@ -574,6 +575,7 @@ export class InputController {
+ 			["app.session.fork", () => void this.ctx.showUserMessageSelector()],
+ 			["app.session.resume", () => this.ctx.showSessionSelector()],
+ 			["app.message.followUp", () => void this.handleFollowUp()],
++			["app.message.steer", () => this.handleSteerNow()],
+ 			["app.stt.toggle", () => void this.ctx.handleSTTToggle()],
+ 			["app.live.toggle", () => void this.ctx.handleLiveCommand()],
+ 			["app.clipboard.copyLine", () => this.handleCopyCurrentLine()],
+@@ -1135,9 +1137,64 @@ export class InputController {
+ 		return { text, images, imageLinks };
+ 	}
+ 
++	/** Set only while `app.message.steer` submits the draft: that submission steers whatever `busySubmit` says. */
++	#steerNext = false;
++
++	/**
++	 * How Enter's message reaches a busy session. An ask waiting for an answer always takes it as
++	 * steering, which closes the ask ("Skip & send"): a follow-up there would wait behind a turn that
++	 * waits on the ask. Otherwise `app.message.steer` steers and plain Enter follows `busySubmit`.
++	 */
++	#busyBehavior(steerNow: boolean, askOpen: boolean): "steer" | "followUp" {
++		if (steerNow || askOpen || !isSettingsInitialized()) return "steer";
++		return cfgBusySubmit.get(settings);
++	}
++
++	/** `app.message.steer`: send the draft into the running turn now; with no draft, send the waiting messages now. */
++	handleSteerNow(): void {
++		if (this.ctx.composer.text().trim() || this.ctx.composer.pendingImages.length > 0) {
++			this.#steerNext = true;
++			try {
++				this.ctx.composer.submit();
++			} finally {
++				this.#steerNext = false;
++			}
++			return;
++		}
++		void this.sendQueuedNow();
++	}
++
++	/**
++	 * Turn every waiting message (queued steering first, then follow-ups, oldest first) into steering
++	 * for the running turn: what Enter did before `busySubmit: followUp`. Idle, it does nothing.
++	 */
++	async sendQueuedNow(): Promise<void> {
++		if (!this.ctx.session.isStreaming) return;
++		const { steering, followUp } = this.ctx.session.clearQueue();
++		const entries = [...steering, ...followUp];
++		let sent = 0;
++		try {
++			for (const entry of entries) {
++				await this.ctx.withLocalSubmission(
++					entry.text,
++					() => this.ctx.session.prompt(entry.text, { streamingBehavior: "steer", images: entry.images }),
++					{ imageCount: entry.images?.length ?? 0 },
++				);
++				sent++;
++			}
++		} catch (error) {
++			this.#restoreEntriesToEditor(entries.slice(sent));
++			this.ctx.showError(error instanceof Error ? error.message : String(error));
++		}
++		this.ctx.updatePendingMessagesDisplay();
++	}
++
+ 	setupEditorSubmitHandler(): void {
+ 		const submit = async (text: string) => {
+ 			const submittedText = text;
++			// Read before the first await: the key that sent it and the ask it answered are the ones on screen now.
++			const steerNow = this.#steerNext;
++			const askOpen = this.ctx.askAwaitsAnswer();
+ 			// The composer resets its text before calling onSubmit, so this is normally empty;
+ 			// different editor text after an await below is a newer draft.
+ 			const draftText = this.ctx.composer.text();
+@@ -1457,10 +1514,11 @@ export class InputController {
+ 				// (a user-role `message_start` event) leaves any draft the user has
+ 				// typed since queuing intact. Same protection as #783, applied to
+ 				// the streaming/queue path.
++				const streamingBehavior = this.#busyBehavior(steerNow, askOpen);
+ 				try {
+ 					const forwarded = await this.ctx.withLocalSubmission(
+ 						text,
+-						() => this.ctx.session.prompt(text, { streamingBehavior: "steer", images }),
++						() => this.ctx.session.prompt(text, { streamingBehavior, images }),
+ 						{ imageCount: images?.length ?? 0 },
+ 					);
+ 					// An inline `/loop` body arms the loop only after dispatch
+diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
+index 82cf082..8ee91ea 100644
+--- a/packages/coding-agent/src/modes/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive-mode.ts
+@@ -1509,6 +1509,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 		this.hud.subagents.onFocus = id => this.#focusSubagentFromHud(id);
+ 		this.hud.subagents.onToggle = () => this.#togglePinnedHudExpanded();
+ 		this.hud.queue.onEdit = () => this.handleDequeue();
++		this.hud.queue.onSendNow = () => void this.sendQueuedNow();
+ 
+ 		this.#display.toolActivity.set(cfgDisplayToolActivity.get(settings));
+ 		this.#display.proseOnlyThinking.set(cfgProseOnlyThinking.get(settings));
+@@ -6564,6 +6565,13 @@ export class InteractiveMode implements InteractiveModeContext {
+ 	}
+ 
+ 	async prepareSessionSwitch(): Promise<void> {
++		// Waiting messages belong to the conversation being left: hand them back to the editor rather
++		// than drop them with the old session's queue (`/new`, `/clear`, `/delete`, resume, switch).
++		// The run is not stopped here, so a switch that fails still keeps the text.
++		if (this.session.queuedMessageCount > 0 && this.#inputController.restoreQueuedMessagesToEditor() > 0) {
++			this.updatePendingMessagesDisplay();
++			this.showStatus("Conversation changed: waiting messages returned to the editor");
++		}
+ 		this.#clearJudgmentBatchProgress();
+ 		await this.#disposeSideRequests();
+ 		this.#extensionUiController.clearExtensionTerminalInputListeners();
+@@ -6889,6 +6897,11 @@ export class InteractiveMode implements InteractiveModeContext {
+ 	}
+ 
+ 	handleDequeue = (): void => this.#inputController.handleDequeue();
++	sendQueuedNow = (): Promise<void> => this.#inputController.sendQueuedNow();
++	askAwaitsAnswer = (): boolean => {
++		const ask = this.#extensionUiController.composerAsk();
++		return ask === "pending" || ask === "skip";
++	};
+ 	restoreCompactionQueueToEditor = (status?: string): void =>
+ 		this.#inputController.restoreCompactionQueueToEditor(status);
+ 	waitForSubmissionDispatches = (): Promise<void> => this.#inputController.waitForSubmissionDispatches();
+diff --git a/packages/coding-agent/src/modes/settings.ts b/packages/coding-agent/src/modes/settings.ts
+index a899b88..5c960ca 100644
+--- a/packages/coding-agent/src/modes/settings.ts
++++ b/packages/coding-agent/src/modes/settings.ts
+@@ -1097,6 +1097,20 @@ export const cfgInterruptMode = register({
+ 	},
+ });
+ 
++export const cfgBusySubmit = register({
++	id: "busySubmit",
++	type: "enum",
++	values: ["steer", "followUp"] as const,
++	default: "steer",
++	ui: {
++		tab: "interaction",
++		group: "Input",
++		label: "Enter While Working",
++		description:
++			"What Enter does while the agent works: steer the running turn, or queue a follow-up sent when the turn ends (app.message.steer always steers; an open question always takes the message)",
++	},
++});
++
+ export const cfgBtwInject = register({
+ 	id: "btw.inject",
+ 	type: "boolean",
+diff --git a/packages/coding-agent/src/modes/types.ts b/packages/coding-agent/src/modes/types.ts
+index 6a47117..cf7e334 100644
+--- a/packages/coding-agent/src/modes/types.ts
++++ b/packages/coding-agent/src/modes/types.ts
+@@ -1062,6 +1062,10 @@ export interface InteractiveModeContext {
+ 	/** Re-query terminal appearance for an explicit display reset, then immediately replay the display. */
+ 	resetDisplayAfterAppearanceRefresh(): void;
+ 	handleDequeue(): void;
++	/** Steer the running turn with every waiting message now (the waiting bubble's "Send now", or `app.message.steer` with no draft). */
++	sendQueuedNow(): Promise<void>;
++	/** Whether an ask above the composer waits for an answer: Enter's message then steers, closing it. */
++	askAwaitsAnswer(): boolean;
+ 	handleImagePaste(): Promise<boolean>;
+ 	/** Attach a pasted image path to the main editor or an image-accepting prompt; other prompts refuse. */
+ 	handleImagePathPaste(path: string): Promise<void>;
+diff --git a/packages/coding-agent/src/modes/utils/ui-helpers.ts b/packages/coding-agent/src/modes/utils/ui-helpers.ts
+index 3c0f2ca..9d919a0 100644
+--- a/packages/coding-agent/src/modes/utils/ui-helpers.ts
++++ b/packages/coding-agent/src/modes/utils/ui-helpers.ts
+@@ -1137,12 +1137,16 @@ export class UiHelpers {
+ 		}
+ 		const queue = this.ctx.hud.queue;
+ 		queue.dequeueKey.set(this.ctx.keybindings.keysFor("app.message.dequeue")[0] ?? "alt+up");
++		queue.steerKey.set(this.ctx.keybindings.keysFor("app.message.steer")[0] ?? "alt+s");
+ 		queue.onEdit = () => this.ctx.handleDequeue();
++		queue.onSendNow = () => void this.ctx.sendQueuedNow();
+ 		queue.groups.set(
+-			[
+-				{ label: "Steering", messages: steeringMessages },
+-				{ label: "After yield", messages: followUpMessages },
+-			].filter(group => group.messages.length > 0),
++			(
++				[
++					{ label: "Steering", messages: steeringMessages, kind: "steer" },
++					{ label: "Waiting", messages: followUpMessages, kind: "followUp" },
++				] as const
++			).filter(group => group.messages.length > 0),
+ 		);
+ 	}
+ 
+diff --git a/packages/coding-agent/src/ui/dock/queue.tsx b/packages/coding-agent/src/ui/dock/queue.tsx
+index 6d4d0c3..31ece69 100644
+--- a/packages/coding-agent/src/ui/dock/queue.tsx
++++ b/packages/coding-agent/src/ui/dock/queue.tsx
+@@ -20,9 +20,11 @@ import { formatTooltipKey } from "../keys/hints";
+ 
+ /** Queued messages under one heading. */
+ export interface QueuedMessageGroup {
+-	/** `Steering`, `After yield`. */
++	/** `Steering`, `Waiting`. */
+ 	readonly label: string;
+ 	readonly messages: readonly string[];
++	/** `followUp`: sent when the turn ends; drawn natively as the user's bubble marked Waiting. */
++	readonly kind?: "steer" | "followUp";
+ }
+ 
+ /** What the band shows; the controller feeds it from the session queue. */
+@@ -33,6 +35,47 @@ export class QueueModel {
+ 	readonly dequeueKey = signal("alt+up");
+ 	/** The Edit control (natively): the dequeue key's handler. */
+ 	onEdit: (() => void) | undefined;
++	/** The `app.message.steer` key, shown on a waiting bubble's Send now. */
++	readonly steerKey = signal("alt+s");
++	/** A waiting bubble's Send now: the waiting messages steer the running turn. */
++	onSendNow: (() => void) | undefined;
++}
++
++/**
++ * A follow-up waiting for the turn to end, natively: the user's bubble (`omp.queue.bubble`) with
++ * `Waiting` under it (`omp.queue.state`) and, on hover, Send now (`queue.send`) and Edit (`queue.edit`).
++ */
++function WaitingBubble(props: { readonly message: string; readonly editKey: string; readonly steerKey: string }): JSXNode {
++	return (
++		<col role="omp.queue.waiting" gap="xs" title="Sent when the current turn ends">
++			<card key="bubble" role="omp.queue.bubble" tone="user">
++				<md key="md" text={props.message} />
++			</card>
++			<row key="meta" role="omp.queue.meta" align="center" gap="sm">
++				<text key="state" role="omp.queue.state" text="Waiting" wrap="none" />
++				<row
++					key="send"
++					role="omp.queue.send"
++					gap="xs"
++					align="center"
++					title={`Send now: steer the running turn  ${formatTooltipKey(props.steerKey)}`}
++					actions={{ click: "queue.send" }}
++				>
++					<text text="Send now" />
++				</row>
++				<row
++					key="edit"
++					role="omp.queue.edit"
++					gap="xs"
++					align="center"
++					title={`Edit  ${formatTooltipKey(props.editKey)}`}
++					actions={{ click: "queue.edit" }}
++				>
++					<text text="Edit" />
++				</row>
++			</row>
++		</col>
++	);
+ }
+ 
+ /** A message on one line (`↵` for its line breaks). */
+@@ -47,11 +90,20 @@ export function QueuedMessages(props: { readonly model: QueueModel }): JSXNode {
+ 		const groups = model.groups().filter(group => group.messages.length > 0);
+ 		if (groups.length === 0) return undefined;
+ 		const key = model.dequeueKey();
+-		const count = groups.reduce((sum, group) => sum + group.messages.length, 0);
++		const count = groups.reduce((sum, group) => sum + (group.kind === "followUp" ? 0 : group.messages.length), 0);
+ 		const title = `Edit  ${formatTooltipKey(key)}`;
+ 		let first = true;
+ 		const pills: JSXNode[] = [];
++		const steerKey = model.steerKey();
+ 		for (const group of groups) {
++			if (group.kind === "followUp") {
++				group.messages.forEach((message, index) => {
++					pills.push(
++						<WaitingBubble key={`${group.label}/${index}`} message={message} editKey={key} steerKey={steerKey} />,
++					);
++				});
++				continue;
++			}
+ 			group.messages.forEach((message, index) => {
+ 				const lead = first && count > 1;
+ 				first = false;
+@@ -89,6 +141,7 @@ export function QueuedMessages(props: { readonly model: QueueModel }): JSXNode {
+ 				term={{ groups, key }}
+ 				onAction={act => {
+ 					if (act === "queue.edit") model.onEdit?.();
++					else if (act === "queue.send") model.onSendNow?.();
+ 				}}
+ 			>
+ 				{pills}
