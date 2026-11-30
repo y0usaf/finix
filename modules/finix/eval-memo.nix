@@ -6,7 +6,13 @@ let
     else {};
   impure = builtins ? currentTime;
   pins = (builtins.fromJSON (builtins.readFile ../../.luin/pins.lock.json)).nodes;
-  followed = node: map builtins.head (builtins.attrValues (node.follows or {}) ++ (if node ? followsOnly then [node.followsOnly] else []));
+  followed = node:
+    map builtins.head (builtins.attrValues (node.follows or {})
+      ++ (
+        if node ? followsOnly
+        then [node.followsOnly]
+        else []
+      ));
   home = builtins.getEnv "HOME";
   envClean =
     builtins.all (v: builtins.getEnv v == "") [
@@ -25,6 +31,19 @@ let
       "/.nixpkgs"
     ]);
   refresh = "nix eval --impure --json -f ~/finix/default.nix evalMemo > ~/finix/locks/eval-memo.json";
+  missingOrStale = e:
+    if e == null
+    then "not recorded"
+    else "stale";
+  isFresh = key: e: e != null && e.key == key;
+  fromStore = full: e:
+    if builtins.all builtins.pathExists (builtins.attrNames e.context)
+    then builtins.appendContext e.value e.context
+    else full "has recorded .drv files that are gone from the store";
+  fromEntry = full: real: e:
+    if impure && envClean
+    then fromStore full e
+    else real;
 in {
   lockKey = roots: exprFiles: let
     reachable = builtins.genericClosure {
@@ -46,14 +65,11 @@ in {
 
   get = name: key: real: let
     e = entries.${name} or null;
+    full = why: builtins.trace "eval-memo: ${name} ${why}; evaluating it in full (slower, same result)" real;
   in
-    if e == null || e.key != key
-    then builtins.trace "eval-memo: ${name} is ${if e == null then "not recorded" else "stale"}; evaluating it in full (slower, same result). Refresh: ${refresh}" real
-    else if !impure || !envClean
-    then real
-    else if builtins.all builtins.pathExists (builtins.attrNames e.context)
-    then builtins.appendContext e.value e.context
-    else builtins.trace "eval-memo: ${name}: recorded .drv files are gone from the store; evaluating it in full (slower, same result)" real;
+    if isFresh key e
+    then fromEntry full real e
+    else full "is ${missingOrStale e}. Refresh: ${refresh}";
 
   record = key: real: {
     inherit key;
