@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import {
+	batch,
 	computed,
 	createRoot,
 	effect,
@@ -199,16 +200,28 @@ interface WorkEntry {
 	update(blocks: readonly UiNode[], live: boolean, ended: boolean): void;
 }
 
-function createWork(first: UiNode, state: State, foldOf: (node: UiNode, cache: WeakMap<UiNode, UiNode>) => UiNode, failures: WeakMap<UiNode, UiNode>, earlierFolds: WeakMap<UiNode, UiNode>): WorkEntry {
+function createWork(
+	first: UiNode,
+	initialBlocks: readonly UiNode[],
+	initialLive: boolean,
+	initialEnded: boolean,
+	state: State,
+	foldOf: (node: UiNode, cache: WeakMap<UiNode, UiNode>) => UiNode,
+	failures: WeakMap<UiNode, UiNode>,
+	earlierFolds: WeakMap<UiNode, UiNode>,
+): WorkEntry {
 	return createRoot(dispose => {
-		const blocks = signal<readonly UiNode[]>([]);
-		const live = signal(false);
-		const ended = signal(false);
+		const blocks = signal<readonly UiNode[]>(initialBlocks);
+		const live = signal(initialLive);
+		const ended = signal(initialEnded);
 		const toggled = signal<boolean | undefined>(undefined);
 		const all = signal(false);
-		let startedAt: number | undefined;
+		let startedAt: number | undefined = initialLive ? performance.now() : undefined;
 		let endedAt: number | undefined;
 		const wall = signal<number | undefined>(undefined);
+		let disposed = false;
+		let pending: { blocks: readonly UiNode[]; live: boolean; ended: boolean } | undefined;
+		let scheduled = false;
 
 		const failed = computed(() => blocks().filter(block => isTool(block) && propsOf(block).status === "error"));
 		const collapsed = computed(() => toggled() ?? !live());
@@ -303,23 +316,46 @@ function createWork(first: UiNode, state: State, foldOf: (node: UiNode, cache: W
 		}) as UiNode;
 
 		(root as unknown as Record<symbol, unknown>)[WORK_BLOCKS] = blocks;
-		first.onDispose(dispose);
+		first.onDispose(() => {
+			disposed = true;
+			pending = undefined;
+			dispose();
+		});
+
+		const apply = (nextBlocks: readonly UiNode[], nextLive: boolean, nextEnded: boolean): void => {
+			const wasLive = untrack(live);
+			if (nextLive && startedAt === undefined) startedAt = performance.now();
+			if (!nextLive && wasLive) {
+				endedAt = performance.now();
+				if (startedAt !== undefined) wall.set(endedAt - startedAt);
+			}
+			const prev = untrack(blocks);
+			if (prev.length !== nextBlocks.length || prev.some((item, i) => item !== nextBlocks[i])) {
+				blocks.set(nextBlocks);
+			}
+			if (wasLive !== nextLive) live.set(nextLive);
+			if (untrack(ended) !== nextEnded) ended.set(nextEnded);
+		};
 
 		return {
 			node: root,
 			update(nextBlocks, nextLive, nextEnded) {
-				const wasLive = untrack(live);
-				if (nextLive && startedAt === undefined) startedAt = performance.now();
-				if (!nextLive && wasLive) {
-					endedAt = performance.now();
-					if (startedAt !== undefined) wall.set(endedAt - startedAt);
-				}
-				const prev = untrack(blocks);
-				if (prev.length !== nextBlocks.length || prev.some((item, i) => item !== nextBlocks[i])) {
-					blocks.set(nextBlocks);
-				}
-				if (wasLive !== nextLive) live.set(nextLive);
-				if (untrack(ended) !== nextEnded) ended.set(nextEnded);
+				if (disposed) return;
+				const prev = pending?.blocks ?? untrack(blocks);
+				const prevLive = pending?.live ?? untrack(live);
+				const prevEnded = pending?.ended ?? untrack(ended);
+				const sameBlocks = prev.length === nextBlocks.length && prev.every((item, i) => item === nextBlocks[i]);
+				if (sameBlocks && prevLive === nextLive && prevEnded === nextEnded) return;
+				pending = { blocks: nextBlocks, live: nextLive, ended: nextEnded };
+				if (scheduled) return;
+				scheduled = true;
+				queueMicrotask(() => {
+					scheduled = false;
+					if (disposed || !pending) return;
+					const next = pending;
+					pending = undefined;
+					batch(() => apply(next.blocks, next.live, next.ended));
+				});
 			},
 		};
 	});
@@ -361,11 +397,13 @@ function install(state: State): void {
 		return wrapped;
 	}
 
-	function groupOf(first: UiNode): WorkEntry {
+	function groupOf(first: UiNode, initialBlocks: readonly UiNode[], initialLive: boolean, initialEnded: boolean): WorkEntry {
 		let entry = groups.get(first);
 		if (!entry) {
-			entry = createWork(first, state, foldOf, failures, earlierFolds);
+			entry = createWork(first, initialBlocks, initialLive, initialEnded, state, foldOf, failures, earlierFolds);
 			groups.set(first, entry);
+		} else {
+			entry.update(initialBlocks, initialLive, initialEnded);
 		}
 		return entry;
 	}
@@ -380,8 +418,7 @@ function install(state: State): void {
 			const flush = (ended: boolean, live: boolean) => {
 				if (open.length === 0) return;
 				if (open.some(isTool)) {
-					const work = groupOf(open[0]!);
-					work.update(open, live, ended);
+					const work = groupOf(open[0]!, open, live, ended);
 					shown.push(work.node);
 				} else {
 					shown.push(...open);

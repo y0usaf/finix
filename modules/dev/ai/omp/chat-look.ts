@@ -48,8 +48,10 @@ function roleFor(block: UiNode): string | undefined {
 
 function install(): void {
 	const marked = new WeakMap<UiNode, UiNode>();
-	const dockItems = signal<readonly UiNode[]>([]);
-	const dockWrapper = createRoot(() => jsx("col", { role: "omp.chat.dock", children: dockItems }) as UiNode);
+	let dockItems: ReturnType<typeof signal<readonly UiNode[]>> | undefined;
+	let dockWrapper: UiNode | undefined;
+	let pendingDock: readonly UiNode[] | undefined;
+	let dockScheduled = false;
 
 	function wrap(block: UiNode): UiNode {
 		const role = roleFor(block);
@@ -76,9 +78,25 @@ function install(): void {
 			return nodes.map(wrap);
 		},
 		dock(nodes) {
-			const prev = untrack(dockItems);
+			if (!dockItems || !dockWrapper) {
+				const items = signal<readonly UiNode[]>(nodes);
+				dockItems = items;
+				dockWrapper = createRoot(() => jsx("col", { role: "omp.chat.dock", children: items }) as UiNode);
+				return [dockWrapper];
+			}
+			const prev = pendingDock ?? untrack(dockItems);
 			if (prev.length !== nodes.length || prev.some((item, i) => item !== nodes[i])) {
-				dockItems.set(nodes);
+				pendingDock = nodes;
+				if (!dockScheduled) {
+					dockScheduled = true;
+					queueMicrotask(() => {
+						dockScheduled = false;
+						if (!pendingDock || !dockItems) return;
+						const next = pendingDock;
+						pendingDock = undefined;
+						dockItems.set(next);
+					});
+				}
 			}
 			return [dockWrapper];
 		},
