@@ -434,7 +434,13 @@ void drawSideKaminaCrest(vec2 px, vec2 gc, float face, float baseSurge, float vE
     float flareCov = exp(-dOut / (2.2 + 2.6 * lit)) * clamp(0.18 + 0.42 * lit, 0.0, 0.85) * win;
     over(rgb, a, disp(vec3(0.95, 0.07, 0.16) * (0.55 + 0.35 * lit)), flareCov * weight);
     float haloW = exp(-dOut / (8.0 + 8.0 * lit));
-    rgb *= mix(vec3(1.0), vec3(1.0, 0.50, 0.56), clamp(haloW * (0.35 + 0.30 * lit), 0.0, 0.85) * weight * win);
+    float haloK = clamp(haloW * (0.35 + 0.30 * lit), 0.0, 0.85) * weight * win;
+    vec3 haloRgb = rgb;
+    float haloA = a;
+    over(haloRgb, haloA, vec3(1.0, 0.78, 0.83), haloK * 0.7);
+    float day = svDayMix(63);
+    rgb = mix(rgb * mix(vec3(1.0), vec3(1.0, 0.50, 0.56), haloK), haloRgb, day);
+    a = mix(a, haloA, day);
     rgb += glow(vec3(0.42, 0.03, 0.08) * haloW * (0.15 + 0.55 * lit)) * weight * win;
 
     float mInk = 1.0 - smoothstep(1.6, 2.8, dV);
@@ -469,6 +475,33 @@ void drawFocusedFrame(vec2 p, vec4 rect, vec2 orig, float dRect, float dOth, flo
         vec3 rimCol = mix(rimBase, vec3(1.25, 1.95, 1.88), 1.0 - smoothstep(0.0, 1.2, dRect));
         over(rgb, a, disp(rimCol), (1.0 - smoothstep(1.2, 2.4, dRect)) * weight);
     }
+}
+
+vec3 svHero(vec2 p, vec4 fr, vec2 orig) {
+    vec2 hs = (fr.zw - fr.xy) * 0.5;
+    vec2 gc = vec2(mix(fr.x, fr.z, 0.46), min(fr.w + 88.0, orig.y + iResolution.y - 14.0));
+    vec2 rel = p - gc;
+    float c = cos(-0.042), s = sin(-0.042);
+    vec2 rp = vec2(c * rel.x + s * rel.y, -s * rel.x + c * rel.y);
+    float rx = max(hs.x * 1.48, 490.0);
+    float r = length(rp / vec2(rx, 48.0));
+    if (r > 2.15) return vec3(0.0);
+    float disc = exp(-r * 2.45) * 0.73;
+    float core = exp(-r * r * 24.0) * 2.4 + exp(-r * 6.0) * 0.75;
+    float eq = exp(-abs(rp.y) / 6.0) * exp(-abs(rp.x) / (rx * 0.82)) * 1.35;
+    return vec3(1.12, 0.96, 1.32) * core + vec3(0.32, 0.36, 0.96) * (disc * 0.9 + eq * 0.72) + vec3(0.14, 0.10, 0.44) * exp(-r * 1.35) * 0.16;
+}
+
+float svYield(vec2 p) {
+    if (D(14) < 0.5) return 0.0;
+    float dx = (p.x - D(15)) / max(D(17), 0.25);
+    return exp(-dx * dx / 60.0);
+}
+
+vec4 svOut(vec3 rgb, float a, vec3 under) {
+    vec4 o = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+    float day = svDayMix(63);
+    return day > 0.001 ? mix(o, svDayOverlay(o.rgb, o.a, under), day) : o;
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -531,7 +564,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             float flare = exp(-pow((s - (sweepFront(e) - 0.5 * SW_B)) * ext / 12.0, 2.0)) * (1.0 - e) * smoothstep(0.0, 0.08, u);
             rgb += glow(orbTint(0.0, 1.0) * flare * exp(-edgeIn / 2.2) * 1.4);
         }
-        fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+        fragColor = svOut(rgb, a, vec3(0.0));
         return;
     }
 
@@ -544,7 +577,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         if (oldIn > 0.001 && edgeIn < 5.0) {
             over(rgb, a, disp(vec3(0.32, 1.35, 1.28)), exp(-edgeIn / 1.25) * 0.42 * oldIn);
         }
-        fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+        fragColor = svOut(rgb, a, vec3(0.0));
         return;
     }
 
@@ -609,6 +642,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         jn = max(jn, cw * exp(-0.5 * dot(q, q)));
     }
     rgb = kneeCap(rgb, jn);
+    vec4 lit = svOut(rgb, a, hasF ? disp(svHero(p, fr, orig)) : vec3(0.0)) * (1.0 - svYield(p) * svDayMix(63));
+    rgb = lit.rgb;
+    a = lit.a;
     if (cw > 0.001) drawSideKaminaCrest(p, gc, face, baseSurge, vEnv, vNow, vSwell, ign * smoothstep(0.03, 0.30, dtSw), glintPos, cw, rgb, a);
 
     if (D(14) > 0.5) {

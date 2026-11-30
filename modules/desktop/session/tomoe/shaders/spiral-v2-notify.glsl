@@ -70,5 +70,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float tickB = (1.0 - smoothstep(0.5, 1.5, abs(p.x - box.z) / s)) * step(box.y - s, p.y) * step(p.y, box.y + 14.0 * s);
     over(rgb, a, flare, max(tickA, tickB) * drawn);
 
+    if (D(12) > 0.5) {
+        if (a > 1e-4) rgb = svDay(rgb / a) * a;
+        float shade = (d > 0.0) ? exp(-max(d - 1.0 * s, 0.0) / (7.0 * s)) * 0.20 * drawn : 0.0;
+        rgb += vec3(0.04, 0.07, 0.10) * shade * (1.0 - a);
+        a += shade * (1.0 - a);
+    }
     fragColor = vec4(rgb, a) * vis;
 }

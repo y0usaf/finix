@@ -403,6 +403,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     col *= clamp(1.0 - dot(vp, vp) * 0.18, 0.82, 1.0);
 
     vec3 srgb = encodeSrgb(animeTonemap(max(col, vec3(0.0))));
+    float day = svDayMix(53);
+    if (day > 0.001) srgb = mix(srgb, svDay(srgb), day);
     float n1 = hash21(fragCoord + fract(iTime) * 37.0);
     float n2 = hash21(fragCoord + 19.3 + fract(iTime) * 13.0);
     srgb += (n1 - n2) * (1.0 / 255.0);

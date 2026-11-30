@@ -1,21 +1,36 @@
 (in-package #:tomoe-user)
 
-(defparameter +sv--ink+
-  (list :ink "#F6FBFFFF"
-        :label "#9CE0FAFF"
-        :date "#DCF0FFFF"
-        :cyan "#3CF5E8FF"
-        :cyan-dim "#162C3EFF"
-        :hairline "#3CF5E888"
-        :crimson "#FF4A6EFF"
-        :emerald "#48F8BCFF"
-        :deck "#CBE6F8F5"
-        :plate "#050915DE"
-        :plate-hot "#071524E4"
-        :plate-border "#34E8DE88"
-        :plate-border-hot "#4CFCE2DC"
-        :clear "#00000000"
-        :dim "#05060C30"))
+(defparameter +sv--inks+
+  (list :dark (list :ink "#F6FBFFFF"
+                    :label "#9CE0FAFF"
+                    :date "#DCF0FFFF"
+                    :cyan "#3CF5E8FF"
+                    :cyan-dim "#162C3EFF"
+                    :hairline "#3CF5E888"
+                    :crimson "#FF4A6EFF"
+                    :emerald "#48F8BCFF"
+                    :deck "#CBE6F8F5"
+                    :plate "#050915DE"
+                    :plate-hot "#071524E4"
+                    :plate-border "#34E8DE88"
+                    :plate-border-hot "#4CFCE2DC"
+                    :clear "#00000000"
+                    :dim "#05060C30")
+        :light (list :ink "#0A1426FF"
+                     :label "#0A6A80FF"
+                     :date "#1A2C46FF"
+                     :cyan "#079A92FF"
+                     :cyan-dim "#C8DCE4FF"
+                     :hairline "#0A8E8888"
+                     :crimson "#CC1A40FF"
+                     :emerald "#0B8F62FF"
+                     :deck "#1A2A40F5"
+                     :plate "#F6F9FCE6"
+                     :plate-hot "#E8F7F8EE"
+                     :plate-border "#0B948C88"
+                     :plate-border-hot "#07AE9EDC"
+                     :clear "#00000000"
+                     :dim "#F2F5FA48")))
 
 (defparameter +sv--mono+ "IBM Plex Mono")
 (defparameter +sv--mono-medium+ "IBM Plex Mono Medium")
@@ -28,7 +43,7 @@
 (defparameter +sv--core-gap+ 172)
 
 (defun sv--c (key)
-  (getf +sv--ink+ key))
+  (getf (getf +sv--inks+ (if (eq *rail--mode* :light) :light :dark)) key))
 
 (defun sv--text (text color size font)
   (ui :text :text text :color color :size size :line-height (round (* size 1.18d0)) :font font))
@@ -47,7 +62,8 @@
                     :voice-ref nil :voice-sample-at nil :voice-sample-dt 0.036d0
                     :voice-prev 0.0d0 :voice-curr 0.0d0
                     :voice-swell-prev 0.0d0 :voice-swell 0.0d0
-                    :voice-hist (sv--zeros +sv--hist-len+))))))
+                    :voice-hist (sv--zeros +sv--hist-len+)
+                    :day nil :day-from 0.0d0 :day-at nil)))))
 
 (defun sv--rect (box)
   (when (and box (realp (getf box :x)) (realp (getf box :y))
@@ -117,6 +133,19 @@
                    (getf sv :sw-dir-y) dir-y)))
           ((and rect (sv--rect-on-output-p rect output))
            (setf (getf sv :focus-rect) rect)))))
+
+(defun sv--track-day (sv now)
+  (let ((day (if (eq *rail--mode* :light) 1.0d0 0.0d0))
+        (cur (getf sv :day)))
+    (cond ((null cur)
+           (setf (getf sv :day) day (getf sv :day-from) day (getf sv :day-at) nil))
+          ((/= day cur)
+           (setf (getf sv :day-from) cur (getf sv :day) day (getf sv :day-at) now)))))
+
+(defun sv--day-data (sv now epoch)
+  (list (coerce (or (getf sv :day-from) 0.0d0) 'double-float)
+        (coerce (or (getf sv :day) 0.0d0) 'double-float)
+        (sv--since (getf sv :day-at) now 1.0d0 epoch)))
 
 (defun sv--shape-level (raw)
   (let* ((x (if (realp raw) (max 0.0d0 (min 1.0d0 (coerce raw 'double-float))) 0.0d0))
@@ -222,7 +251,8 @@
           :swell (coerce (or (getf sv :voice-swell) 0.0d0) 'double-float)
           :sample-at (if sample-at (coerce (- sample-at epoch) 'double-float) -1.0d5)
           :sample-dt (coerce (or (getf sv :voice-sample-dt) 0.036d0) 'double-float)
-          :hist (or (getf sv :voice-hist) (sv--zeros +sv--hist-len+)))))
+          :hist (or (getf sv :voice-hist) (sv--zeros +sv--hist-len+))
+          :day (sv--day-data sv now epoch))))
 
 (defun sv--voice-scalars (motion)
   (list (getf motion :on)
@@ -505,7 +535,8 @@
                                      (sv--local-rect (getf sv :prev-rect) output)
                                      (list (getf motion :sw-dir-x)
                                            (getf motion :sw-dir-y))
-                                     (getf motion :hist))
+                                     (getf motion :hist)
+                                     (getf motion :day))
                        :windows (when key-id (list key-id))
                        :clock (getf context :epoch)
                        :opaque t))))
@@ -551,7 +582,8 @@
                                            (getf motion :sw-dir-y))
                                      (getf motion :hist)
                                      (sv--crest-rect (sv--rect (rail--layout-entry snapshot key-id)) output)
-                                     (sv--crest-rect (getf sv :prev-rect) output))
+                                     (sv--crest-rect (getf sv :prev-rect) output)
+                                     (getf motion :day))
                        :windows win-ids
                        :clock (getf context :epoch)
                        :reach 260))))
@@ -571,6 +603,7 @@
            (hot (and voice t)))
       (sv--track-focus sv snapshot output key-id now)
       (sv--track-voice sv voice levels now)
+      (sv--track-day sv now)
       (let* ((motion (sv--motion sv now epoch))
              (bar (find :x bars :key (lambda (strip) (getf strip :axis))))
              (clear (and bar (sv--strip-box bar))))
@@ -595,5 +628,4 @@
         :settle 0.36d0
         :strip-height 40
         :radius 0
-        :notification-mode :dark
         :frame (list :edge 24 :title 0 :seam 72)))
