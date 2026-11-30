@@ -191,13 +191,8 @@ export default function askInbox(pi: ExtensionAPI): void {
 			const label = verdict.choice >= 0 ? item.options[verdict.choice]!.label : undefined;
 			const advice: Answer = { by: "goldfish", choice: verdict.choice >= 0 ? verdict.choice : null, label, reason: verdict.reason, ts: now() };
 			const picked = label === undefined ? "none of the options" : `option ${verdict.choice} "${label}"`;
-			if (item.ask === "approval" || label === undefined) {
-				write({ ...item, status: "pending", advice });
-				const why = item.ask === "approval" ? "Advice only: it does not grant this approval or authorize any action. " : "";
-				return text(`Goldfish advice for ask ${item.id}: ${picked}. ${verdict.reason}\n${why}Ask ${item.id} stays pending for the user.`);
-			}
-			write({ ...item, status: "answered", answer: advice });
-			return text(`The user delegated ask ${item.id} to a blind Goldfish, which chose ${picked}. ${verdict.reason}`);
+			write({ ...item, status: "pending", advice });
+			return text(`Goldfish advice for ask ${item.id}: ${picked}. ${verdict.reason}\nAdvice only: it answers nothing, grants no approval and authorizes no action. Ask ${item.id} stays pending for the user.`);
 		}
 		const index = choice.startsWith("opt:") ? Number(choice.slice(4)) : -1;
 		const label = item.options[index]?.label;
