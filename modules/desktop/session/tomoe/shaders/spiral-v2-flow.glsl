@@ -592,7 +592,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     if (switching) {
         if (onO && onF && glidePathClear(gO, gF)) {
             gc = mix(gO, gF, e);
-            face = (sdO == sdF) ? sdF : ((e < 0.5) ? sdO : sdF) * max(abs(cos(PI * e)), 0.4);
+            face = (sdO == sdF) ? sdF : ((e < 0.5) ? sdO : sdF) * max(abs(cos(PI * e)), 0.6);
         } else if (onO) {
             bool late = e >= 0.5;
             gc = late ? gF : gO;
