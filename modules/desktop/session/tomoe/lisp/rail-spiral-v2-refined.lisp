@@ -14,8 +14,7 @@
                     :plate-hot "#071524E4"
                     :plate-border "#34E8DE88"
                     :plate-border-hot "#4CFCE2DC"
-                    :clear "#00000000"
-                    :dim "#05060C30")
+                    :clear "#00000000")
         :light (list :ink "#0A1426FF"
                      :label "#0A6A80FF"
                      :date "#1A2C46FF"
@@ -29,8 +28,7 @@
                      :plate-hot "#E8F7F8EE"
                      :plate-border "#0B948C88"
                      :plate-border-hot "#07AE9EDC"
-                     :clear "#00000000"
-                     :dim "#F2F5FA48")))
+                     :clear "#00000000")))
 
 (defparameter +sv--mono+ "IBM Plex Mono")
 (defparameter +sv--mono-medium+ "IBM Plex Mono Medium")
@@ -558,7 +556,7 @@
                collect (window-properties id
                                           :radius 0
                                           :blur nil
-                                          :tint (if (eql id key-id) (sv--c :clear) (sv--c :dim))
+                                          :tint (sv--c :clear)
                                           :border (list :focused (sv--c :clear) :unfocused (sv--c :clear))))
          (list (sv--flow-surface look sv motion context eff-carried key-id seam-active clear))
          (loop for strip in bars
