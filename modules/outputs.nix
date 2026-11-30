@@ -33,6 +33,7 @@ inputs: let
         ./dev/ai/omp/exact-tool-args.patch
         ./dev/ai/omp/queue-waiting.patch
         ./dev/ai/omp/eval-read-images.patch
+        ./dev/ai/omp/plan-mode-removed.patch
       ];
     postPatch =
       (old.postPatch or "")

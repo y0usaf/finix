@@ -1,0 +1,169 @@
+diff --git a/packages/coding-agent/src/cli/args.ts b/packages/coding-agent/src/cli/args.ts
+index 5c77f44..a9e8241 100644
+--- a/packages/coding-agent/src/cli/args.ts
++++ b/packages/coding-agent/src/cli/args.ts
+@@ -123,8 +123,8 @@ export function validateGoalStartup(
+ 	if (args.messages.length > 0 || args.fileArgs.length > 0 || pipedInput !== undefined) {
+ 		throw new CliUsageError("--goal cannot be combined with a positional message, @file, or stdin prompt.");
+ 	}
+-	if (args.planYolo || args.noTools) {
+-		throw new CliUsageError("--goal cannot be combined with --plan-yolo or --no-tools.");
++	if (args.noTools) {
++		throw new CliUsageError("--goal cannot be combined with --no-tools.");
+ 	}
+ 	if (planStartsOnStartup) {
+ 		throw new CliUsageError("--goal cannot be combined with plan.defaultOnStartup; disable startup plan mode first.");
+diff --git a/packages/coding-agent/src/cli/flag-tables.ts b/packages/coding-agent/src/cli/flag-tables.ts
+index 261c486..9068ba4 100644
+--- a/packages/coding-agent/src/cli/flag-tables.ts
++++ b/packages/coding-agent/src/cli/flag-tables.ts
+@@ -48,7 +48,6 @@ const STRING_FIELDS = {
+ 	/** Start on a saved model preset's roles and default thinking level (ephemeral). */
+ 	"--preset": "preset",
+ 	"--prewalk-into": "prewalkInto",
+-	"--plan-yolo-into": "planYoloInto",
+ 	"--api-key": "apiKey",
+ 	"--system-prompt": "systemPrompt",
+ 	"--system-prompt-template": "systemPromptTemplate",
+@@ -96,7 +95,6 @@ const BOOLEAN_FIELDS = {
+ 	"--external-thinking": "externalThinking",
+ 	"--prewalk": "prewalk",
+ 	"--no-prewalk": "noPrewalk",
+-	"--plan-yolo": "planYolo",
+ 	"--print": "print",
+ 	"-p": "print",
+ 	"--print-thoughts": "printThoughts",
+diff --git a/packages/coding-agent/src/commands/launch-help.ts b/packages/coding-agent/src/commands/launch-help.ts
+index a067162..4b4039a 100644
+--- a/packages/coding-agent/src/commands/launch-help.ts
++++ b/packages/coding-agent/src/commands/launch-help.ts
+@@ -37,11 +37,6 @@ export const launchHelp = {
+ 			description: "Disable prewalk, including prewalk.auto, even if prewalk.enabled is set",
+ 		}),
+ 		"prewalk-into": Flags.string({ description: 'Target model for prewalk (default the "smol" role)' }),
+-		"plan-yolo": Flags.boolean({
+-			description:
+-				"Force read-only plan mode at start, auto-approve the plan on the model's first resolve call, then switch to --plan-yolo-into to implement it",
+-		}),
+-		"plan-yolo-into": Flags.string({ description: 'Target model for plan-yolo execution (default the "smol" role)' }),
+ 		provider: Flags.string({ description: "Provider to use (legacy; prefer --model)" }),
+ 		"api-key": Flags.string({ description: "API key (defaults to env vars)" }),
+ 		"system-prompt": Flags.string({ description: "System prompt (default: coding assistant prompt)" }),
+diff --git a/packages/coding-agent/src/main.ts b/packages/coding-agent/src/main.ts
+index 85eec93..3548e05 100644
+--- a/packages/coding-agent/src/main.ts
++++ b/packages/coding-agent/src/main.ts
+@@ -1576,28 +1576,6 @@ export async function buildSessionOptions(
+ 		}
+ 	}
+ 
+-	if (parsed.planYoloInto !== undefined && !parsed.planYolo) {
+-		throw new Error("--plan-yolo-into requires --plan-yolo");
+-	}
+-	if (parsed.planYolo) {
+-		await hydrateModelCaches();
+-		const rolePattern = expandRoleAlias(parsed.planYoloInto ?? "@smol", activeSettings);
+-		const resolved = resolveCliModel({ cliModel: rolePattern, modelRegistry, preferences: modelMatchPreferences });
+-		if (resolved.warning) warn(resolved.warning);
+-		if (resolved.error || !resolved.model) {
+-			throw new Error(resolved.error ?? `Model "${parsed.planYoloInto ?? "@smol"}" not found`);
+-		}
+-		if (disabledProviders.has(resolved.model.provider)) {
+-			throw new Error(
+-				`Provider "${resolved.model.provider}" is disabled. Remove it from disabledProviders to hand off to "${rolePattern}".`,
+-			);
+-		}
+-		if (!modelRegistry.hasConfiguredAuth(resolved.model)) {
+-			throw new Error(`No API key for ${resolved.model.provider}/${resolved.model.id}`);
+-		}
+-		options.planYolo = { target: resolved.model, thinkingLevel: resolved.thinkingLevel };
+-	}
+-
+ 	applyStartupScopedModels(options, parsed, scopedModels, activeSettings, restoringSession);
+ 
+ 	// Explicit prompt inputs never bypass system prompt templates.
+@@ -2588,7 +2566,6 @@ export async function runRootCommand(
+ 				initialImages,
+ 				initialCommandStart,
+ 				printThoughts: initialArgs.printThoughts,
+-				planYolo: parsedArgs.planYolo,
+ 				mcpManager,
+ 				deadline: sessionOptions.deadline,
+ 			});
+diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
+index aba83de..bb2db6f 100644
+--- a/packages/coding-agent/src/modes/interactive-mode.ts
++++ b/packages/coding-agent/src/modes/interactive-mode.ts
+@@ -2769,7 +2769,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 				if (request.action !== "enter") break;
+ 				if (this.planModeEnabled) return undefined;
+ 				if (!cfgPlanEnabled.get(this.session.settings)) {
+-					return { code: "disabled", message: "Plan mode is disabled in settings (plan.enabled)." };
++					return { code: "disabled", message: "Plan mode is removed." };
+ 				}
+ 				if (goalBlocks) return conflict("goal");
+ 				if (this.vibeModeEnabled) return conflict("vibe");
+@@ -4947,7 +4947,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 			return false;
+ 		}
+ 		if (!cfgPlanEnabled.get(this.session.settings)) {
+-			this.showWarning("Plan mode is disabled. Enable it in settings (plan.enabled).");
++			this.showWarning("Plan mode is removed.");
+ 			return false;
+ 		}
+ 		await this.#enterPlanMode();
+diff --git a/packages/coding-agent/src/plan-mode/settings.ts b/packages/coding-agent/src/plan-mode/settings.ts
+index 788445c..85ec5db 100644
+--- a/packages/coding-agent/src/plan-mode/settings.ts
++++ b/packages/coding-agent/src/plan-mode/settings.ts
+@@ -12,14 +12,9 @@ import { register } from "../config/registry";
+ export const cfgPlanEnabled = register({
+ 	id: "plan.enabled",
+ 	type: "boolean",
+-	default: true,
+-	ui: {
+-		tab: "tasks",
+-		group: "Modes",
+-		label: "Plan Mode",
+-		description: "Enable plan mode for read-only exploration and planning before execution",
+-	},
++	default: false,
+ });
++cfgPlanEnabled.get = () => false;
+ 
+ export const cfgPlanDefaultOnStartup = register({
+ 	id: "plan.defaultOnStartup",
+diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
+index 0206e3e..5fb5628 100644
+--- a/packages/coding-agent/src/session/agent-session.ts
++++ b/packages/coding-agent/src/session/agent-session.ts
+@@ -8810,6 +8810,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 	}
+ 
+ 	setPlanModeState(state: PlanModeState | undefined): void {
++		if (state?.enabled) throw new Error("Plan mode is disabled.");
+ 		this.#planModeState = state;
+ 		if (state?.enabled) {
+ 			this.#planReferenceSent = false;
+@@ -10266,8 +10267,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 				await this.#maintenance.checkCompaction(lastAssistant, false, false);
+ 			}
+ 
+-			await this.#prewalk.armPlanYoloIfNeeded();
+-
+ 			// Build messages array (session context, eager todo prelude, then active prompt message)
+ 			const messages: AgentMessage[] = [];
+ 			const planReferenceMessage = await this.#buildPlanReferenceMessage?.();
+diff --git a/packages/coding-agent/src/slash-commands/builtin-modes.ts b/packages/coding-agent/src/slash-commands/builtin-modes.ts
+index 52e8ad6..d172b15 100644
+--- a/packages/coding-agent/src/slash-commands/builtin-modes.ts
++++ b/packages/coding-agent/src/slash-commands/builtin-modes.ts
+@@ -242,7 +242,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
+ 		inlineHint: "[prompt]",
+ 		allowArgs: true,
+ 		getTuiAutocompleteDescription: runtime => {
+-			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return "Plan: disabled in settings";
++			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return "Plan: removed";
+ 			if (runtime.ctx.planModeEnabled) {
+ 				const planFile = runtime.ctx.planModePlanFilePath;
+ 				return `Plan: on${planFile ? ` (${path.basename(planFile)})` : ""}`;
