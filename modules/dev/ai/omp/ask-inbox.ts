@@ -190,7 +190,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 		);
 		if (result.isError) {
 			const reason = result.content.find(c => c.type === "text")?.text ?? "unknown error";
-			return { ...text(`The form failed to open (${reason}); ask ${item.id} was not shown and waits in the inbox.`), isError: true };
+			return { ...text(`The form returned an error (${reason}); ask ${item.id} got no answer and waits in the inbox.`), isError: true };
 		}
 		presented.asked = true;
 		if (result.details?.detached) return text(`${bodyOf(result)} Ask ${item.id} stays pending in the inbox meanwhile.`);
