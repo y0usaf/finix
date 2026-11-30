@@ -23,7 +23,7 @@ index e9d9b6d..338eb9a 100644
  		// F5 leads: it is delivered verbatim by every terminal, unlike modified
  		// Enter chords (Ctrl/Alt/Cmd+Enter), which various terminals swallow or
 diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
-index eba77c7..0774ffc 100644
+index eba77c7..25f3012 100644
 --- a/packages/coding-agent/src/modes/controllers/input-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
 @@ -69,6 +69,7 @@ import { createModelBrowserSource } from "../model-browser-source";
@@ -50,9 +50,9 @@ index eba77c7..0774ffc 100644
 +	#steerNext = false;
 +
 +	/**
-+	 * How Enter's message reaches a busy session. An ask waiting for an answer always takes it as
-+	 * steering, which closes the ask ("Skip & send"): a follow-up there would wait behind a turn that
-+	 * waits on the ask. Otherwise `app.message.steer` steers and plain Enter follows `busySubmit`.
++	 * How Enter's message reaches a busy session. While the turn waits on an ask (shown, or held behind
++	 * the "questions waiting" marker) it steers, which detaches the ask: a follow-up there would wait
++	 * behind a turn that waits on the ask. Otherwise `app.message.steer` steers and Enter follows `busySubmit`.
 +	 */
 +	#busyBehavior(steerNow: boolean, askOpen: boolean): "steer" | "followUp" {
 +		if (steerNow || askOpen || !isSettingsInitialized()) return "steer";
@@ -156,7 +156,7 @@ index eba77c7..0774ffc 100644
  					);
  					// An inline `/loop` body arms the loop only after dispatch
 diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
-index 38223ec..ac1ec5f 100644
+index 38223ec..66a78f1 100644
 --- a/packages/coding-agent/src/modes/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive-mode.ts
 @@ -1509,6 +1509,9 @@ export class InteractiveMode implements InteractiveModeContext {
@@ -183,7 +183,7 @@ index 38223ec..ac1ec5f 100644
  		this.#clearJudgmentBatchProgress();
  		await this.#disposeSideRequests();
  		this.#extensionUiController.clearExtensionTerminalInputListeners();
-@@ -6887,6 +6897,12 @@ export class InteractiveMode implements InteractiveModeContext {
+@@ -6887,6 +6897,13 @@ export class InteractiveMode implements InteractiveModeContext {
  	}
  
  	handleDequeue = (): void => this.#inputController.handleDequeue();
@@ -191,7 +191,8 @@ index 38223ec..ac1ec5f 100644
 +	sendQueuedOne = (text: string): void => this.#inputController.sendQueuedOne(text);
 +	editQueuedOne = (text: string): void => this.#inputController.editQueuedOne(text);
 +	askAwaitsAnswer = (): boolean => {
-+		return this.#extensionUiController.composerAsk() === "pending";
++		const ui = this.#extensionUiController;
++		return ui.composerAsk() === "pending" || ui.waitingAskCount() > 0;
 +	};
  	restoreCompactionQueueToEditor = (status?: string): void =>
  		this.#inputController.restoreCompactionQueueToEditor(status);
@@ -222,10 +223,10 @@ index a899b88..5c960ca 100644
  	id: "btw.inject",
  	type: "boolean",
 diff --git a/packages/coding-agent/src/modes/types.ts b/packages/coding-agent/src/modes/types.ts
-index eebb1f4..ba8fe4a 100644
+index eebb1f4..2e7190e 100644
 --- a/packages/coding-agent/src/modes/types.ts
 +++ b/packages/coding-agent/src/modes/types.ts
-@@ -1062,6 +1062,14 @@ export interface InteractiveModeContext {
+@@ -1062,6 +1062,17 @@ export interface InteractiveModeContext {
  	/** Re-query terminal appearance for an explicit display reset, then immediately replay the display. */
  	resetDisplayAfterAppearanceRefresh(): void;
  	handleDequeue(): void;
@@ -235,7 +236,10 @@ index eebb1f4..ba8fe4a 100644
 +	sendQueuedOne(text: string): void;
 +	/** A waiting bubble's Edit: only that follow-up back into the editor. */
 +	editQueuedOne(text: string): void;
-+	/** Whether an ask above the composer waits for an answer: Enter's message then steers, closing it. */
++	/**
++	 * Whether the turn waits on an ask: one live above the composer or one held behind the "questions
++	 * waiting" marker. Enter's message then steers (detaching it) instead of queuing behind that wait.
++	 */
 +	askAwaitsAnswer(): boolean;
  	handleImagePaste(): Promise<boolean>;
  	/** Attach a pasted image path to the main editor or an image-accepting prompt; other prompts refuse. */
