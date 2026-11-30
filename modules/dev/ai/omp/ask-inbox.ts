@@ -188,6 +188,10 @@ export default function askInbox(pi: ExtensionAPI): void {
 			{ html: formHtml(item) },
 			{ signal, onLateAnswer: (late, stale) => settle(items.get(item.id) ?? item, late as Result, ctx, undefined, stale) },
 		);
+		if (result.isError) {
+			const reason = result.content.find(c => c.type === "text")?.text ?? "unknown error";
+			return { ...text(`The form failed to open (${reason}); ask ${item.id} was not shown and waits in the inbox.`), isError: true };
+		}
 		presented.asked = true;
 		if (result.details?.detached) return text(`${bodyOf(result)} Ask ${item.id} stays pending in the inbox meanwhile.`);
 		const chat = ctx.sessionManager?.getSessionId?.();
