@@ -17,6 +17,7 @@ import {
 const STATE = Symbol.for("finix.omp-work-fold.state");
 const HOOKS = Symbol.for("finix.omp.nativeSurfaceHooks");
 const VOICE_MODE = Symbol.for("finix.omp-work-fold.voiceMode");
+const WORK_BLOCKS = Symbol.for("finix.omp-work-fold.blocks");
 
 const LIVE_TAIL = 6;
 const INITIATOR_ROLES = new Set([
@@ -301,6 +302,7 @@ function createWork(first: UiNode, state: State, foldOf: (node: UiNode, cache: W
 			children: () => [section, ...shown().map(block => foldOf(block, failures))],
 		}) as UiNode;
 
+		(root as unknown as Record<symbol, unknown>)[WORK_BLOCKS] = blocks;
 		first.onDispose(dispose);
 
 		return {
