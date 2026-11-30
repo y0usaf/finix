@@ -204,9 +204,22 @@
             echo "ship: $input $rev -> finix $(git -C "$finix" rev-parse --short HEAD)"
     '';
   };
+  evaltime = pkgs.writeShellApplication {
+    name = "evaltime";
+    runtimeInputs = [pkgs.nix];
+    text = ''
+      HOST="''${1:-${config.networking.hostName}}"
+      TIMEFORMAT="%Rs"
+      time nix eval \
+        ${lib.escapeShellArg "${config.user.homeDirectory}/finix"}#nixosConfigurations."$HOST".config.system.build.toplevel \
+        --substituters " " \
+        --option eval-cache false \
+        --raw --read-only >/dev/null
+    '';
+  };
 in {
   environment = {
-    systemPackages = [nh ship];
+    systemPackages = [nh ship evaltime];
     variables = {
       NH_FILE = "${config.user.homeDirectory}/finix/default.nix";
       NH_ATTRP = "nixosConfigurations.${config.networking.hostName}";
