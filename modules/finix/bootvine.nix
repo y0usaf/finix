@@ -30,12 +30,6 @@ in {
       inherit (inputPackages.bootvine) default;
       description = "The boot screen program.";
     };
-
-    tty = lib.mkOption {
-      type = lib.types.str;
-      default = "/dev/tty12";
-      description = "Virtual terminal the screen is drawn on, so the login prompts on tty1-tty6 stay free.";
-    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -49,7 +43,7 @@ in {
     finit.services.boot-screen = {
       description = "live tree of finit services";
       runlevel = "S0123456";
-      command = "${lib.getExe cfg.package} --tty=${cfg.tty}";
+      command = "${lib.getExe cfg.package} --tty=/dev/tty12";
       restart = 0;
     };
   };

@@ -74,8 +74,8 @@
   };
 in {
   options.finit.services = lib.mkOption {
-    type = lib.types.attrsOf (lib.types.submodule ({config, ...}: {
-      config.environment = lib.mkIf (config.user == userName) (lib.mapAttrs (_: lib.mkDefault) xdgVars);
+    type = lib.types.attrsOf (lib.types.submodule (svc: {
+      config.environment = lib.mkIf (svc.config.user == userName) (lib.mapAttrs (_: lib.mkDefault) xdgVars);
     }));
   };
 

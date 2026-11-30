@@ -4,11 +4,11 @@
   pkgs,
   ...
 }: let
-  cfg = config.user.daylight;
   userName = config.user.name;
   home = config.user.homeDirectory;
   inherit (config.user) runtimeDir;
-  inherit (cfg) latitude longitude;
+  latitude = "43.65";
+  longitude = "-79.38";
 
   gammastep = "${pkgs.gammastep}/bin/gammastep";
 
@@ -63,67 +63,51 @@
     XDG_RUNTIME_DIR = runtimeDir;
   };
 in {
-  options.user.daylight = {
-    latitude = lib.mkOption {
-      type = lib.types.str;
-      default = "43.65";
-      description = "Latitude that sunlight, the theme mode and the night light follow; decimal degrees.";
+  finix.persistence.homeServices = ["darkman" "gammastep"];
+
+  environment.systemPackages = [darkmanCli pkgs.gammastep];
+
+  finit.services = {
+    darkman = {
+      description = "darkman light and dark theme at sunrise and sunset (${userName})";
+      user = userName;
+      group = "users";
+      environment =
+        sessionEnvironment
+        // {
+          XDG_CONFIG_DIRS = "${darkmanConfig}";
+          XDG_DATA_DIRS = "${darkmanScripts}";
+          DBUS_SESSION_BUS_ADDRESS = "unix:path=${runtimeDir}/tomoe.tomoe-0.bus";
+        };
+      command = "${waitFor "${runtimeDir}/tomoe.tomoe-0.bus" "${pkgs.darkman}/bin/darkman run"}";
+      respawn = true;
+      log = true;
     };
 
-    longitude = lib.mkOption {
-      type = lib.types.str;
-      default = "-79.38";
-      description = "Longitude that sunlight, the theme mode and the night light follow; decimal degrees, west negative.";
+    gammastep = {
+      description = "gammastep warm screen at night (${userName})";
+      user = userName;
+      group = "users";
+      environment =
+        sessionEnvironment
+        // {
+          WAYLAND_DISPLAY = "tomoe-0";
+        };
+      command = "${untilWayland "${gammastep} -m wayland -l ${latitude}:${longitude} -t 6500:3400 -v"}";
+      respawn = true;
+      restart-sec = 10;
+      log = true;
     };
   };
 
-  config = {
-    finix.persistence.homeServices = ["darkman" "gammastep"];
-
-    environment.systemPackages = [darkmanCli pkgs.gammastep];
-
-    finit.services = {
-      darkman = {
-        description = "darkman light and dark theme at sunrise and sunset (${userName})";
-        user = userName;
-        group = "users";
-        environment =
-          sessionEnvironment
-          // {
-            XDG_CONFIG_DIRS = "${darkmanConfig}";
-            XDG_DATA_DIRS = "${darkmanScripts}";
-            DBUS_SESSION_BUS_ADDRESS = "unix:path=${runtimeDir}/tomoe.tomoe-0.bus";
-          };
-        command = "${waitFor "${runtimeDir}/tomoe.tomoe-0.bus" "${pkgs.darkman}/bin/darkman run"}";
-        respawn = true;
-        log = true;
-      };
-
-      gammastep = {
-        description = "gammastep warm screen at night (${userName})";
-        user = userName;
-        group = "users";
-        environment =
-          sessionEnvironment
-          // {
-            WAYLAND_DISPLAY = "tomoe-0";
-          };
-        command = "${untilWayland "${gammastep} -m wayland -l ${latitude}:${longitude} -t 6500:3400 -v"}";
-        respawn = true;
-        restart-sec = 10;
-        log = true;
-      };
-    };
-
-    user.ui.tomoe.extraConfig = ''
-      (define-extension "night-light" (:reads (:command)) (snapshot state event)
-        (declare (ignore snapshot))
-        (values state
-                (list (define-command "toggle-night-light" :description "Toggle the night light filter.")
-                      (bind-key (list :alt) "n" "toggle-night-light" :description "Toggle Night Light"))
-                (when (and (eq (getf event :type) :command)
-                           (equal (getf event :name) "toggle-night-light"))
-                  (list (launch "${nightLightToggle}")))))
-    '';
-  };
+  user.ui.tomoe.extraConfig = ''
+    (define-extension "night-light" (:reads (:command)) (snapshot state event)
+      (declare (ignore snapshot))
+      (values state
+              (list (define-command "toggle-night-light" :description "Toggle the night light filter.")
+                    (bind-key (list :alt) "n" "toggle-night-light" :description "Toggle Night Light"))
+              (when (and (eq (getf event :type) :command)
+                         (equal (getf event :name) "toggle-night-light"))
+                (list (launch "${nightLightToggle}")))))
+  '';
 }

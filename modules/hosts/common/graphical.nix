@@ -7,11 +7,23 @@
   imports = [../../finix/desktop ../../finix/tailscale.nix];
 
   hardware = {
+    cpu.amd.updateMicrocode = true;
     graphics = {
       enable = true;
       enable32Bit = true;
     };
     i2c.enable = true;
+  };
+
+  boot = {
+    kernelPackages = pkgs.linuxPackages_latest;
+    loader.efi.canTouchEfiVariables = true;
+  };
+
+  programs.limine = {
+    enable = true;
+    maxGenerations = 20;
+    settings.timeout = 5;
   };
 
   services = {

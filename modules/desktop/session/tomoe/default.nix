@@ -322,7 +322,7 @@
   borderWidth = 2;
 
   seam =
-    {rail = 2 * borderWidth + 2 * bar.rail.channel + bar.rail.width;}.${bar.style} or gaps;
+    {rail = 2 * borderWidth + 2 * 8 + 56;}.${bar.style} or gaps;
 
   hudThemeParameters = {
     palette-file = palette;
@@ -335,7 +335,7 @@
   barParameters = {
     modules = map keyword bar.modules;
     center-between = map keyword ["time" "date"];
-    edges = map keyword bar.edges;
+    edges = map keyword ["top" "bottom"];
     margin = 6;
     gap = 8;
     inset = 84;
@@ -400,15 +400,6 @@
     }
   ];
 
-  railThemeNames = map (theme: theme.name) railThemes;
-
-  railTheme = name: let
-    found = lib.filter (theme: theme.name == name) railThemes;
-  in
-    if found == []
-    then throw "user.ui.tomoe.bar.rail.themes: no rail theme named ${name}; there is ${lib.concatStringsSep ", " railThemeNames}"
-    else builtins.head found;
-
   threadGlassShader = builtins.readFile ./shaders/thread-glass.glsl;
   screenshotShader = threadGlassShader + "\n" + builtins.readFile ./shaders/screenshot-thread.glsl;
   screenshotMarks = builtins.readFile ./shaders/screenshot-thread-marks.glsl;
@@ -442,7 +433,7 @@
   ];
 
   railThemeLisp = let
-    themes = map railTheme bar.rail.themes;
+    themes = railThemes;
     themeShaders = theme:
       lib.concatStringsSep " "
       (lib.mapAttrsToList (key: value: ":${key} \"${value}\"") theme.shaders);
@@ -455,23 +446,33 @@
 
   railParameters = {
     inherit (barParameters) modules time date;
-    inherit (bar.rail) width channel;
-    throw = keyword bar.rail.throwMode;
-    carry-max = bar.rail.carryMax;
+    width = 56;
+    channel = 8;
+    throw = keyword "slide";
+    carry-max = 24;
     focus-border = false;
-    focus = keyword bar.rail.focus;
+    focus = keyword "glow";
     motion = {
-      duration-ms = bar.rail.motion.durationMs;
-      curve = keyword bar.rail.motion.curve;
+      duration-ms = 300;
+      curve = keyword "ease-out-cubic";
     };
-    trail = bar.rail.trail && tomoeKnows "cursor-trail";
+    trail = tomoeKnows "cursor-trail";
     theme-bind = binding ["alt" "shift"] "t" "rail-theme" "Next Rail Theme";
     place =
       map (placement: [(keyword placement.frame) (keyword placement.edge)])
       bar.rail.place;
     focal-place =
       map (placement: [(keyword placement.frame) (keyword placement.edge)])
-      bar.rail.focalPlace;
+      [
+        {
+          frame = "column";
+          edge = "top";
+        }
+        {
+          frame = "column";
+          edge = "bottom";
+        }
+      ];
     colors = lib.mapAttrs (_: keyword) {
       ink = "ink";
       rim = "rim";
@@ -508,7 +509,9 @@
     };
 
   glassParameters = {
-    inherit (config.user.appearance.glass) passes offset noise vibrancy;
+    inherit (config.user.appearance.glass) passes offset;
+    noise = 1;
+    vibrancy = 1;
   };
 
   glassAlpha = lib.fixedWidthString 2 "0" (lib.toHexString (builtins.floor (config.user.appearance.glass.opacity * 255 + 0.5)));
@@ -3265,19 +3268,6 @@ in {
       '';
     };
 
-    motion = {
-      durationMs = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 160;
-        description = "How long a window takes to glide to a new place: a deck scroll bringing the next card forward, a swap, a move between columns, and the rail's readings sliding across the seam with them.";
-      };
-      curve = lib.mkOption {
-        type = lib.types.enum ["linear" "ease-out-quad" "ease-out-cubic" "ease-out-expo"];
-        default = "ease-out-cubic";
-        description = "The easing of that glide.";
-      };
-    };
-
     displays = lib.mkOption {
       type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
       default = {};
@@ -3320,116 +3310,34 @@ in {
         description = "Bar overlay modules to render.";
       };
 
-      edges = lib.mkOption {
-        type = lib.types.listOf (lib.types.enum ["top" "bottom"]);
-        default = ["top" "bottom"];
-        description = "Screen edges that get a module bar. Single edge = no duplicated widgets.";
-      };
-
       scale = lib.mkOption {
         type = lib.types.numbers.positive;
         default = 1;
         description = "Gap bar size multiplier: text, meters, gaps and offsets grow with it.";
       };
 
-      rail = {
-        themes = lib.mkOption {
-          type = lib.types.listOf (lib.types.enum railThemeNames);
-          default = railThemeNames;
-          description = "Rail themes in the order Alt+Shift+T steps through them; a session starts on the first and a config reload keeps the one it is on. Each is the whole look: the rail, the window frames and titles, how focus moves, the gauges and bolo's voice, in a dark and a light palette. ${lib.concatMapStringsSep " " (theme: "${theme.name}: ${theme.description}") railThemes}";
-        };
-        place = lib.mkOption {
-          type = lib.types.listOf (lib.types.submodule {
-            options = {
-              frame = lib.mkOption {
-                type = lib.types.enum ["focused" "column" "output"];
-                default = "column";
-                description = "The focused card, the layout's column of cards, or the output.";
-              };
-              edge = lib.mkOption {
-                type = lib.types.enum ["top" "bottom" "left" "right" "seam"];
-                default = "seam";
-                description = "The edge of that frame the rail stands on. A seam is the layout's own: the deck's between its columns, or the one beside the card a headset's layout centres; the other edges are bars along the frame.";
-              };
+      rail.place = lib.mkOption {
+        type = lib.types.listOf (lib.types.submodule {
+          options = {
+            frame = lib.mkOption {
+              type = lib.types.enum ["focused" "column" "output"];
+              default = "column";
+              description = "The focused card, the layout's column of cards, or the output.";
             };
-          });
-          default = [
-            {
-              frame = "column";
-              edge = "seam";
-            }
-          ];
-          description = "Where the rail stands on a deck output, one strip per declaration: the frame it is attached to and that frame's edge. Each strip takes its length from the frame, its thickness from the theme and its scale from the frame's output. The default is the layout's own seam. The value is the Lisp config's :PLACE, so extraConfig can replace it (setf (getf +rail+ :place) ...) and a config reload applies it.";
-        };
-        focalPlace = lib.mkOption {
-          type = lib.types.listOf (lib.types.submodule {
-            options = {
-              frame = lib.mkOption {
-                type = lib.types.enum ["focused" "column" "output"];
-                default = "column";
-                description = "The focused card, the layout's focal frame, or the output.";
-              };
-              edge = lib.mkOption {
-                type = lib.types.enum ["top" "bottom" "left" "right" "seam"];
-                default = "top";
-                description = "The edge of that frame the rail stands on.";
-              };
+            edge = lib.mkOption {
+              type = lib.types.enum ["top" "bottom" "left" "right" "seam"];
+              default = "seam";
+              description = "The edge of that frame the rail stands on. A seam is the layout's own: the deck's between its columns, or the one beside the card a headset's layout centres; the other edges are bars along the frame.";
             };
-          });
-          default = [
-            {
-              frame = "column";
-              edge = "top";
-            }
-            {
-              frame = "column";
-              edge = "bottom";
-            }
-          ];
-          description = "Where the rail stands on a narrow focal-frame (Mado headset) output when no deck seam is active. Defaults to top and bottom bars hugging the focal frame; the value is the Lisp config's :FOCAL-PLACE.";
-        };
-        width = lib.mkOption {
-          type = lib.types.ints.positive;
-          default = 56;
-          description = "Rail body width in physical pixels.";
-        };
-        channel = lib.mkOption {
-          type = lib.types.ints.positive;
-          default = 8;
-          description = "Air between a window's border and the rail, part of the track the light falls across.";
-        };
-        trail = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = "Draw the pointer's own trail in the active theme's shape and colours: the cells its travel crossed over the last fraction of a second, fading behind it, and nothing at all while it rests. Each theme sets its own cell size, life, tiers, dots or cells and colour from its cast, in dark and light alike. Every lit cell rides one instanced draw: the trail costs the frame about 90 us of its 4.17 ms, and the light theme-modes sit at the budget's edge with it on or off.";
-        };
-        throwMode = lib.mkOption {
-          type = lib.types.enum ["slide" "cut"];
-          default = "slide";
-          description = "slide: a focus change moves the frame (siphon after a pause, pour on a quick switch), and one across the rail also hops the slab over on two springs. cut: the slab and frame appear on the new card at once.";
-        };
-        carryMax = lib.mkOption {
-          type = lib.types.ints.positive;
-          default = 24;
-          description = "Most carriages emitted; past this only the cards nearest each column's front carry stubs.";
-        };
-        motion = {
-          durationMs = lib.mkOption {
-            type = lib.types.ints.positive;
-            default = 300;
-            description = "How long a focus change takes to draw, in milliseconds: the old frame draining, the slab hopping across the seam, the new frame filling, the crown landing, the marquee running round a ring. Every theme keeps the choreography it was drawn with and plays it over this time, so a shorter duration compresses a move instead of cutting it off. A switch that lands while a move is still being drawn retargets that move -- it keeps the card the move started from and runs for the quick time, 40% of this -- so switching quickly across several windows shows one move to the newest card, not one transition per window.";
           };
-          curve = lib.mkOption {
-            type = lib.types.enum ["linear" "ease-out-quad" "ease-out-cubic" "ease-out-expo"];
-            default = "ease-out-cubic";
-            description = "The shape of a focus change's clock: linear moves at one pace, the ease-out curves put the movement at the front and settle it at the end. thread moves on this clock; radiant-kinetic uses its own kinetic timing.";
-          };
-        };
-        focus = lib.mkOption {
-          type = lib.types.enum ["hairline" "dim" "recede" "glow"];
-          default = "glow";
-          description = "What a card without focus keeps round it in thread: hairline is the mock's pair of lines, a dark one and a light one just outside it; dim keeps the dark one at half strength; recede keeps nothing, so the focused card's glass rim is the only frame on the screen; glow keeps nothing and adds a soft halo round the focused card's rim. Recede and glow make focus read from across the room; hairline is the busiest.";
-        };
+        });
+        default = [
+          {
+            frame = "column";
+            edge = "seam";
+          }
+        ];
+        description = "Where the rail stands on a deck output, one strip per declaration: the frame it is attached to and that frame's edge. Each strip takes its length from the frame, its thickness from the theme and its scale from the frame's output. The default is the layout's own seam. The value is the Lisp config's :PLACE, so extraConfig can replace it (setf (getf +rail+ :place) ...) and a config reload applies it.";
       };
     };
   };
@@ -3481,8 +3389,8 @@ in {
               window-move = [
                 (keyword "ease")
                 {
-                  duration-ms = cfg.motion.durationMs;
-                  curve = keyword cfg.motion.curve;
+                  duration-ms = 160;
+                  curve = keyword "ease-out-cubic";
                 }
               ];
             }

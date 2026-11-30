@@ -14,17 +14,12 @@ in {
     logDir = "finix-framework-boot";
   };
 
-  hardware = {
-    firmware = [pkgs.linux-firmware];
-    cpu.amd.updateMicrocode = true;
-  };
+  hardware.firmware = [pkgs.linux-firmware];
 
   boot = {
-    kernelPackages = pkgs.linuxPackages_latest;
     initrd.availableKernelModules = ["nvme" "xhci_pci" "thunderbolt" "usbhid" "usb_storage" "sd_mod"];
     kernelModules = ["kvm-amd" "amdgpu"];
     supportedFilesystems.efivarfs.enable = true;
-    loader.efi.canTouchEfiVariables = true;
     kernelParams = [
       "amd_pstate=active"
       "amdgpu.ppfeaturemask=0xffffffff"
@@ -37,16 +32,11 @@ in {
     ];
   };
 
-  programs.limine = {
-    enable = true;
-    maxGenerations = 20;
-    settings.timeout = 5;
-    extraEntries = ''
-      /Finix fallback (existing boot slots)
-        protocol: efi
-        path: boot():/EFI/finix/BOOTX64.EFI
-    '';
-  };
+  programs.limine.extraEntries = ''
+    /Finix fallback (existing boot slots)
+      protocol: efi
+      path: boot():/EFI/finix/BOOTX64.EFI
+  '';
 
   fileSystems = shared.fileSystems {
     rootSize = "4G";
