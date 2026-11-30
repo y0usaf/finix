@@ -21,7 +21,7 @@
   };
   ship = pkgs.writeShellApplication {
     name = "ship";
-    runtimeInputs = [pkgs.coreutils pkgs.git pkgs.gnugrep pkgs.nix pkgs.util-linux inputPackages.iets.default nh luinPin];
+    runtimeInputs = [pkgs.coreutils pkgs.git pkgs.gnugrep pkgs.jq pkgs.nix pkgs.util-linux inputPackages.iets.default nh luinPin];
     text = ''
             die() { echo "ship: $*" >&2; exit 1; }
 
@@ -197,7 +197,10 @@
             if git -C "$finix" diff --quiet -- .luin/pins.lock.json; then
               echo "ship: .luin/pins.lock.json already pins $input at $rev" >&2
             else
-              git -C "$finix" commit -q -m "bump $input: $subject" -- .luin/pins.lock.json 9>&-
+              echo "ship: refresh locks/eval-memo.json" >&2
+              memo=$(nix eval --impure --json -f "$finix/default.nix" evalMemo 9>&-) || die "evalMemo failed to evaluate"
+              printf '%s\n' "$memo" | jq --indent 2 . >"$finix/locks/eval-memo.json"
+              git -C "$finix" commit -q -m "bump $input: $subject" -- .luin/pins.lock.json locks/eval-memo.json 9>&-
             fi
 
             switch_and_push_finix
