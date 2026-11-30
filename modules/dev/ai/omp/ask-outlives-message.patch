@@ -195,7 +195,7 @@ index d8df31d..d30f463 100644
  			methods.set(property, { value: value as Method, method });
  			return method;
 diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-index e955af1..050f637 100644
+index e955af1..e0b13bc 100644
 --- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 @@ -1,5 +1,19 @@
@@ -234,27 +234,44 @@ index e955af1..050f637 100644
  	fieldError,
  	fieldQuestions,
  	type HtmlFormData,
-@@ -98,8 +112,6 @@ const ASK_CHAT_OPTION = "Chat about this";
+@@ -98,8 +112,13 @@ const ASK_CHAT_OPTION = "Chat about this";
  const ASK_NEXT_OPTION = "Next →";
  /** The guest's row leaving a `<booldeck>` card unanswered. */
  const ASK_SKIP_CARD_OPTION = "Skip";
 -/** What an inline ask warns while sending the composer's draft would skip it. */
 -const ASK_SKIP_NOTICE = "Sending your message skips these questions";
++
++/** A dialog waiting its turn; an ask waits behind the marker, a parked one is a detached card put back there. */
++interface DialogEntry {
++	readonly start: () => void;
++	readonly ask: boolean;
++	readonly parked?: boolean;
++}
  
  /** The local ask shown above the composer (`#mountAsk`). */
  interface MountedAsk {
-@@ -108,6 +120,10 @@ interface MountedAsk {
+@@ -108,6 +127,11 @@ interface MountedAsk {
  	setFocused?(focused: boolean): void;
  	/** Its keys on one line, for the composer under it to show while the ask holds them. */
  	keyHints?(): string;
 +	readonly detached: Signal<boolean>;
-+	readonly cancel?: () => void;
++	/** Takes the detached card down behind the marker, to open again from there, while another card takes its place. */
++	park(): void;
 +	/** Scrolls the card into view (the marker or its key opened it). */
 +	reveal(): void;
  }
  
  /** Where a local ask shows; see `#mountAsk`. */
-@@ -183,24 +199,6 @@ function askClock(timeout: number | undefined): () => number {
+@@ -116,6 +140,8 @@ interface AskSlot {
+ 	restore(): void;
+ 	/** Takes the ask down and gives the composer its place and the keys back. */
+ 	unmount(): void;
++	/** The card's node while it is on screen; none while it waits behind the marker. */
++	node(): UiNode | undefined;
+ }
+ 
+ function withTerminalLauncher(uiContext: ExtensionUIContext, hasUI: boolean): ExtensionUIContext {
+@@ -183,24 +209,6 @@ function askClock(timeout: number | undefined): () => number {
  	return now;
  }
  
@@ -279,7 +296,7 @@ index e955af1..050f637 100644
  export class ExtensionUiController {
  	#extensionTerminalInputUnsubscribers = new Set<() => void>();
  	#composerShapeDisposers: Array<() => void> = [];
-@@ -208,7 +206,16 @@ export class ExtensionUiController {
+@@ -208,7 +216,16 @@ export class ExtensionUiController {
  	// editor / approval / ask / form dialogs, so only one may be presented at a time; the rest
  	// queue. See `#presentDialog`.
  	#dialogActive = false;
@@ -289,7 +306,7 @@ index e955af1..050f637 100644
 +	 * draft, or while another dialog is up, waits here behind the "N questions waiting" marker instead of
 +	 * taking the keys; the marker (or `app.ask.waiting`) opens the oldest.
 +	 */
-+	#dialogQueue: Array<{ readonly start: () => void; readonly ask: boolean }> = [];
++	#dialogQueue: DialogEntry[] = [];
 +	/** How many asks wait unshown (the marker's count). */
 +	readonly #waitingAsks = signal(0);
 +	/** Set while the marker opens a waiting ask: it takes the keys even over a draft. */
@@ -297,7 +314,7 @@ index e955af1..050f637 100644
  	/** The local ask shown above the composer (`#mountAsk`). */
  	readonly #ask = signal<MountedAsk | undefined>(undefined);
  	/**
-@@ -684,7 +691,7 @@ export class ExtensionUiController {
+@@ -684,7 +701,7 @@ export class ExtensionUiController {
  		const signal = dialogOptions?.signal ? AbortSignal.any([dialogOptions.signal, steered.signal]) : steered.signal;
  		try {
  			const choice = await this.#raceCollabDialog(request, signal, localSignal =>
@@ -306,7 +323,7 @@ index e955af1..050f637 100644
  					const composer = this.ctx.composer;
  					const grants = prompt.grants ?? [];
  					const answer = (choice: ApprovalChoice): void => {
-@@ -824,13 +831,10 @@ export class ExtensionUiController {
+@@ -824,13 +841,10 @@ export class ExtensionUiController {
  		return winner.value;
  	}
  
@@ -324,7 +341,7 @@ index e955af1..050f637 100644
  	}
  
  	/** Whether an ask waits above the composer while the keys are away from the composer (it draws faint). */
-@@ -852,6 +856,92 @@ export class ExtensionUiController {
+@@ -852,6 +866,92 @@ export class ExtensionUiController {
  		return true;
  	}
  
@@ -417,7 +434,7 @@ index e955af1..050f637 100644
  	/** Gives the keys to the composer (Tab past an ask's last stop, the ask closing). */
  	#focusComposer(): void {
  		this.#ask.peek()?.setFocused?.(false);
-@@ -862,50 +952,84 @@ export class ExtensionUiController {
+@@ -862,51 +962,118 @@ export class ExtensionUiController {
  		return this.ctx.shell.focused() === this.ctx.composer.field;
  	}
  
@@ -452,6 +469,7 @@ index e955af1..050f637 100644
 +	 * ask's last stop and clicks move the keys between them.
  	 */
 -	#mountAsk(view: () => JSXNode, setFocused?: (focused: boolean) => void, keyHints?: () => string): AskSlot {
+-		this.ctx.closeLinkBrowser();
 +	#mountAsk(
 +		view: (reveal: () => RevealAt | Reveal, hostKey: (key: KeyEvent) => boolean) => JSXNode,
 +		options: {
@@ -459,79 +477,116 @@ index e955af1..050f637 100644
 +			keyHints?: () => string;
 +			detachSignal?: AbortSignal;
 +			onDetach?: () => void;
-+			cancel?: () => void;
 +		} = {},
 +	): AskSlot {
-+		const prior = this.#ask.peek();
-+		if (prior?.detached.peek()) prior.cancel?.();
- 		this.ctx.closeLinkBrowser();
++		const { setFocused, keyHints, detachSignal, onDetach } = options;
  		const slot = this.ctx.shell.dock.slot("ask");
-+		// A card the user opened (the marker or its key) scrolls into view as it mounts; one that just arrives
-+		// leaves the scrollback where the user is reading. `reveal()` asks again later (an object request
-+		// whose `n` moves).
-+		const opened = this.#openingWaiting;
-+		const revealN = signal(0);
-+		const reveal = (): RevealAt | Reveal => {
-+			const n = revealN();
-+			return n === 0 && opened ? "start" : { at: "start", n };
-+		};
- 		let node: UiNode | undefined;
+-		let node: UiNode | undefined;
 -		slot.set(() => (node = singleNode(view())));
 -		const ask: MountedAsk = { node: node!, setFocused, keyHints };
-+		// The marker's key on a card that holds the keys (one that arrived while the user read scrollback, say) brings it
-+		// back into view instead of reaching the card.
-+		const hostKey = (key: KeyEvent): boolean => {
-+			if (!this.ctx.keybindings.matches(key, "app.ask.waiting")) return false;
-+			revealN.set(untrack(revealN) + 1);
-+			return true;
-+		};
-+		slot.set(() => (node = singleNode(view(reveal, hostKey))));
-+		const { setFocused, keyHints, detachSignal, onDetach, cancel } = options;
-+		const ask: MountedAsk = {
-+			node: node!,
-+			setFocused,
-+			keyHints,
-+			detached: signal(false),
-+			cancel,
-+			reveal: () => revealN.set(untrack(revealN) + 1),
-+		};
- 		this.#ask.set(ask);
+-		this.#ask.set(ask);
 -		this.ctx.statusLine.setAwaitingAnswer(true);
 -		if (this.ctx.composer.text().trim()) setFocused?.(false);
 -		else this.focusAsk();
++		const detached = signal(false);
++		const current = signal<MountedAsk | undefined>(undefined);
++		let waiting: DialogEntry | undefined;
++		const takeDown = (): void => {
++			const ask = current.peek();
++			current.set(undefined);
++			if (!ask || this.#ask.peek() !== ask) return;
++			const holder = this.ctx.shell.focused();
++			const focused = holder === ask.node || (holder !== null && within(holder, ask.node));
++			this.#ask.set(undefined);
++			slot.clear();
++			this.#syncAwaitingAnswer();
++			if (focused || !detached.peek()) this.#focusComposer();
++		};
++		// A detached card another card displaces waits behind the marker, its answers kept, instead of leaving
++		// its promise unanswered off screen.
++		const park = (): void => {
++			takeDown();
++			waiting = {
++				ask: true,
++				parked: true,
++				start: () => {
++					waiting = undefined;
++					show();
++				},
++			};
++			this.#dialogQueue.push(waiting);
++			this.#syncWaitingAsks();
++		};
++		const show = (): void => {
++			const prior = this.#ask.peek();
++			if (prior?.detached.peek()) prior.park();
++			this.ctx.closeLinkBrowser();
++			// A card the user opened (the marker or its key) scrolls into view as it mounts; one that just arrives
++			// leaves the scrollback where the user is reading. `reveal()` asks again later (an object request
++			// whose `n` moves).
++			const opened = this.#openingWaiting;
++			const revealN = signal(0);
++			const reveal = (): RevealAt | Reveal => {
++				const n = revealN();
++				return n === 0 && opened ? "start" : { at: "start", n };
++			};
++			let node: UiNode | undefined;
++			// The marker's key on a card that holds the keys (one that arrived while the user read scrollback, say) brings it
++			// back into view instead of reaching the card.
++			const hostKey = (key: KeyEvent): boolean => {
++				if (!this.ctx.keybindings.matches(key, "app.ask.waiting")) return false;
++				revealN.set(untrack(revealN) + 1);
++				return true;
++			};
++			slot.set(() => (node = singleNode(view(reveal, hostKey))));
++			const ask: MountedAsk = {
++				node: node!,
++				setFocused,
++				keyHints,
++				detached,
++				park,
++				reveal: () => revealN.set(untrack(revealN) + 1),
++			};
++			current.set(ask);
++			this.#ask.set(ask);
++			this.#syncAwaitingAnswer();
++			// Only an explicit open (the marker or its key) moves the keys; an arriving card stays where it lands and the
++			// keys stay where the user left them, until a click, Shift+Tab or Alt+W.
++			if (this.#openingWaiting) this.focusAsk();
++			else setFocused?.(false);
++		};
 +		const detach = (): void => {
-+			if (this.#ask.peek() !== ask) return;
-+			ask.detached.set(true);
++			if (!current.peek() || detached.peek()) return;
++			detached.set(true);
 +			onDetach?.();
 +			this.#syncAwaitingAnswer();
 +		};
++		show();
 +		if (detachSignal?.aborted) detach();
 +		else detachSignal?.addEventListener("abort", detach, { once: true });
-+		this.#syncAwaitingAnswer();
-+		// Only an explicit open (the marker or its key) moves the keys; an arriving card stays where it lands and the
-+		// keys stay where the user left them, until a click, Shift+Tab or Alt+W.
-+		if (this.#openingWaiting) this.focusAsk();
-+		else setFocused?.(false);
  		return {
  			restore: () => {
  				this.focusAsk();
  			},
  			unmount: () => {
 -				if (this.#ask.peek() === ask) this.#ask.set(undefined);
-+				detachSignal?.removeEventListener("abort", detach);
-+				if (this.#ask.peek() !== ask) return;
-+				const holder = this.ctx.shell.focused();
-+				const focused = holder === ask.node || (holder !== null && within(holder, ask.node));
-+				this.#ask.set(undefined);
- 				slot.clear();
+-				slot.clear();
 -				this.ctx.statusLine.setAwaitingAnswer(this.#ask.peek() !== undefined);
 -				this.#focusComposer();
-+				this.#syncAwaitingAnswer();
-+				if (focused || !ask.detached.peek()) this.#focusComposer();
++				detachSignal?.removeEventListener("abort", detach);
++				if (waiting) {
++					const index = this.#dialogQueue.indexOf(waiting);
++					if (index >= 0) this.#dialogQueue.splice(index, 1);
++					waiting = undefined;
++					this.#syncWaitingAsks();
++				}
++				takeDown();
  			},
++			node: () => current()?.node,
  		};
  	}
-@@ -930,7 +1054,8 @@ export class ExtensionUiController {
+ 
+@@ -930,7 +1097,8 @@ export class ExtensionUiController {
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const first = form.fields.find(field => field.name);
  		const prompt = { kind: "question", msg: first && fieldQuestions(form).get(first) } as const;
@@ -541,7 +596,7 @@ index e955af1..050f637 100644
  			const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({ data, ...(notes.length ? { notes } : {}) });
  			const model = new HtmlFormModel(
  				form,
-@@ -957,17 +1082,23 @@ export class ExtensionUiController {
+@@ -957,45 +1125,46 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -564,13 +619,49 @@ index e955af1..050f637 100644
 +					keyHints: () => htmlFormKeyHints(model),
 +					detachSignal,
 +					onDetach: () => model.detach(),
-+					cancel: () => settle(undefined),
 +				},
  			);
- 			// Option notes take pasted images while one is being written.
- 			const askNode = this.#ask.peek()?.node;
-@@ -991,11 +1122,6 @@ export class ExtensionUiController {
- 					: undefined;
+-			// Option notes take pasted images while one is being written.
+-			const askNode = this.#ask.peek()?.node;
+-			const stopNotePaste =
+-				dialogOptions?.acceptImages && askNode
+-					? createRoot(dispose => {
+-							effect(() => {
+-								if (model.note())
+-									this.ctx.promptPasteTarget = {
+-										node: askNode,
+-										attachImage: (image, dims) => void model.attachNoteImage(image, dims),
+-										setText: text => void model.setNoteText(text),
+-									};
+-								else this.#releasePromptPasteTarget(askNode);
+-							});
+-							return () => {
+-								dispose();
+-								this.#releasePromptPasteTarget(askNode);
+-							};
+-						})
+-					: undefined;
++			// Option notes take pasted images while one is being written, on the card's node of the moment.
++			const stopNotePaste = dialogOptions?.acceptImages
++				? createRoot(dispose => {
++						let held: UiNode | undefined;
++						effect(() => {
++							const node = model.note() ? slot.node() : undefined;
++							if (held && held !== node) this.#releasePromptPasteTarget(held);
++							held = node;
++							if (node)
++								this.ctx.promptPasteTarget = {
++									node,
++									attachImage: (image, dims) => void model.attachNoteImage(image, dims),
++									setText: text => void model.setNoteText(text),
++								};
++						});
++						return () => {
++							dispose();
++							if (held) this.#releasePromptPasteTarget(held);
++						};
++					})
++				: undefined;
  			return () => {
  				stopNotePaste?.();
 -				// Closed by its signal (a message sent instead, the turn aborted): what was answered goes along.
@@ -581,7 +672,7 @@ index e955af1..050f637 100644
  				slot.unmount();
  			};
  		});
-@@ -1007,7 +1133,8 @@ export class ExtensionUiController {
+@@ -1007,7 +1176,8 @@ export class ExtensionUiController {
  		dialogOptions: ExtensionUIDialogOptions | undefined,
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const prompt = { kind: "question", msg: cardQuestion(form.cards[0]!) } as const;
@@ -591,7 +682,7 @@ index e955af1..050f637 100644
  			const model = new SwipeDeckModel(
  				form,
  				{
-@@ -1025,26 +1152,25 @@ export class ExtensionUiController {
+@@ -1025,26 +1195,24 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -614,7 +705,6 @@ index e955af1..050f637 100644
 +					keyHints: () => swipeDeckKeyHints(model),
 +					detachSignal,
 +					onDetach: () => model.detach(),
-+					cancel: () => settle(undefined),
 +				},
  			);
 -			return () => {
@@ -629,7 +719,7 @@ index e955af1..050f637 100644
  		});
  	}
  
-@@ -1229,7 +1355,7 @@ export class ExtensionUiController {
+@@ -1229,7 +1397,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<ExtensionAskDialogResult | undefined> {
  		const prompt = { kind: "question", msg: questions[0]?.question } as const;
@@ -638,7 +728,7 @@ index e955af1..050f637 100644
  			let promptEditor: OverlayHandle | undefined;
  			let promptResolve: ((value: AskDialogPromptValue | AskDialogPromptDraft | undefined) => void) | undefined;
  			let closed = false;
-@@ -1333,13 +1459,12 @@ export class ExtensionUiController {
+@@ -1333,13 +1501,12 @@ export class ExtensionUiController {
  				{
  					timeout: dialogOptions?.timeout,
  					onTimeout: dialogOptions?.onTimeout,
@@ -653,7 +743,7 @@ index e955af1..050f637 100644
  
  			return () => {
  				closed = true;
-@@ -1543,7 +1668,7 @@ export class ExtensionUiController {
+@@ -1543,7 +1710,7 @@ export class ExtensionUiController {
  		dialogOptions?: InteractiveSelectorDialogOptions,
  		extra?: { slider?: HookSelectorSlider; kind?: BlockedKind },
  	): Promise<string | undefined> {
@@ -662,7 +752,7 @@ index e955af1..050f637 100644
  			const maxVisible = Math.max(4, Math.min(15, this.ctx.shell.size().rows - 12));
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookSelector = this.ctx.showEditorAreaDialog(
-@@ -1616,7 +1741,7 @@ export class ExtensionUiController {
+@@ -1616,7 +1783,7 @@ export class ExtensionUiController {
  		placeholder?: string,
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<string | undefined> {
@@ -671,7 +761,7 @@ index e955af1..050f637 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookInput = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1659,7 +1784,7 @@ export class ExtensionUiController {
+@@ -1659,7 +1826,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  		editorOptions?: { promptStyle?: boolean },
  	): Promise<string | undefined> {
@@ -680,7 +770,7 @@ index e955af1..050f637 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookEditor = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1945,11 +2070,22 @@ export class ExtensionUiController {
+@@ -1945,11 +2112,22 @@ export class ExtensionUiController {
  	#presentDialog<T = string>(
  		prompt: Omit<BlockedStatus, "state">,
  		signal: AbortSignal | undefined,
@@ -703,7 +793,7 @@ index e955af1..050f637 100644
  		let hide: (() => void) | undefined;
  		let release: (() => void) | undefined;
  
-@@ -1957,27 +2093,48 @@ export class ExtensionUiController {
+@@ -1957,27 +2135,51 @@ export class ExtensionUiController {
  			settle(undefined);
  		}
  
@@ -727,12 +817,15 @@ index e955af1..050f637 100644
 +			detachSignal?.removeEventListener("abort", onDetach);
 +			navigation?.removeEventListener("abort", onNavigated);
  			if (started) {
++				const held = holding;
  				hide?.();
 -				this.#dialogActive = false;
 -				// Present the next dialog before releasing this one, so no `working`/`done` report slips out between.
 -				this.#advanceDialogQueue();
 -				release?.();
 +				letGo();
++				// A detached card answered or closed frees its place for one parked behind the marker.
++				if (!held) this.#advanceDialogQueue();
 +			} else {
 +				const index = this.#dialogQueue.indexOf(entry);
 +				if (index >= 0) this.#dialogQueue.splice(index, 1);
@@ -758,7 +851,7 @@ index e955af1..050f637 100644
  			this.#dialogActive = true;
  			// Held before `present` so a synchronous settle still releases it.
  			release = holdBlockedStatus({ state: "blocked", ...prompt });
-@@ -1986,11 +2143,12 @@ export class ExtensionUiController {
+@@ -1986,11 +2188,15 @@ export class ExtensionUiController {
  			} catch (error) {
  				settled = true;
  				signal?.removeEventListener("abort", onAbort);
@@ -770,15 +863,17 @@ index e955af1..050f637 100644
  				reject(error);
 +				return;
  			}
++			// After `present`, whose card marks itself detached first: the next dialog then finds it detached and
++			// parks it behind the marker rather than covering it.
 +			if (detachSignal?.aborted) onDetach();
++			else detachSignal?.addEventListener("abort", onDetach, { once: true });
  		};
  
  		if (signal?.aborted) {
-@@ -1998,16 +2156,23 @@ export class ExtensionUiController {
+@@ -1998,16 +2204,30 @@ export class ExtensionUiController {
  			return promise;
  		}
  		signal?.addEventListener("abort", onAbort, { once: true });
-+		detachSignal?.addEventListener("abort", onDetach, { once: true });
 +		navigation?.addEventListener("abort", onNavigated, { once: true });
  
 -		if (this.#dialogActive) {
@@ -792,12 +887,20 @@ index e955af1..050f637 100644
  		return promise;
  	}
  
-+	/** Presents the oldest queued dialog that may show now: an ask waits on while the composer holds a draft. */
++	/**
++	 * Presents the oldest queued dialog that may show now: an ask waits on while the composer holds a draft, a parked
++	 * card until nothing else waits and no card is shown.
++	 */
  	#advanceDialogQueue(): void {
 -		this.#dialogQueue.shift()?.();
-+		const draft = this.#dialogQueue.some(entry => entry.ask) && this.#draftHeld();
-+		const index = this.#dialogQueue.findIndex(entry => !entry.ask || !draft);
-+		if (index >= 0) this.#dialogQueue.splice(index, 1)[0]!.start();
++		if (!this.#dialogActive) {
++			const draft = this.#dialogQueue.some(entry => entry.ask) && this.#draftHeld();
++			const ready = (entry: DialogEntry): boolean => !entry.ask || !draft;
++			let index = this.#dialogQueue.findIndex(entry => !entry.parked && ready(entry));
++			// A parked card comes back on its own only into an empty place.
++			if (index < 0 && !this.#ask.peek()) index = this.#dialogQueue.findIndex(entry => entry.parked && ready(entry));
++			if (index >= 0) this.#dialogQueue.splice(index, 1)[0]!.start();
++		}
 +		this.#syncWaitingAsks();
  	}
  }
@@ -927,7 +1030,7 @@ index ffe671e..1a157f5 100644
  	subscribe(listener: AgentSessionEventListener): () => void;
  	/** Subscribe to authoritative running/idle transitions; returns the unsubscribe function. */
 diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
-index 3fa8dbe..80b10a0 100644
+index 3fa8dbe..6cea85d 100644
 --- a/packages/coding-agent/src/session/agent-session.ts
 +++ b/packages/coding-agent/src/session/agent-session.ts
 @@ -1532,6 +1532,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
@@ -982,7 +1085,17 @@ index 3fa8dbe..80b10a0 100644
  		this.#disconnectFromAgent();
  		let advisorRecordersDetached = false;
  		await this.abort();
-@@ -14937,6 +14961,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -13915,6 +13939,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 		if (!checkpointState) {
+ 			return;
+ 		}
++		// A branch move like any other: an ask left open since may have been cut with the branch, so none answers into
++		// the turn that follows.
++		this.#navigated();
+ 		// The rewound turn's reply is the exploration branch's newest, so this records its prompt.
+ 		const explorationPromptDigest = this.#tools.recordedPromptDigest();
+ 		this.#bash.withBranchTransition(() => {
+@@ -14937,6 +14964,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			}
  		}
  
@@ -990,7 +1103,7 @@ index 3fa8dbe..80b10a0 100644
  		this.#disconnectFromAgent();
  		await this.abort({ goalReason: "internal" });
  		await this.#sessionBeforeSwitchReconciler?.();
-@@ -15095,6 +15120,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15095,6 +15123,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			if (switchingToDifferentSession) this.#cancelOwnAsyncJobs();
  
  			this.#reseedCostGate();
@@ -999,7 +1112,7 @@ index 3fa8dbe..80b10a0 100644
  			// Emit session_switch event to hooks
  			if (this.#extensionRunner) {
  				await this.#extensionRunner.emit({
-@@ -15433,6 +15460,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15433,6 +15463,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		// idle-only snapshot refuses here, after the flush awaits but before any state of the
  		// old session (pending messages, async jobs, auto-learn capture) is discarded.
  		if (requireIdleFor) this.#assertIdleForSnapshot(requireIdleFor);
@@ -1007,7 +1120,7 @@ index 3fa8dbe..80b10a0 100644
  
  		// Clear pending messages (bound to old session state)
  		this.#pendingNextTurnMessages = [];
-@@ -15560,6 +15588,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15560,6 +15591,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			"Timed out draining post-prompt tasks before /btw branch",
  		);
  		this.#assertIdleForSnapshot("branch /btw");
@@ -1015,7 +1128,7 @@ index 3fa8dbe..80b10a0 100644
  
  		this.#pendingNextTurnMessages = [];
  		this.#pendingExcludedRows = [];
-@@ -15614,6 +15643,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15614,6 +15646,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			await this.#memory.resetContextForNewTranscript();
  
  			const sessionContext = this.buildDisplaySessionContext();
@@ -1023,7 +1136,7 @@ index 3fa8dbe..80b10a0 100644
  
  			if (this.#extensionRunner) {
  				await this.#extensionRunner.emit({
-@@ -15960,6 +15990,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15960,6 +15993,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		} finally {
  			this.#bash.finishSessionTransition(bashTransition, branchTransitioned);
  		}
