@@ -317,6 +317,121 @@ float keepAt(vec2 p, vec4 rect, vec2 dir, bool hasDir, float e) {
     return smoothstep(f - SW_B, f, s);
 }
 
+#define INFO_CLK 66
+#define INFO_LOAD 70
+#define INFO_TICK 71
+#define TXT_H 17.0
+#define TXT_U (TXT_H / 1.6)
+#define TXT_SLANT 0.22
+#define TXT_W 0.19
+#define TXT_ADV 1.72
+#define TXT_COLON 1.02
+#define TXT_INSET 46.0
+
+const vec4 GSEG[59] = vec4[](
+    vec4(0.32, 0.0, 1.0, 0.0), vec4(1.0, 0.0, 1.0, 1.28), vec4(1.0, 1.28, 0.68, 1.6), vec4(0.68, 1.6, 0.0, 1.6), vec4(0.0, 1.6, 0.0, 0.32), vec4(0.0, 0.32, 0.32, 0.0),
+    vec4(0.12, 0.36, 0.6, 0.0), vec4(0.6, 0.0, 0.6, 1.6),
+    vec4(0.0, 0.0, 0.68, 0.0), vec4(0.68, 0.0, 1.0, 0.32), vec4(1.0, 0.32, 1.0, 0.74), vec4(1.0, 0.74, 0.0, 1.3), vec4(0.0, 1.3, 0.0, 1.6), vec4(0.0, 1.6, 1.0, 1.6),
+    vec4(0.0, 0.0, 1.0, 0.0), vec4(1.0, 0.0, 1.0, 1.28), vec4(1.0, 1.28, 0.68, 1.6), vec4(0.68, 1.6, 0.0, 1.6), vec4(0.34, 0.8, 1.0, 0.8),
+    vec4(0.78, 1.6, 0.78, 0.0), vec4(0.78, 0.0, 0.0, 1.08), vec4(0.0, 1.08, 1.0, 1.08),
+    vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.76), vec4(0.0, 0.76, 1.0, 0.76), vec4(1.0, 0.76, 1.0, 1.28), vec4(1.0, 1.28, 0.68, 1.6), vec4(0.68, 1.6, 0.0, 1.6),
+    vec4(1.0, 0.0, 0.32, 0.0), vec4(0.32, 0.0, 0.0, 0.32), vec4(0.0, 0.32, 0.0, 1.6), vec4(0.0, 1.6, 0.68, 1.6), vec4(0.68, 1.6, 1.0, 1.28), vec4(1.0, 1.28, 1.0, 0.8), vec4(1.0, 0.8, 0.0, 0.8),
+    vec4(0.0, 0.0, 1.0, 0.0), vec4(1.0, 0.0, 1.0, 0.3), vec4(1.0, 0.3, 0.4, 1.6),
+    vec4(0.40, 0.0, 0.92, 0.0), vec4(0.92, 0.0, 0.92, 0.8), vec4(0.08, 0.8, 0.08, 0.32), vec4(0.08, 0.32, 0.40, 0.0), vec4(0.0, 0.8, 1.0, 0.8), vec4(1.0, 0.8, 1.0, 1.28), vec4(1.0, 1.28, 0.68, 1.6), vec4(0.68, 1.6, 0.0, 1.6), vec4(0.0, 1.6, 0.0, 0.8),
+    vec4(1.0, 0.8, 0.0, 0.8), vec4(0.0, 0.8, 0.0, 0.32), vec4(0.0, 0.32, 0.32, 0.0), vec4(0.32, 0.0, 1.0, 0.0), vec4(1.0, 0.0, 1.0, 1.28), vec4(1.0, 1.28, 0.68, 1.6), vec4(0.68, 1.6, 0.0, 1.6),
+    vec4(0.40, 0.40, 0.40, 0.40), vec4(0.22, 1.20, 0.22, 1.20),
+    vec4(1.0, 0.0, 0.0, 1.6), vec4(0.08, 0.24, 0.08, 0.24), vec4(0.92, 1.36, 0.92, 1.36)
+);
+const ivec2 GIDX[12] = ivec2[](ivec2(0, 6), ivec2(6, 2), ivec2(8, 6), ivec2(14, 5), ivec2(19, 3), ivec2(22, 6),
+                               ivec2(28, 7), ivec2(35, 3), ivec2(38, 9), ivec2(47, 7), ivec2(54, 2), ivec2(56, 3));
+
+vec2 gOrig = vec2(0.0);
+float gInk = 0.0;
+float gPocket = 0.0;
+vec3 gInkDay = vec3(0.0);
+
+float n8(vec2 v) {
+    v = abs(v);
+    return max(max(v.x, v.y), (v.x + v.y) * 0.70710678);
+}
+
+float segD(vec2 p, vec4 s) {
+    vec2 ba = s.zw - s.xy;
+    float h = clamp(dot(p - s.xy, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    return n8(p - s.xy - ba * h);
+}
+
+float glyphD(int g, vec2 q, float w) {
+    ivec2 r = GIDX[g];
+    float d = 1e3;
+    for (int i = 0; i < 9; i++) {
+        if (i >= r.y) break;
+        d = min(d, segD(q, GSEG[r.x + i]));
+    }
+    return d - (g == 10 ? 0.8 * w : w);
+}
+
+int runCode(int kind, int i) {
+    if (kind == 0) {
+        if (i == 2) return 10;
+        if (i > 4) return -1;
+        return clamp(int(D(INFO_CLK + (i < 2 ? i : i - 1)) + 0.5), 0, 9);
+    }
+    int v = clamp(int(D(INFO_LOAD) + 0.5), 0, 999);
+    if (i == 3) return 11;
+    if (i > 3) return -1;
+    if (i == 0) return v >= 100 ? v / 100 : -1;
+    if (i == 1) return v >= 10 ? (v / 10) % 10 : -1;
+    return v % 10;
+}
+
+float advOf(int c) {
+    return c == 10 ? TXT_COLON : TXT_ADV;
+}
+
+float runWidth(int kind) {
+    float w = 0.0;
+    for (int i = 0; i < 5; i++) {
+        int c = runCode(kind, i);
+        if (c >= 0) w += advOf(c);
+    }
+    return (w - (TXT_ADV - 1.0) + TXT_SLANT * 1.6) * TXT_U;
+}
+
+float runD(vec2 p, vec2 o, int kind) {
+    float d = 1e3;
+    float x = o.x;
+    for (int i = 0; i < 5; i++) {
+        int c = runCode(kind, i);
+        if (c < 0) continue;
+        vec2 q = (p - vec2(x, o.y)) / TXT_U;
+        q.x -= TXT_SLANT * (1.6 - q.y);
+        if (q.x > -1.2 && q.x < 2.2) d = min(d, glyphD(c, q, TXT_W));
+        x += advOf(c) * TXT_U;
+    }
+    return d * TXT_U;
+}
+
+float infoField(vec2 px, vec4 rect, float sideDir) {
+    float bandT = rect.y - gOrig.y;
+    float bandB = gOrig.y + iResolution.y - rect.w;
+    bool left = sideDir < 0.0;
+    float d = 1e3;
+    if (bandT >= 18.0 && px.y < rect.y && px.y > rect.y - bandT) {
+        float w = runWidth(0);
+        float x0 = left ? rect.x + TXT_INSET : rect.z - TXT_INSET - w;
+        float y0 = rect.y - 0.5 * bandT - 0.5 * TXT_H;
+        if (px.x > x0 - 16.0 && px.x < x0 + w + 16.0) d = min(d, runD(px, vec2(x0, y0), 0));
+    }
+    if (bandB >= 18.0 && px.y > rect.w && px.y < rect.w + bandB) {
+        float w = runWidth(1);
+        float x0 = left ? rect.x + TXT_INSET : rect.z - TXT_INSET - w;
+        float y0 = rect.w + 0.5 * bandB - 0.5 * TXT_H;
+        if (px.x > x0 - 16.0 && px.x < x0 + w + 16.0) d = min(d, runD(px, vec2(x0, y0), 1));
+    }
+    return d;
+}
+
 vec3 orbTint(float vEnv, float energy) {
     return mix(vec3(0.28, 1.15, 1.22), vec3(0.32, 1.55, 1.18), clamp(vEnv * 0.4 + energy * 0.8, 0.0, 1.0));
 }
@@ -356,6 +471,12 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float dScr, float dOth, float base
     float reach = baseReach * (0.42 + 1.05 * tongue + shape) * botTrim;
     float pField = sminf(reach - d, capF, 4.0);
     float pSmooth = sminf(baseReach * (0.42 + 1.05 * 0.40 + shape) * botTrim - d, capF, 4.0);
+    float tD = infoField(px, rect, sideDir);
+    float tNz = 0.5;
+    if (tD < 14.0) {
+        tNz = fbm(px * 0.11 + vec2(iTime * 0.35, -iTime * 1.4));
+        pField = max(pField, 7.0 - tD - 2.5 * (tNz - 0.5));
+    }
     float pEdge = max(pField, pSmooth);
 
     float energy = clamp(0.62 * wLocal + 0.55 * vNow + 0.30 * vSwell, 0.0, 1.2);
@@ -403,6 +524,23 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float dScr, float dOth, float base
             pCol += vec3(0.85, 1.65, 1.52) * exp(-dot(speckLoc, speckLoc) * 26.0) * 0.75;
         }
 
+        if (tD < 14.0) {
+            float rag = fbm(px * 0.075 + vec2(f1 * 1.6, iTime * 0.55 - f2));
+            float core = 1.0 - smoothstep(-0.5, 0.5, tD - (1.6 + 4.6 * rag));
+            vec3 ember = vec3(0.05, 0.42, 0.40) * exp(-max(tD, 0.0) / 1.3) * (0.7 + 0.8 * wLocal);
+            pCol = mix(pCol, voidCol + ember, core * 0.96);
+            float ink = 1.0 - smoothstep(-0.7, 0.7, tD);
+            float tickAt = D(INFO_TICK);
+            float tick = (tickAt > -1e4) ? exp(-max(iTime - tickAt, 0.0) * 2.5) : 0.0;
+            float heat = clamp(-tD / 1.9, 0.0, 1.0);
+            vec3 inkCol = mix(vec3(0.18, 1.10, 1.00), vec3(1.15, 1.95, 1.88), clamp(0.15 + 0.7 * heat + 0.6 * (swirl - 0.45), 0.0, 1.0));
+            inkCol *= (0.82 + 0.36 * tNz) * (1.0 + 0.9 * wLocal + 0.6 * ign + 0.8 * tick);
+            pCol = mix(pCol, inkCol, ink);
+            mBody = max(mBody, ink);
+            gInk = max(gInk, ink * weight);
+            gPocket = max(gPocket, core * weight);
+            gInkDay = mix(vec3(0.02, 0.13, 0.17), vec3(0.0, 0.42, 0.40), clamp(0.15 + 0.7 * wLocal + 0.5 * ign + 0.8 * tick + 0.5 * (tNz - 0.5), 0.0, 1.0));
+        }
         float outerRim = (1.0 - smoothstep(0.0, 4.0, pField)) * mBody;
         pCol += orbTint(vEnv, energy) * outerRim * (0.45 + 0.55 * energy + 0.35 * ign) * gGain;
 
@@ -492,12 +630,6 @@ vec3 svHero(vec2 p, vec4 fr, vec2 orig) {
     return vec3(1.12, 0.96, 1.32) * core + vec3(0.32, 0.36, 0.96) * (disc * 0.9 + eq * 0.72) + vec3(0.14, 0.10, 0.44) * exp(-r * 1.35) * 0.16;
 }
 
-float svYield(vec2 p) {
-    if (D(14) < 0.5) return 0.0;
-    float dx = (p.x - D(15)) / max(D(17), 0.25);
-    return exp(-dx * dx / 60.0);
-}
-
 vec4 svOut(vec3 rgb, float a, vec3 under) {
     vec4 o = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
     float day = svDayMix(63);
@@ -506,6 +638,7 @@ vec4 svOut(vec3 rgb, float a, vec3 under) {
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 orig = vec2(D(0), D(1));
+    gOrig = orig;
     vec2 p = vec2(fragCoord.x, iResolution.y - fragCoord.y) + orig;
     int fIdx = int(floor(D(2) + 0.5));
     int oIdx = int(floor(D(3) + 0.5));
@@ -642,9 +775,14 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         jn = max(jn, cw * exp(-0.5 * dot(q, q)));
     }
     rgb = kneeCap(rgb, jn);
-    vec4 lit = svOut(rgb, a, hasF ? disp(svHero(p, fr, orig)) : vec3(0.0)) * (1.0 - svYield(p) * svDayMix(63));
+    vec4 lit = svOut(rgb, a, hasF ? disp(svHero(p, fr, orig)) : vec3(0.0));
     rgb = lit.rgb;
     a = lit.a;
+    float dayInk = svDayMix(63);
+    if (dayInk > 0.001 && gPocket + gInk > 0.001) {
+        over(rgb, a, svDayAt(vec3(0.0), 0.60), gPocket * dayInk * 0.92);
+        over(rgb, a, gInkDay, gInk * dayInk);
+    }
     if (cw > 0.001) drawSideKaminaCrest(p, gc, face, baseSurge, vEnv, vNow, vSwell, ign * smoothstep(0.03, 0.30, dtSw), glintPos, cw, rgb, a);
 
     if (D(14) > 0.5) {

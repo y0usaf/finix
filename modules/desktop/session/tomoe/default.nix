@@ -379,7 +379,7 @@
         notification-shader = "${spiralShader "spiral-v2-notify" ./shaders/spiral-v2-notify.glsl}";
       };
       lisp = ./lisp/rail-spiral-v2-refined.lisp;
-      description = "TOMOE // SUPER SPIRAL v2-refined, cosmic in both modes and following the light/dark mode live: an opaque backdrop shader of deep-space void (printed as an ink star-chart on pale paper in light mode), twinkling stars, a sea of spiral galaxies, a hero galaxy under the focused card, and a centered vertical plasma thread down the 72 px seam with a glowing voice core and symmetrical dark-glass telemetry beads (clock, CPU, memory above; GPU, VRAM, date below) plus deck count at the foot. Cards are sharp and frameless: the focused one wears a cel-plasma aura, cyan rim, and crimson Kamina glasses mounted on its seam-facing side; voice opens a smooth 240 Hz travelling kinetic wave down the center thread and around the focused border.";
+      description = "TOMOE // SUPER SPIRAL v2-refined, cosmic in both modes and following the light/dark mode live: an opaque backdrop shader of deep-space void (printed as an ink star-chart on pale paper in light mode), twinkling stars, a sea of spiral galaxies, a hero galaxy under the focused card, and no panels: the focused card's plasma burns the clock into its top border and CPU load into its bottom border at the seam-facing corner, as white-hot type in dark mode and charred ink in light mode. Cards are sharp and frameless: the focused one wears a cel-plasma aura, cyan rim, and crimson Kamina glasses mounted on its seam-facing side; voice opens a smooth 240 Hz travelling kinetic wave around the focused border.";
     }
     {
       name = "radiant-kinetic";

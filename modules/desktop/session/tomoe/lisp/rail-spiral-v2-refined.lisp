@@ -40,7 +40,6 @@
 (defparameter +sv--bead-w+ 48)
 (defparameter +sv--bead-h+ 52)
 (defparameter +sv--bead-gap+ 28)
-(defparameter +sv--core-gap+ 172)
 
 (defun sv--c (key)
   (getf (getf +sv--inks+ (if (eq *rail--mode* :light) :light :dark)) key))
@@ -63,7 +62,8 @@
                     :voice-prev 0.0d0 :voice-curr 0.0d0
                     :voice-swell-prev 0.0d0 :voice-swell 0.0d0
                     :voice-hist (sv--zeros +sv--hist-len+)
-                    :day nil :day-from 0.0d0 :day-at nil)))))
+                    :day nil :day-from 0.0d0 :day-at nil
+                    :clock-hm nil :clock-at nil)))))
 
 (defun sv--rect (box)
   (when (and box (realp (getf box :x)) (realp (getf box :y))
@@ -146,6 +146,20 @@
   (list (coerce (or (getf sv :day-from) 0.0d0) 'double-float)
         (coerce (or (getf sv :day) 0.0d0) 'double-float)
         (sv--since (getf sv :day-at) now 1.0d0 epoch)))
+
+(defun sv--track-clock (sv now)
+  (let ((hm (clock-text "%H%M")))
+    (unless (equal hm (getf sv :clock-hm))
+      (setf (getf sv :clock-at) (and (getf sv :clock-hm) now)
+            (getf sv :clock-hm) hm))))
+
+(defun sv--info-data (sv state epoch)
+  (let ((meter (getf state :rail-meter))
+        (at (getf sv :clock-at)))
+    (append (loop for ch across (or (getf sv :clock-hm) "0000")
+                  collect (coerce (or (digit-char-p ch) 0) 'double-float))
+            (list (coerce (round (sv--pct (or (getf meter :cpu) (getf (getf state :cpu) :percent)))) 'double-float)
+                  (if (realp at) (coerce (- at epoch) 'double-float) -1.0d5)))))
 
 (defun sv--shape-level (raw)
   (let* ((x (if (realp raw) (max 0.0d0 (min 1.0d0 (coerce raw 'double-float))) 0.0d0))
@@ -384,72 +398,7 @@
                           (list (sv--bead-date hot))
                           (when hot (list (sv--diamond)))))))
 
-(defun sv--bead-offsets (has-gpu)
-  (let* ((half-core (/ +sv--core-gap+ 2.0d0))
-         (half-b (/ +sv--bead-h+ 2.0d0))
-         (step (+ +sv--bead-h+ +sv--bead-gap+))
-         (o1 (+ half-core +sv--bead-gap+ half-b))
-         (o2 (+ o1 step))
-         (o3 (+ o2 step)))
-    (if has-gpu
-        (list (- o3) (- o2) (- o1) o1 o2 o3)
-        (list (- o2) (- o1) o1 o2))))
-
-(defun sv--bead-ys (seam has-gpu oy)
-  (let ((offsets (and seam (sv--bead-offsets has-gpu)))
-        (mid (and seam (- (+ (getf seam :y) (/ (getf seam :height) 2.0d0)) oy))))
-    (loop for i below 6
-          for off = (and offsets (nth i offsets))
-          collect (if off
-                      (coerce (+ mid (* off *rail--scale*)) 'double-float)
-                      -1.0d5))))
-
-(defun sv--seam-surface (context snapshot seam hot)
-  (let* ((output (getf context :output))
-         (state (getf context :state))
-         (readings (sv--readings state))
-         (has-gpu (sv--has-gpu-p state))
-         (columns (state-value snapshot :deck-columns))
-         (deck-label (if (getf columns :right)
-                         (format nil "L~D·R~D" (length (getf columns :left)) (length (getf columns :right)))
-                         (format nil "ZEN·~D" (max 1 (length (getf columns :left))))))
-         (w (max +sv--bead-w+ (round (rail--design (getf seam :width)))))
-         (h (round (rail--design (getf seam :height))))
-         (cx (+ (getf seam :x) (floor (getf seam :width) 2)))
-         (x0 (- cx (round (* w *rail--scale*) 2)))
-         (above (if has-gpu
-                    (list (sv--bead-clock hot)
-                          (sv--bead-metric (nth 0 readings) hot)
-                          (sv--bead-metric (nth 1 readings) hot))
-                    (list (sv--bead-clock hot)
-                          (sv--bead-metric (nth 0 readings) hot))))
-         (below (if has-gpu
-                    (list (sv--bead-metric (nth 2 readings) hot)
-                          (sv--bead-metric (nth 3 readings) hot)
-                          (sv--bead-date hot))
-                    (list (sv--bead-metric (nth 1 readings) hot)
-                          (sv--bead-date hot))))
-         (center-col
-           (ui :column :width w :height h :align :center :justify :center :gap +sv--bead-gap+
-               :children (append above
-                                 (list (ui :rect :width 1 :height +sv--core-gap+))
-                                 below)))
-         (deck-pill
-           (ui :row :radius 6 :border 1.0d0
-               :border-color (sv--c (if hot :plate-border-hot :plate-border))
-               :background (sv--c :plate)
-               :padding '(2 6 2 6) :align :center :justify :center
-               :children (list (sv--text deck-label (sv--c :deck) 10 +sv--mono-medium+))))
-         (deck-row
-           (ui :column :width w :height h :align :center :justify :end :padding '(0 0 6 0)
-               :children (list deck-pill))))
-    (shell-surface
-     :spiral-v2-seam
-     (ui :stack :width w :height h :children (list center-col deck-row))
-     :output (getf output :name) :anchors '(:top :left)
-     :margin (rail--surface-margin output x0 (getf seam :y))
-     :width w :height h
-     :layer (or (getf context :layer) :top) :background (sv--c :clear) :click-through t)))
+(defparameter +sv--no-beads+ (make-list 6 :initial-element -1.0d5))
 
 (defun sv--strip-box (strip)
   (let* ((cx (+ (getf strip :x) (/ (getf strip :width) 2)))
@@ -504,14 +453,8 @@
             (list -1.0d5 -1.0d5 -1.0d5 -1.0d5)))
       (list -1.0d5 -1.0d5 -1.0d5 -1.0d5)))
 
-(defun sv--bg-surface (look sv motion context key-id seam-active)
-  (let* ((output (getf context :output))
-         (state (getf context :state))
-         (seam (and seam-active (getf context :seam)))
-         (has-gpu (sv--has-gpu-p state))
-         (ox (getf output :x))
-         (oy (getf output :y))
-         (bead-count (if seam (if has-gpu 6.0d0 4.0d0) 0.0d0)))
+(defun sv--bg-surface (look sv motion context key-id)
+  (let ((output (getf context :output)))
     (shell-surface
      :spiral-v2-bg
      (ui :stack)
@@ -524,14 +467,10 @@
      :background (list :shader (getf look :bg-shader)
                        :data (append (list (getf motion :switch))
                                      (sv--voice-scalars motion)
-                                     (list (if seam 1.0d0 0.0d0)
-                                           (if seam (coerce (- (+ (getf seam :x) (/ (getf seam :width) 2.0d0)) ox) 'double-float) 0.0d0)
-                                           (if seam (coerce (- (+ (getf seam :y) (/ (getf seam :height) 2.0d0)) oy) 'double-float) 0.0d0)
-                                           (if seam (coerce (- (getf seam :y) oy) 'double-float) 0.0d0)
-                                           (if seam (coerce (- (+ (getf seam :y) (getf seam :height)) oy) 'double-float) 0.0d0)
+                                     (list 0.0d0 0.0d0 0.0d0 0.0d0 0.0d0
                                            (coerce *rail--scale* 'double-float)
-                                           bead-count)
-                                     (sv--bead-ys seam has-gpu oy)
+                                           0.0d0)
+                                     +sv--no-beads+
                                      (sv--local-rect (getf sv :prev-rect) output)
                                      (list (getf motion :sw-dir-x)
                                            (getf motion :sw-dir-y))
@@ -546,15 +485,13 @@
          (state (getf context :state))
          (snapshot (getf context :snapshot))
          (seam (and seam-active (getf context :seam)))
-         (has-gpu (sv--has-gpu-p state))
          (prev-id (getf sv :prev-id))
          (shown (loop for entry in carried
                       for id = (getf entry :id)
                       for box = (rail--layout-entry snapshot id)
                       when (and box (getf box :visible)) collect id))
          (ids (remove-duplicates (remove nil (append (list key-id prev-id) shown)) :from-end t))
-         (win-ids (subseq ids 0 (min 8 (length ids))))
-         (bead-count (if seam (if has-gpu 6.0d0 4.0d0) 0.0d0)))
+         (win-ids (subseq ids 0 (min 8 (length ids)))))
     (shell-surface
      :spiral-v2-flow
      (ui :stack)
@@ -575,15 +512,16 @@
                                            (if seam (coerce (+ (getf seam :x) (/ (getf seam :width) 2.0d0)) 'double-float) 0.0d0)
                                            (if seam (coerce (+ (getf seam :y) (/ (getf seam :height) 2.0d0)) 'double-float) 0.0d0)
                                            (coerce *rail--scale* 'double-float)
-                                           bead-count)
-                                     (sv--bead-ys seam has-gpu 0)
+                                           0.0d0)
+                                     +sv--no-beads+
                                      (sv--clear-box clear 0 0)
                                      (list (getf motion :sw-dir-x)
                                            (getf motion :sw-dir-y))
                                      (getf motion :hist)
                                      (sv--crest-rect (sv--rect (rail--layout-entry snapshot key-id)) output)
                                      (sv--crest-rect (getf sv :prev-rect) output)
-                                     (getf motion :day))
+                                     (getf motion :day)
+                                     (sv--info-data sv state (getf context :epoch)))
                        :windows win-ids
                        :clock (getf context :epoch)
                        :reach 260))))
@@ -604,11 +542,12 @@
       (sv--track-focus sv snapshot output key-id now)
       (sv--track-voice sv voice levels now)
       (sv--track-day sv now)
+      (sv--track-clock sv now)
       (let* ((motion (sv--motion sv now epoch))
              (bar (find :x bars :key (lambda (strip) (getf strip :axis))))
              (clear (and bar (sv--strip-box bar))))
         (append
-         (list (sv--bg-surface look sv motion context key-id seam-active))
+         (list (sv--bg-surface look sv motion context key-id))
          (loop for entry in eff-carried
                for id = (getf entry :id)
                collect (window-properties id
@@ -617,8 +556,6 @@
                                           :tint (if (eql id key-id) (sv--c :clear) (sv--c :dim))
                                           :border (list :focused (sv--c :clear) :unfocused (sv--c :clear))))
          (list (sv--flow-surface look sv motion context eff-carried key-id seam-active clear))
-         (when seam-active
-           (list (sv--seam-surface context snapshot seam hot)))
          (loop for strip in bars
                collect (sv--bar-surface context strip hot)))))))
 
