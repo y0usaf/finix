@@ -116,6 +116,11 @@
     level done ${ocean}/outcome-success.oga
   '';
 
+  carlyOmp.".config/tern/carly/.omp/config.yml" = {
+    generator = lib.generators.toYAML {};
+    value.grep.enabled = true;
+  };
+
   tuturu = {
     ".local/state/tern/plugin-data/tuturu/sounds.toml".text = ''
       alert = "${tuturuSounds}/alert.ogg"
@@ -4598,7 +4603,7 @@ in {
     ".local/state/so.stencil.tern"
   ];
 
-  user.files = files // tuturu;
+  user.files = files // tuturu // carlyOmp;
 
   finix.persistence.homeServices = ["tern-remote"];
 
