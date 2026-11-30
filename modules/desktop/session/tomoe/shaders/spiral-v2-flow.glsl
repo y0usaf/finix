@@ -84,7 +84,7 @@ vec4 winRect(int i, vec2 orig) {
     return vec4(w.x + orig.x, top + orig.y, w.x + w.z + orig.x, top + w.w + orig.y);
 }
 
-void drawSpiralPlasmaAura(vec2 px, vec4 rect, float surge, float voice, inout vec3 rgb, inout float a) {
+void drawSpiralPlasmaAura(vec2 px, vec4 rect, float surge, float voice, float weight, inout vec3 rgb, inout float a) {
     vec2 c = (rect.xy + rect.zw) * 0.5;
     vec2 hs = (rect.zw - rect.xy) * 0.5;
     float d = boxSDF(px, rect);
@@ -96,7 +96,7 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float surge, float voice, inout ve
     float topBoost = smoothstep(0.25, -1.0, rel.y / max(hs.y, 1.0));
     float botTrim = mix(1.0, 0.42, smoothstep(0.55, 1.02, rel.y / max(hs.y, 1.0)));
 
-    vec2 flowP = px * 0.012 + vec2(0.0, iTime * (1.20 + 1.35 * surge));
+    vec2 flowP = px * 0.012 + vec2(0.0, iTime * 1.15);
     float f1 = fbm(flowP);
     float f2 = fbm(flowP * 2.15 + vec2(f1 * 2.2, -iTime * 1.0));
 
@@ -105,7 +105,7 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float surge, float voice, inout ve
     float reach = baseReach * (0.42 + 1.05 * tongue + 0.65 * cornerBoost + 0.44 * topBoost) * botTrim;
     float pField = reach - d;
 
-    float outerHalo = exp(-max(-pField, 0.0) * 0.062) * mix(0.22, 0.42, surge);
+    float outerHalo = exp(-max(-pField, 0.0) * 0.062) * mix(0.22, 0.42, surge) * weight;
     rgb += glow(mix(vec3(0.05, 0.68, 0.64), vec3(0.08, 0.84, 0.58), voice * 0.45) * outerHalo * 0.46);
 
     if (pField > -1.3) {
@@ -148,18 +148,18 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float surge, float voice, inout ve
         float outerRim = (1.0 - smoothstep(0.0, 4.0, pField)) * mBody;
         pCol += vec3(0.35, 1.25, 1.18) * outerRim * 0.45;
 
-        over(rgb, a, disp(pCol), mBody * 0.95);
+        over(rgb, a, disp(pCol), mBody * 0.95 * weight);
     }
 }
 
-void drawKaminaCrest(vec2 px, vec4 rect, float surge, float voice, inout vec3 rgb, inout float a) {
+void drawKaminaCrest(vec2 px, vec4 rect, float surge, float voice, float weight, inout vec3 rgb, inout float a) {
     float cx = (rect.x + rect.z) * 0.5;
     float topY = rect.y - 16.0;
     vec2 rel = px - vec2(cx, topY);
     if (abs(rel.x) >= 48.0 || rel.y >= 16.0 || rel.y <= -46.0) return;
 
     vec2 mp = vec2(abs(rel.x), rel.y);
-    float s = mix(0.84, 1.15, surge) + 0.10 * voice;
+    float s = mix(0.94, 1.02, surge) + 0.08 * voice;
     vec2 p0 = vec2(0.0, 5.0 * s);
     vec2 p1 = vec2(32.0 * s, -17.0 * s);
     vec2 p2 = vec2(15.0 * s, 3.0 * s);
@@ -170,44 +170,9 @@ void drawKaminaCrest(vec2 px, vec4 rect, float surge, float voice, inout vec3 rg
     float mFill = 1.0 - smoothstep(-0.6, 0.6, dV);
     if (mInk > 0.01) {
         vec3 vCol = mix(vec3(1.05, 0.08, 0.17), vec3(1.48, 0.22, 0.30), smoothstep(6.0, -14.0, rel.y));
-        over(rgb, a, disp(vec3(0.006, 0.005, 0.018)), mInk * 0.94);
-        over(rgb, a, disp(vCol), mFill);
+        over(rgb, a, disp(vec3(0.006, 0.005, 0.018)), mInk * 0.94 * weight);
+        over(rgb, a, disp(vCol), mFill * weight);
     }
-}
-
-void drawFocusPlasmaArc(vec2 px, vec4 rFrom, vec4 rTo, float prog, inout vec3 rgb) {
-    if (prog <= 0.01 || prog >= 1.0) return;
-    vec2 a = vec2((rFrom.x < rTo.x) ? rFrom.z : rFrom.x, (rFrom.y + rFrom.w) * 0.5 - 18.0);
-    vec2 b = vec2((rFrom.x < rTo.x) ? rTo.x : rTo.z, (rTo.y + rTo.w) * 0.5 - 12.0);
-    vec2 ab = b - a;
-    float len = max(length(ab), 1.0);
-    vec2 dir = ab / len;
-    vec2 nrm = vec2(-dir.y, dir.x);
-    vec2 ap = px - a;
-    float along = dot(ap, dir);
-    if (along < -24.0 || along > len + 24.0 || abs(dot(ap, nrm)) > 140.0) return;
-    float t = clamp(along / len, 0.0, 1.0);
-
-    float env = sin(t * PI);
-    float jag1 = (fbm(vec2(t * 7.5 + iTime * 3.0, 2.3)) - 0.5) * 44.0 * env;
-    float jag2 = sin(t * 19.0 - iTime * 16.0) * 8.0 * env;
-    vec2 pt = a + dir * (t * len) + nrm * (jag1 + jag2);
-    float d = length(px - pt);
-
-    float fade = sin(clamp(prog, 0.0, 1.0) * PI);
-    float pulse = 0.65 + 0.35 * exp(-pow((t - prog) * 3.8, 2.0));
-    float core = (1.0 - smoothstep(1.2, 3.0, d)) * fade * pulse;
-    float halo = exp(-d * 0.14) * fade * 0.62 * pulse;
-
-    vec3 cGlow = mix(vec3(0.14, 1.15, 1.10), vec3(1.38, 0.18, 0.32), smoothstep(0.55, 0.95, t) * 0.35);
-    vec3 light = cGlow * halo + vec3(1.15, 1.95, 1.88) * core * 0.95;
-
-    float jagB = (fbm(vec2(t * 11.0 - iTime * 4.0, 9.1)) - 0.5) * 62.0 * env;
-    vec2 ptB = a + dir * (t * len) + nrm * (jagB + 16.0 * env);
-    float dB = length(px - ptB);
-    float coreB = (1.0 - smoothstep(0.6, 1.9, dB)) * fade * 0.55;
-    light += vec3(0.26, 1.48, 1.38) * (coreB + exp(-dB * 0.20) * fade * 0.25);
-    rgb += glow(light);
 }
 
 float voiceEnvelope() {
@@ -219,6 +184,17 @@ float voiceEnvelope() {
     return 0.0;
 }
 
+void drawFocusedFrame(vec2 p, vec4 rect, float dRect, float surge, float voice, float weight, inout vec3 rgb, inout float a) {
+    if (weight <= 0.001) return;
+    drawSpiralPlasmaAura(p, rect, surge, voice, weight, rgb, a);
+    over(rgb, a, vec3(0.0), exp(-dRect * 0.28) * 0.55 * 0.40 * weight);
+    if (dRect < 3.0) {
+        vec3 rimCol = mix(vec3(0.28, 1.45, 1.38), vec3(1.25, 1.95, 1.88), 1.0 - smoothstep(0.0, 1.2, dRect));
+        over(rgb, a, disp(rimCol), (1.0 - smoothstep(1.2, 2.4, dRect)) * weight);
+    }
+    drawKaminaCrest(p, rect, surge, voice, weight, rgb, a);
+}
+
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 orig = vec2(D(0), D(1));
     vec2 p = vec2(fragCoord.x, iResolution.y - fragCoord.y) + orig;
@@ -227,20 +203,22 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     float dtSw = iTime - D(4);
     bool switched = D(4) > -1e4 && dtSw >= 0.0;
-    float swEnv = switched ? smoothstep(0.0, 0.06, dtSw) * exp(-dtSw * 1.8) : 0.0;
-    float prog = switched ? clamp(dtSw / 0.46, 0.0, 1.0) : 1.0;
+    float swU = switched ? clamp(dtSw / 0.22, 0.0, 1.0) : 1.0;
+    float wNew = 1.0 - pow(1.0 - swU, 3.0);
+    float swEnv = (switched && dtSw < 0.24) ? smoothstep(0.0, 0.25, clamp(dtSw / 0.24, 0.0, 1.0)) * pow(1.0 - clamp(dtSw / 0.24, 0.0, 1.0), 2.0) : 0.0;
     float vEnv = voiceEnvelope();
     float v = vEnv * clamp(0.62 + 0.9 * D(8), 0.0, 1.0);
-    float g = clamp(0.18 + 0.76 * swEnv + 0.82 * v, 0.0, 1.0);
+    float g = clamp(0.18 + 0.14 * swEnv + 0.82 * v, 0.0, 1.0);
     float surge = 1.0 - pow(1.0 - g, 2.0);
 
     bool hasF = winShown(fIdx);
     vec4 fr = hasF ? winRect(fIdx, orig) : vec4(0.0);
-    vec4 orr = vec4(D(9), D(10), D(11), D(12));
-    if (oIdx != fIdx && winShown(oIdx)) orr = winRect(oIdx, orig);
-    bool hasO = orr.x > -1e4 && orr.z > orr.x + 1.0;
+    bool hasO = oIdx != fIdx && winShown(oIdx);
+    vec4 orr = hasO ? winRect(oIdx, orig) : vec4(0.0);
+    float wOld = (hasO && switched && dtSw < 0.22) ? (1.0 - wNew) : 0.0;
 
     float dF = hasF ? boxSDF(p, fr) : 1e6;
+    float dO = hasO ? boxSDF(p, orr) : 1e6;
     float dOther = 1e6;
     for (int i = 0; i < 8; i++) {
         if (i == fIdx || !winShown(i)) continue;
@@ -252,37 +230,40 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     if (dF < 0.0) {
         float edgeIn = -dF;
-        if (edgeIn < 5.0) over(rgb, a, disp(vec3(0.32, 1.35, 1.28)), exp(-edgeIn / 1.25) * 0.42);
+        if (edgeIn < 4.0 && wNew < 0.999) {
+            over(rgb, a, disp(vec3(0.05, 0.06, 0.12)), exp(-edgeIn / 0.9) * 0.6 * (1.0 - wNew));
+        }
+        if (edgeIn < 5.0) {
+            over(rgb, a, disp(vec3(0.32, 1.35, 1.28)), exp(-edgeIn / 1.25) * 0.42 * wNew);
+        }
         fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
         return;
     }
 
     if (dOther < 0.0) {
         float edgeIn = -dOther;
-        if (edgeIn < 4.0) over(rgb, a, disp(vec3(0.05, 0.06, 0.12)), exp(-edgeIn / 0.9) * 0.6);
-        if (hasF && hasO) drawFocusPlasmaArc(p, orr, fr, prog, rgb);
+        float oldIn = (hasO && dO < 0.0) ? wOld : 0.0;
+        if (edgeIn < 4.0) {
+            over(rgb, a, disp(vec3(0.05, 0.06, 0.12)), exp(-edgeIn / 0.9) * 0.6 * (1.0 - oldIn));
+        }
+        if (oldIn > 0.001 && edgeIn < 5.0) {
+            over(rgb, a, disp(vec3(0.32, 1.35, 1.28)), exp(-edgeIn / 1.25) * 0.42 * oldIn);
+        }
         fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
         return;
     }
 
     for (int i = 0; i < 8; i++) {
-        if (i == fIdx || !winShown(i)) continue;
+        if (!winShown(i)) continue;
+        float dimW = (i == fIdx) ? (1.0 - wNew) : ((i == oIdx) ? (1.0 - wOld) : 1.0);
+        if (dimW <= 0.001) continue;
         float d = boxSDF(p, winRect(i, orig));
-        over(rgb, a, vec3(0.0), exp(-d * 0.048) * 0.62);
-        if (d < 2.2) over(rgb, a, disp(vec3(0.07, 0.08, 0.15)), 1.0 - smoothstep(1.1, 1.9, d));
+        over(rgb, a, vec3(0.0), exp(-d * 0.048) * 0.62 * dimW);
+        if (d < 2.2) over(rgb, a, disp(vec3(0.07, 0.08, 0.15)), (1.0 - smoothstep(1.1, 1.9, d)) * dimW);
     }
 
-    if (hasF && hasO) drawFocusPlasmaArc(p, orr, fr, prog, rgb);
-
-    if (hasF) {
-        drawSpiralPlasmaAura(p, fr, surge, v, rgb, a);
-        over(rgb, a, vec3(0.0), exp(-dF * 0.28) * 0.55 * 0.40);
-        if (dF < 3.0) {
-            vec3 rimCol = mix(vec3(0.28, 1.45, 1.38), vec3(1.25, 1.95, 1.88), 1.0 - smoothstep(0.0, 1.2, dF));
-            over(rgb, a, disp(rimCol), 1.0 - smoothstep(1.2, 2.4, dF));
-        }
-        drawKaminaCrest(p, fr, surge, v, rgb, a);
-    }
+    if (hasO && wOld > 0.001) drawFocusedFrame(p, orr, dO, surge, v, wOld, rgb, a);
+    if (hasF) drawFocusedFrame(p, fr, dF, surge, v, wNew, rgb, a);
 
     vec4 sky = vec4(D(13), D(14), D(15), D(16));
     if (sky.x > -1e4 && sky.z > sky.x) {

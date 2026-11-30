@@ -71,7 +71,7 @@
   (let ((switch-at (getf sv :switch-at))
         (fade (getf sv :voice-fade))
         (on (getf sv :voice-on)))
-    (list :switch (sv--since switch-at now 1.9d0 epoch)
+    (list :switch (sv--since switch-at now 0.40d0 epoch)
           :on (if on 1.0d0 0.0d0)
           :since (if (getf sv :voice-since) (coerce (- (getf sv :voice-since) epoch) 'double-float) -1.0d5)
           :fade (sv--since fade now 0.9d0 epoch)
@@ -253,7 +253,22 @@
      :exclusive-zone (getf strip :zone 0)
      :layer (or (getf context :layer) :top) :background (sv--c :clear) :click-through t)))
 
-(defun sv--bg-surface (look motion context key-id clear)
+(defun sv--local-rect (rect output)
+  (if (and rect (= (length rect) 4))
+      (let* ((ox (coerce (getf output :x) 'double-float))
+             (oy (coerce (getf output :y) 'double-float))
+             (w (coerce (getf output :width) 'double-float))
+             (h (coerce (getf output :height) 'double-float))
+             (x0 (- (first rect) ox))
+             (y0 (- (second rect) oy))
+             (x1 (- (third rect) ox))
+             (y1 (- (fourth rect) oy)))
+        (if (and (< x0 w) (> x1 0.0d0) (< y0 h) (> y1 0.0d0))
+            (list x0 y0 x1 y1)
+            (list -1.0d5 -1.0d5 -1.0d5 -1.0d5)))
+      (list -1.0d5 -1.0d5 -1.0d5 -1.0d5)))
+
+(defun sv--bg-surface (look sv motion context key-id clear)
   (let* ((output (getf context :output))
          (snapshot (getf context :snapshot))
          (seam (getf context :seam))
@@ -274,20 +289,21 @@
      :layer :background
      :click-through t
      :background (list :shader (getf look :bg-shader)
-                       :data (list* (getf motion :switch)
-                                   (getf motion :on)
-                                   (getf motion :since)
-                                   (getf motion :fade)
-                                   (getf motion :level)
-                                   (if seam 1.0d0 0.0d0)
-                                   (if seam (coerce (- (+ (getf seam :x) (/ (getf seam :width) 2)) ox) 'double-float) 0.0d0)
-                                   (if seam (coerce (- (+ (getf seam :y) (/ (getf seam :height) 2)) oy) 'double-float) 0.0d0)
-                                   (coerce (length left) 'double-float)
-                                   (coerce (length right) 'double-float)
-                                   side
-                                   (coerce index 'double-float)
-                                   (if seam (coerce (/ (getf seam :height) 2) 'double-float) 0.0d0)
-                                   (sv--sky-box clear ox oy))
+                       :data (append (list (getf motion :switch)
+                                           (getf motion :on)
+                                           (getf motion :since)
+                                           (getf motion :fade)
+                                           (getf motion :level)
+                                           (if seam 1.0d0 0.0d0)
+                                           (if seam (coerce (- (+ (getf seam :x) (/ (getf seam :width) 2)) ox) 'double-float) 0.0d0)
+                                           (if seam (coerce (- (+ (getf seam :y) (/ (getf seam :height) 2)) oy) 'double-float) 0.0d0)
+                                           (coerce (length left) 'double-float)
+                                           (coerce (length right) 'double-float)
+                                           side
+                                           (coerce index 'double-float)
+                                           (if seam (coerce (/ (getf seam :height) 2) 'double-float) 0.0d0))
+                                     (sv--sky-box clear ox oy)
+                                     (sv--local-rect (getf sv :prev-rect) output))
                        :windows (when key-id (list key-id))
                        :clock (getf context :epoch)
                        :opaque t))))
@@ -342,7 +358,7 @@
              (bar (find :x bars :key (lambda (strip) (getf strip :axis))))
              (clear (cond (sky (getf sky :box)) (bar (sv--strip-box bar)))))
         (append
-         (list (sv--bg-surface look motion context key-id clear))
+         (list (sv--bg-surface look sv motion context key-id clear))
          (loop for entry in carried
                for id = (getf entry :id)
                collect (window-properties id
@@ -361,7 +377,7 @@
 (defparameter +rail-spiral-v2-refined+
   (list :draw #'rail-spiral-v2-refined--draw
         :backdrop t
-        :settle 0.46d0
+        :settle 0.24d0
         :strip-height 40
         :radius 0
         :notification-mode :dark

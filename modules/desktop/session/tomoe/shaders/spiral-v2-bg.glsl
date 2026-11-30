@@ -127,12 +127,12 @@ vec3 evalGalaxyLayer(vec2 px, float cellSize, float seed, float density, float m
     return acc;
 }
 
-vec3 renderGalaxySea(vec2 px, float surge) {
+vec3 renderGalaxySea(vec2 px, float voice) {
     vec3 g = vec3(0.0);
     g += evalGalaxyLayer(px, 225.0, 1.0, 0.62, 24.0, 66.0, 0.82);
     g += evalGalaxyLayer(px + vec2(93.0, 41.0), 134.0, 2.0, 0.56, 12.0, 34.0, 0.64);
     g += evalGalaxyLayer(px + vec2(37.0, 117.0), 78.0, 3.0, 0.46, 5.5, 16.0, 0.46);
-    return g * (1.0 + 0.12 * surge);
+    return g * (1.0 + 0.12 * voice);
 }
 
 vec3 renderHeroGalaxy(vec2 px, vec4 rect, float surge, float voice) {
@@ -150,7 +150,7 @@ vec3 renderHeroGalaxy(vec2 px, vec4 rect, float surge, float voice) {
     if (r > 2.15) return vec3(0.0);
 
     float theta = atan(dp.y, dp.x);
-    float spin = iTime * (0.45 + 0.55 * surge + 0.40 * voice);
+    float spin = iTime * 0.45;
     float arm2 = 0.5 + 0.5 * cos(2.0 * theta - log(r + 0.03) * 4.5 + spin);
     float arm4 = 0.5 + 0.5 * cos(4.0 * theta - log(r + 0.04) * 6.5 + spin * 1.2);
     float dust = 0.55 + 0.45 * fbm(dp * 4.4 + vec2(iTime * 0.10, -iTime * 0.07));
@@ -188,7 +188,7 @@ vec3 evalDeckGalaxy(vec2 px, vec2 center, float rad, float ang, float incl, floa
     if (r > 1.65) return vec3(0.0);
 
     float theta = atan(dp.y, dp.x);
-    float spin = iTime * (isFocus ? 0.55 : 0.24) * hand;
+    float spin = iTime * 0.32 * hand;
     float spiral = 0.5 + 0.5 * cos(2.0 * theta - log(r + 0.04) * 4.4 * hand + spin);
     float clump = 0.60 + 0.40 * noise2(dp * 0.09 + center * 0.01);
 
@@ -291,13 +291,16 @@ float voiceEnvelope() {
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 px = vec2(fragCoord.x, iResolution.y - fragCoord.y);
     float dtSw = iTime - D(0);
-    float swEnv = (D(0) > -1e4 && dtSw >= 0.0) ? smoothstep(0.0, 0.06, dtSw) * exp(-dtSw * 1.8) : 0.0;
+    bool switched = D(0) > -1e4 && dtSw >= 0.0;
+    float swU = switched ? clamp(dtSw / 0.24, 0.0, 1.0) : 1.0;
+    float swEase = 1.0 - pow(1.0 - swU, 3.0);
+    float swEnv = (switched && dtSw < 0.24) ? smoothstep(0.0, 0.25, swU) * pow(1.0 - swU, 2.0) : 0.0;
     float vEnv = voiceEnvelope();
     float v = vEnv * clamp(0.62 + 0.9 * D(4), 0.0, 1.0);
-    float g = clamp(0.18 + 0.76 * swEnv + 0.82 * v, 0.0, 1.0);
+    float g = clamp(0.18 + 0.14 * swEnv + 0.82 * v, 0.0, 1.0);
     float surge = 1.0 - pow(1.0 - g, 2.0);
 
-    vec3 sky = renderCosmicVoid(px) + renderGalaxySea(px, surge);
+    vec3 sky = renderCosmicVoid(px) + renderGalaxySea(px, v);
     vec3 col = sky;
 
     bool hasRect = iWindowCount > 0 && iWindow[0].z > 1.0 && iWindow[0].w > 1.0;
@@ -306,6 +309,10 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         vec4 w = iWindow[0];
         float top = iResolution.y - (w.y + w.w);
         rect = vec4(w.x, top, w.x + w.z, top + w.w);
+        vec4 prevRect = vec4(D(17), D(18), D(19), D(20));
+        if (switched && dtSw < 0.24 && prevRect.x > -1e4 && prevRect.z > prevRect.x + 1.0) {
+            rect = mix(prevRect, rect, swEase);
+        }
         col += renderHeroGalaxy(px, rect, surge, v);
     }
     col += renderSeamDeck(px, surge, v);
