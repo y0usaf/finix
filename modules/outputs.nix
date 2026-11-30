@@ -28,6 +28,7 @@ inputs: let
         ./dev/ai/omp/agy-checkpoint-and-replay-budget.patch
         ./dev/ai/omp/ui-extension-hooks.patch
         ./dev/ai/omp/eval-cellbox-guard.patch
+        ./dev/ai/omp/tray-restored-done-only.patch
       ];
     postPatch =
       (old.postPatch or "")

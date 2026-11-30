@@ -23,7 +23,7 @@ index 1ab4760a50..98bfb404e6 100644
  ): Promise<C | JobWaitInterrupt> {
  	if (signal?.aborted) {
  		return { kind: "aborted" };
-@@ -49,13 +56,48 @@ export async function raceJobSettlement<C>(
+@@ -49,13 +56,49 @@ export async function raceJobSettlement<C>(
  	// under fast completion rates. Settle a withResolvers promise from
  	// setTimeout so the finally can clear it regardless of which waiter wins.
  	const { promise: thresholdPromise, resolve: resolveThreshold } = Promise.withResolvers<{ kind: "running" }>();
@@ -69,6 +69,7 @@ index 1ab4760a50..98bfb404e6 100644
 +		},
 +		setSteerBlocked(blocked: boolean) {
 +			steerBlocked = blocked;
++			if (!blocked && steeringSignal?.aborted) resolveSteer({ kind: "steer" });
 +		},
 +	});
  	if (signal) {

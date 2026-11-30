@@ -88,7 +88,7 @@ index 463d7c6a95..ce30eac439 100644
  					gateResult = (await config.beforeModelCall?.(preparedProviderCall.context, signal)) || undefined;
  					laps?.lap("beforeModelCallMs");
  				} catch (error) {
-@@ -1730,8 +1786,16 @@ async function runLoopBody(
+@@ -1730,8 +1786,19 @@ async function runLoopBody(
  							status: message.stopReason === "aborted" ? "aborted" : "error",
  						});
  					}
@@ -100,6 +100,9 @@ index 463d7c6a95..ce30eac439 100644
  					turnOpen = false;
 +					if (steeredPreempt) {
 +						pendingMessages = (await config.getSteeringMessages?.(signal)) || [];
++						if (pendingMessages.length === 0 && (await hasUserSteeringMessages(config))) {
++							pendingMessages = (await config.getSteeringMessages?.(signal)) || [];
++						}
 +						hasMoreToolCalls = false;
 +						continue;
 +					}
