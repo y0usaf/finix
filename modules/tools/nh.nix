@@ -31,7 +31,7 @@
             while [ "$#" -gt 0 ]; do
               case "$1" in
                 -h | --help)
-                  echo "usage: ship [REPO] [--input NAME] [--no-lint]"
+                  echo "usage: ship [REPO|FINIX_WORKTREE] [--input NAME] [--no-lint]"
                   exit 0
                   ;;
                 --input)
@@ -138,11 +138,23 @@
               [ -z "$(git -C "$finix" status --porcelain --untracked-files=no)" ] || die "$finix has uncommitted changes"
             }
 
+            common_dir() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+
             if [ "$repo" = "$finix" ]; then
               [ -z "$input" ] || die "--input is not valid when shipping $finix directly"
               lock_finix
               switch_and_push_finix
               echo "ship: finix $rev"
+              exit 0
+            fi
+
+            if [ "$(common_dir "$repo")" = "$(common_dir "$finix")" ]; then
+              [ -z "$input" ] || die "--input is not valid when shipping a $finix worktree"
+              lock_finix
+              git -C "$finix" merge-base --is-ancestor HEAD "$rev" || die "$branch does not contain $finix HEAD; rebase it first"
+              git -C "$finix" merge -q --ff-only "$rev" 9>&- || die "cannot fast-forward $finix to $rev"
+              switch_and_push_finix
+              echo "ship: finix $rev (landed from $branch)"
               exit 0
             fi
 
