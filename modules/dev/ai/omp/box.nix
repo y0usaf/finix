@@ -1007,7 +1007,10 @@
         inherit (inputPackages.oh-my-pi) omp;
       };
       modules = [
-        {nixpkgs.pkgs = pkgs;}
+        {
+          nixpkgs.pkgs = pkgs;
+          nixpkgs.overlays = lib.mkForce [];
+        }
         flakeInputs.microvm.nixosModules.microvm
         ../../../../omp-box/guest.nix
         {
