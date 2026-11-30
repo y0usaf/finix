@@ -167,7 +167,7 @@ index 0206e3e..5fb5628 100644
  			const messages: AgentMessage[] = [];
  			const planReferenceMessage = await this.#buildPlanReferenceMessage?.();
 diff --git a/packages/coding-agent/src/slash-commands/builtin-modes.ts b/packages/coding-agent/src/slash-commands/builtin-modes.ts
-index 52e8ad6..edd228f 100644
+index 52e8ad6..eebea41 100644
 --- a/packages/coding-agent/src/slash-commands/builtin-modes.ts
 +++ b/packages/coding-agent/src/slash-commands/builtin-modes.ts
 @@ -1,5 +1,4 @@
@@ -184,7 +184,7 @@ index 52e8ad6..edd228f 100644
  import { formatKeyHint } from "../ui/keys/hints";
  
  /**
-@@ -235,23 +233,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
+@@ -235,31 +233,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
  			else ctx.showWarning(`Usage: /${command.name} [providers]`);
  		}),
  	},
@@ -205,6 +205,14 @@ index 52e8ad6..edd228f 100644
 -		},
 -		handleTui: draftModeHandler((ctx, prompt, input) => ctx.handlePlanModeCommand(prompt, input)),
 -	},
+-	{
+-		name: "plan-review",
+-		icon: "plan",
+-		description: "Re-open the plan review for the latest plan (plan mode only)",
+-		getTuiAutocompleteDescription: runtime =>
+-			runtime.ctx.planModeEnabled ? "Plan review: available" : "Plan review: plan mode inactive",
+-		handleTui: thenClear(ctx => ctx.openPlanReview()),
+-	},
  	{
- 		name: "plan-review",
- 		icon: "plan",
+ 		name: "vibe",
+ 		icon: "wave",
