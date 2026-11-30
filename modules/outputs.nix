@@ -30,6 +30,7 @@ inputs: let
         ./dev/ai/omp/eval-cellbox-guard.patch
         ./dev/ai/omp/tray-restored-done-only.patch
         ./dev/ai/omp/exact-tool-args.patch
+        ./dev/ai/omp/eval-read-images.patch
       ];
     postPatch =
       (old.postPatch or "")
