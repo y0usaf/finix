@@ -19,7 +19,7 @@ inputs: let
         ./dev/ai/omp/fallback-fit-provider-usage.patch
         ./dev/ai/omp/message-helper.patch
         ./dev/ai/omp/advisor-not-primary.patch
-        ./dev/ai/omp/refusal-fallback.patch
+        ./dev/ai/omp/refusal-terminal.patch
         ./dev/ai/omp/agy-session-idle-reap.patch
         ./dev/ai/omp/agy-warm-cancel.patch
         ./dev/ai/omp/helper-compaction.patch
