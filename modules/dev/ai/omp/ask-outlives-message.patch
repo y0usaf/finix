@@ -195,18 +195,31 @@ index d8df31d..d30f463 100644
  			methods.set(property, { value: value as Method, method });
  			return method;
 diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-index e955af1..373febe 100644
+index e955af1..b26b2e7 100644
 --- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,19 @@
  import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 -import { createRoot, effect, type JSXNode, onCleanup, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
-+import { createRoot, effect, type JSXNode, jsx, onCleanup, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
++import {
++	createRoot,
++	effect,
++	type JSXNode,
++	jsx,
++	type KeyEvent,
++	onCleanup,
++	type Reveal,
++	type RevealAt,
++	type Signal,
++	signal,
++	type UiNode,
++	untrack,
++} from "@oh-my-pi/pi-tui";
 +import { kbdKeys } from "@oh-my-pi/pi-tui/theme/keys";
  import { bubblePaste, pathTo } from "@oh-my-pi/pi-tui/dispatch";
  import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
  import { widgetContext, widgetFor } from "@oh-my-pi/pi-tui/term/widgets";
-@@ -35,13 +36,13 @@ import type { ExtensionHostUIContext } from "../../extensibility/extensions/runn
+@@ -35,13 +49,13 @@ import type { ExtensionHostUIContext } from "../../extensibility/extensions/runn
  import type { ExtensionUiHost } from "../../extensibility/extensions/render-types";
  import { cfgExtensionAssistantTextRenderers } from "../../extensibility/settings";
  import type { ComposerOwner, InteractiveModeContext, InteractiveSelectorDialogOptions } from "../../modes/types";
@@ -221,7 +234,7 @@ index e955af1..373febe 100644
  	fieldError,
  	fieldQuestions,
  	type HtmlFormData,
-@@ -98,8 +99,6 @@ const ASK_CHAT_OPTION = "Chat about this";
+@@ -98,8 +112,6 @@ const ASK_CHAT_OPTION = "Chat about this";
  const ASK_NEXT_OPTION = "Next →";
  /** The guest's row leaving a `<booldeck>` card unanswered. */
  const ASK_SKIP_CARD_OPTION = "Skip";
@@ -230,16 +243,18 @@ index e955af1..373febe 100644
  
  /** The local ask shown above the composer (`#mountAsk`). */
  interface MountedAsk {
-@@ -108,6 +107,8 @@ interface MountedAsk {
+@@ -108,6 +120,10 @@ interface MountedAsk {
  	setFocused?(focused: boolean): void;
  	/** Its keys on one line, for the composer under it to show while the ask holds them. */
  	keyHints?(): string;
 +	readonly detached: Signal<boolean>;
 +	readonly cancel?: () => void;
++	/** Scrolls the card into view (the marker or its key opened it). */
++	reveal(): void;
  }
  
  /** Where a local ask shows; see `#mountAsk`. */
-@@ -183,24 +184,6 @@ function askClock(timeout: number | undefined): () => number {
+@@ -183,24 +199,6 @@ function askClock(timeout: number | undefined): () => number {
  	return now;
  }
  
@@ -264,7 +279,7 @@ index e955af1..373febe 100644
  export class ExtensionUiController {
  	#extensionTerminalInputUnsubscribers = new Set<() => void>();
  	#composerShapeDisposers: Array<() => void> = [];
-@@ -208,7 +191,16 @@ export class ExtensionUiController {
+@@ -208,7 +206,16 @@ export class ExtensionUiController {
  	// editor / approval / ask / form dialogs, so only one may be presented at a time; the rest
  	// queue. See `#presentDialog`.
  	#dialogActive = false;
@@ -282,7 +297,7 @@ index e955af1..373febe 100644
  	/** The local ask shown above the composer (`#mountAsk`). */
  	readonly #ask = signal<MountedAsk | undefined>(undefined);
  	/**
-@@ -684,7 +676,7 @@ export class ExtensionUiController {
+@@ -684,7 +691,7 @@ export class ExtensionUiController {
  		const signal = dialogOptions?.signal ? AbortSignal.any([dialogOptions.signal, steered.signal]) : steered.signal;
  		try {
  			const choice = await this.#raceCollabDialog(request, signal, localSignal =>
@@ -291,7 +306,7 @@ index e955af1..373febe 100644
  					const composer = this.ctx.composer;
  					const grants = prompt.grants ?? [];
  					const answer = (choice: ApprovalChoice): void => {
-@@ -824,13 +816,10 @@ export class ExtensionUiController {
+@@ -824,13 +831,10 @@ export class ExtensionUiController {
  		return winner.value;
  	}
  
@@ -309,7 +324,7 @@ index e955af1..373febe 100644
  	}
  
  	/** Whether an ask waits above the composer while the keys are away from the composer (it draws faint). */
-@@ -852,6 +841,86 @@ export class ExtensionUiController {
+@@ -852,6 +856,92 @@ export class ExtensionUiController {
  		return true;
  	}
  
@@ -329,10 +344,16 @@ index e955af1..373febe 100644
 +	 */
 +	openWaitingAsk(): boolean {
 +		const shown = this.#ask.peek();
-+		if (shown && !shown.detached.peek()) return this.focusAsk();
++		if (shown && !shown.detached.peek()) {
++			shown.reveal();
++			return this.focusAsk();
++		}
 +		if (this.#dialogActive) return false;
 +		const index = this.#dialogQueue.findIndex(entry => entry.ask);
-+		if (index < 0) return shown ? this.focusAsk() : false;
++		if (index < 0) {
++			shown?.reveal();
++			return shown ? this.focusAsk() : false;
++		}
 +		const [entry] = this.#dialogQueue.splice(index, 1);
 +		this.#openingWaiting = true;
 +		try {
@@ -396,7 +417,7 @@ index e955af1..373febe 100644
  	/** Gives the keys to the composer (Tab past an ask's last stop, the ask closing). */
  	#focusComposer(): void {
  		this.#ask.peek()?.setFocused?.(false);
-@@ -862,50 +931,59 @@ export class ExtensionUiController {
+@@ -862,50 +952,82 @@ export class ExtensionUiController {
  		return this.ctx.shell.focused() === this.ctx.composer.field;
  	}
  
@@ -432,7 +453,7 @@ index e955af1..373febe 100644
  	 */
 -	#mountAsk(view: () => JSXNode, setFocused?: (focused: boolean) => void, keyHints?: () => string): AskSlot {
 +	#mountAsk(
-+		view: () => JSXNode,
++		view: (reveal: () => RevealAt | Reveal, hostKey: (key: KeyEvent) => boolean) => JSXNode,
 +		options: {
 +			setFocused?: (focused: boolean) => void;
 +			keyHints?: () => string;
@@ -445,11 +466,35 @@ index e955af1..373febe 100644
 +		if (prior?.detached.peek()) prior.cancel?.();
  		this.ctx.closeLinkBrowser();
  		const slot = this.ctx.shell.dock.slot("ask");
++		// A card the user opened (the marker or its key) scrolls into view as it mounts; one that just arrives
++		// leaves the scrollback where the user is reading. `reveal()` asks again later (an object request
++		// whose `n` moves).
++		const opened = this.#openingWaiting;
++		const revealN = signal(0);
++		const reveal = (): RevealAt | Reveal => {
++			const n = revealN();
++			return n === 0 && opened ? "start" : { at: "start", n };
++		};
  		let node: UiNode | undefined;
- 		slot.set(() => (node = singleNode(view())));
+-		slot.set(() => (node = singleNode(view())));
 -		const ask: MountedAsk = { node: node!, setFocused, keyHints };
++		// The marker's key on a card that holds the keys (one that arrived while the user read scrollback, say) brings it
++		// back into view instead of reaching the card.
++		const hostKey = (key: KeyEvent): boolean => {
++			if (!this.ctx.keybindings.matches(key, "app.ask.waiting")) return false;
++			revealN.set(untrack(revealN) + 1);
++			return true;
++		};
++		slot.set(() => (node = singleNode(view(reveal, hostKey))));
 +		const { setFocused, keyHints, detachSignal, onDetach, cancel } = options;
-+		const ask: MountedAsk = { node: node!, setFocused, keyHints, detached: signal(false), cancel };
++		const ask: MountedAsk = {
++			node: node!,
++			setFocused,
++			keyHints,
++			detached: signal(false),
++			cancel,
++			reveal: () => revealN.set(untrack(revealN) + 1),
++		};
  		this.#ask.set(ask);
 -		this.ctx.statusLine.setAwaitingAnswer(true);
 -		if (this.ctx.composer.text().trim()) setFocused?.(false);
@@ -483,7 +528,7 @@ index e955af1..373febe 100644
  			},
  		};
  	}
-@@ -930,7 +1008,8 @@ export class ExtensionUiController {
+@@ -930,7 +1052,8 @@ export class ExtensionUiController {
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const first = form.fields.find(field => field.name);
  		const prompt = { kind: "question", msg: first && fieldQuestions(form).get(first) } as const;
@@ -493,7 +538,17 @@ index e955af1..373febe 100644
  			const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({ data, ...(notes.length ? { notes } : {}) });
  			const model = new HtmlFormModel(
  				form,
-@@ -964,10 +1043,14 @@ export class ExtensionUiController {
+@@ -957,17 +1080,23 @@ export class ExtensionUiController {
+ 			const media = formMedia(form, this.ctx.sessionManager.getCwd());
+ 			const timeout = dialogOptions?.timeout;
+ 			const slot = this.#mountAsk(
+-				() =>
++				(reveal, hostKey) =>
+ 					HtmlFormDialog({
++						reveal,
++						hostKey,
+ 						model,
+ 						media,
  						now: askClock(timeout),
  						timeout,
  						terminalRows: () => this.ctx.shell.size().rows,
@@ -511,7 +566,7 @@ index e955af1..373febe 100644
  			);
  			// Option notes take pasted images while one is being written.
  			const askNode = this.#ask.peek()?.node;
-@@ -991,11 +1074,6 @@ export class ExtensionUiController {
+@@ -991,11 +1120,6 @@ export class ExtensionUiController {
  					: undefined;
  			return () => {
  				stopNotePaste?.();
@@ -523,7 +578,7 @@ index e955af1..373febe 100644
  				slot.unmount();
  			};
  		});
-@@ -1007,7 +1085,8 @@ export class ExtensionUiController {
+@@ -1007,7 +1131,8 @@ export class ExtensionUiController {
  		dialogOptions: ExtensionUIDialogOptions | undefined,
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const prompt = { kind: "question", msg: cardQuestion(form.cards[0]!) } as const;
@@ -533,7 +588,17 @@ index e955af1..373febe 100644
  			const model = new SwipeDeckModel(
  				form,
  				{
-@@ -1032,19 +1111,16 @@ export class ExtensionUiController {
+@@ -1025,26 +1150,25 @@ export class ExtensionUiController {
+ 			const media = formMedia(form, this.ctx.sessionManager.getCwd());
+ 			const timeout = dialogOptions?.timeout;
+ 			const slot = this.#mountAsk(
+-				() =>
++				(reveal, hostKey) =>
+ 					SwipeDeckDialog({
++						reveal,
++						hostKey,
+ 						model,
+ 						media,
  						now: askClock(timeout),
  						timeout,
  						terminalRows: () => this.ctx.shell.size().rows,
@@ -561,7 +626,7 @@ index e955af1..373febe 100644
  		});
  	}
  
-@@ -1229,7 +1305,7 @@ export class ExtensionUiController {
+@@ -1229,7 +1353,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<ExtensionAskDialogResult | undefined> {
  		const prompt = { kind: "question", msg: questions[0]?.question } as const;
@@ -570,7 +635,7 @@ index e955af1..373febe 100644
  			let promptEditor: OverlayHandle | undefined;
  			let promptResolve: ((value: AskDialogPromptValue | AskDialogPromptDraft | undefined) => void) | undefined;
  			let closed = false;
-@@ -1333,7 +1409,6 @@ export class ExtensionUiController {
+@@ -1333,13 +1457,12 @@ export class ExtensionUiController {
  				{
  					timeout: dialogOptions?.timeout,
  					onTimeout: dialogOptions?.onTimeout,
@@ -578,7 +643,14 @@ index e955af1..373febe 100644
  					claimKeys: () => this.focusAsk(),
  					releaseKeys: () => this.#focusComposer(),
  					terminalRows: () => this.ctx.shell.size().rows,
-@@ -1543,7 +1618,7 @@ export class ExtensionUiController {
+ 				},
+ 			);
+-			const slot = this.#mountAsk(() => AskDialog({ model }));
++			const slot = this.#mountAsk((reveal, hostKey) => AskDialog({ model, reveal, hostKey }));
+ 
+ 			return () => {
+ 				closed = true;
+@@ -1543,7 +1666,7 @@ export class ExtensionUiController {
  		dialogOptions?: InteractiveSelectorDialogOptions,
  		extra?: { slider?: HookSelectorSlider; kind?: BlockedKind },
  	): Promise<string | undefined> {
@@ -587,7 +659,7 @@ index e955af1..373febe 100644
  			const maxVisible = Math.max(4, Math.min(15, this.ctx.shell.size().rows - 12));
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookSelector = this.ctx.showEditorAreaDialog(
-@@ -1616,7 +1691,7 @@ export class ExtensionUiController {
+@@ -1616,7 +1739,7 @@ export class ExtensionUiController {
  		placeholder?: string,
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<string | undefined> {
@@ -596,7 +668,7 @@ index e955af1..373febe 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookInput = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1659,7 +1734,7 @@ export class ExtensionUiController {
+@@ -1659,7 +1782,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  		editorOptions?: { promptStyle?: boolean },
  	): Promise<string | undefined> {
@@ -605,7 +677,7 @@ index e955af1..373febe 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookEditor = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1945,11 +2020,22 @@ export class ExtensionUiController {
+@@ -1945,11 +2068,22 @@ export class ExtensionUiController {
  	#presentDialog<T = string>(
  		prompt: Omit<BlockedStatus, "state">,
  		signal: AbortSignal | undefined,
@@ -628,7 +700,7 @@ index e955af1..373febe 100644
  		let hide: (() => void) | undefined;
  		let release: (() => void) | undefined;
  
-@@ -1957,27 +2043,48 @@ export class ExtensionUiController {
+@@ -1957,27 +2091,48 @@ export class ExtensionUiController {
  			settle(undefined);
  		}
  
@@ -683,7 +755,7 @@ index e955af1..373febe 100644
  			this.#dialogActive = true;
  			// Held before `present` so a synchronous settle still releases it.
  			release = holdBlockedStatus({ state: "blocked", ...prompt });
-@@ -1986,11 +2093,12 @@ export class ExtensionUiController {
+@@ -1986,11 +2141,12 @@ export class ExtensionUiController {
  			} catch (error) {
  				settled = true;
  				signal?.removeEventListener("abort", onAbort);
@@ -699,7 +771,7 @@ index e955af1..373febe 100644
  		};
  
  		if (signal?.aborted) {
-@@ -1998,16 +2106,23 @@ export class ExtensionUiController {
+@@ -1998,16 +2154,23 @@ export class ExtensionUiController {
  			return promise;
  		}
  		signal?.addEventListener("abort", onAbort, { once: true });
@@ -1301,18 +1373,32 @@ index b60a922..575fa1e 100644
  	effect(() => {
  		const left = remaining();
 diff --git a/packages/coding-agent/src/ui/forms/html-form/html-form.tsx b/packages/coding-agent/src/ui/forms/html-form/html-form.tsx
-index 7e40d39..a012d6f 100644
+index 7e40d39..1304ed1 100644
 --- a/packages/coding-agent/src/ui/forms/html-form/html-form.tsx
 +++ b/packages/coding-agent/src/ui/forms/html-form/html-form.tsx
-@@ -7,7 +7,6 @@
+@@ -5,9 +5,8 @@
+  * legend, text and controls; the other fields fold to their answers. The
+  * terminal draws the card from the model (`../../styles/forms/html-form.ts`).
   */
- import { computed, effect, type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
+-import { computed, effect, type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
++import { computed, effect, type JSXNode, type KeyEvent, type Reveal, type RevealAt, signal, untrack } from "@oh-my-pi/pi-tui";
  import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
 -import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
  import type { TspSpan } from "@oh-my-pi/pi-wire";
  import type { ChoiceField, FormBlock, FormField, FormSpan, FormSpanStyle } from "../../../tools/html-form/parse";
  import { spansText } from "../../../tools/html-form/parse";
-@@ -32,8 +31,6 @@ export interface HtmlFormProps {
+@@ -25,6 +24,10 @@ import { ActionButton } from "../../overlays/panels/common";
+ import { fenced } from "../../transcript/figures/svg-figure";
+ 
+ export interface HtmlFormProps {
++	/** How the card enters view: the host passes a request that scrolls only when the user opens it (default: on mount). */
++	readonly reveal?: () => RevealAt | Reveal;
++	/** Host keys the card answers before its own (the waiting marker's key scrolls an open card back into view). */
++	readonly hostKey?: (key: KeyEvent) => boolean;
+ 	readonly model: HtmlFormModel;
+ 	/** A title replacing "Ask · N of M answered" (terminal). */
+ 	readonly title?: string;
+@@ -32,8 +35,6 @@ export interface HtmlFormProps {
  	readonly terminalRows?: () => number;
  	/** What became of each picture (by `c<section>.<block>` key). */
  	readonly media?: () => ReadonlyMap<string, MediaState>;
@@ -1321,7 +1407,7 @@ index 7e40d39..a012d6f 100644
  	/** Clock (ms) the countdown reads. */
  	readonly now?: () => number;
  	/** Idle time (ms) after which the draft is sent as it is. */
-@@ -205,6 +202,8 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
+@@ -205,6 +206,8 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
  	const role = field.multi ? "omp.ask.check" : "omp.ask.option";
  	// The highlight: the row the keys are on; a dropdown's is its current option, when it has one.
  	const chosen = dropdown ? [...answer.checked][0] : row;
@@ -1330,7 +1416,7 @@ index 7e40d39..a012d6f 100644
  	const items = field.options.map((option, i) => {
  		const checked = answer.checked.has(i);
  		// A note counts once its option is chosen; until then it is a draft.
-@@ -225,6 +224,7 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
+@@ -225,6 +228,7 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
  				{...(checked && field.multi ? { icon: "check" } : {})}
  				{...(checked ? { tone: "accent" } : {})}
  				{...(detail ? { detail } : {})}
@@ -1338,7 +1424,7 @@ index 7e40d39..a012d6f 100644
  			/>
  		);
  	});
-@@ -240,6 +240,7 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
+@@ -240,6 +244,7 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
  				label={typed ? [{ s: "muted", t: "Other: " }, { t: typed }] : [{ t: "Other…" }]}
  				{...(counts && field.multi ? { icon: "check" } : {})}
  				{...(counts ? { tone: "accent" } : {})}
@@ -1346,7 +1432,7 @@ index 7e40d39..a012d6f 100644
  			/>,
  		);
  	}
-@@ -491,14 +492,18 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
+@@ -491,14 +496,18 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
  		reveal.set(untrack(reveal) + 1);
  	});
  	// The countdown restarts on every key; when it runs out the draft is sent as it is.
@@ -1367,7 +1453,19 @@ index 7e40d39..a012d6f 100644
  		remaining: remaining(),
  	});
  	return (
-@@ -528,7 +533,7 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
+@@ -506,9 +515,10 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
+ 			role="omp.ask.card"
+ 			gap="md"
+ 			transition="layout"
+-			reveal="start"
++			reveal={props.reveal ?? "start"}
+ 			term={look}
+ 			onKey={key => {
++				if (props.hostKey?.(key)) return true;
+ 				restart();
+ 				return model.key(key);
+ 			}}
+@@ -528,7 +538,7 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
  					return progress ? <text role="omp.ask.card.progress" spans={[{ s: "muted", t: progress }]} /> : null;
  				}}
  			</row>
@@ -1376,7 +1474,7 @@ index 7e40d39..a012d6f 100644
  				{() => {
  					const parts = { model, media: props.media?.(), pictureRows: pictureRows() };
  					return [
-@@ -541,18 +546,6 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
+@@ -541,18 +551,6 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
  					];
  				}}
  			</col>
@@ -1470,18 +1568,29 @@ index d48a65e..3c599ec 100644
  	}
  
 diff --git a/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx b/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx
-index 48a0764..fbb7a01 100644
+index 48a0764..6a32781 100644
 --- a/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx
 +++ b/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx
-@@ -7,7 +7,6 @@
+@@ -6,8 +6,7 @@
+  * decide flies off (`omp.swipe.gone`). The terminal draws the deck from the model
   * (`../../styles/forms/swipe-deck.ts`).
   */
- import type { JSXNode } from "@oh-my-pi/pi-tui";
+-import type { JSXNode } from "@oh-my-pi/pi-tui";
 -import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
++import type { JSXNode, KeyEvent, Reveal, RevealAt } from "@oh-my-pi/pi-tui";
  import type { TspSpan, TspTone } from "@oh-my-pi/pi-wire";
  import { cardTitle } from "../../../tools/html-form/data";
  import { actionKeyId, confirmKbd } from "../../keys/hints";
-@@ -26,8 +25,6 @@ export interface SwipeDeckProps {
+@@ -21,13 +20,15 @@ import { type MediaState, pictureRowLimit } from "./media";
+ import type { SwipeDeckModel, Verdict } from "./swipe-model";
+ 
+ export interface SwipeDeckProps {
++	/** How the card enters view: the host passes a request that scrolls only when the user opens it (default: on mount). */
++	readonly reveal?: () => RevealAt | Reveal;
++	/** Host keys the card answers before its own (the waiting marker's key scrolls an open card back into view). */
++	readonly hostKey?: (key: KeyEvent) => boolean;
+ 	readonly model: SwipeDeckModel;
+ 	/** Rows of the terminal (pictures shrink on short ones). */
  	readonly terminalRows?: () => number;
  	/** What became of each picture (by `c<section>.<block>` and `k<card>.<block>` key). */
  	readonly media?: () => ReadonlyMap<string, MediaState>;
@@ -1490,7 +1599,7 @@ index 48a0764..fbb7a01 100644
  	/** Clock (ms) the countdown reads. */
  	readonly now?: () => number;
  	/** Idle time (ms) after which the verdicts so far are sent. */
-@@ -221,14 +218,18 @@ function Actions(props: { readonly model: SwipeDeckModel; readonly remaining?: n
+@@ -221,23 +222,28 @@ function Actions(props: { readonly model: SwipeDeckModel; readonly remaining?: n
  /** The deck dialog; see the module docs. */
  export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
  	const model = props.model;
@@ -1511,7 +1620,18 @@ index 48a0764..fbb7a01 100644
  		remaining: remaining(),
  	});
  	return (
-@@ -250,7 +251,7 @@ export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
+ 		<col
+ 			role="omp.ask.card"
+ 			gap="md"
+-			reveal="start"
++			reveal={props.reveal ?? "start"}
+ 			term={look}
+ 			onKey={key => {
++				if (props.hostKey?.(key)) return true;
+ 				restart();
+ 				return model.key(key);
+ 			}}
+@@ -250,7 +256,7 @@ export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
  				<text role="omp.ask.card.tag" spans={[{ s: "accent", t: "ask" }]} />
  				{() => <text role="omp.ask.card.progress" spans={[{ s: "muted", t: model.progress() }]} />}
  			</row>
@@ -1520,7 +1640,7 @@ index 48a0764..fbb7a01 100644
  				{() => {
  					const media = props.media?.();
  					const rows = pictureRows();
-@@ -276,17 +277,6 @@ export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
+@@ -276,17 +282,6 @@ export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
  					];
  				}}
  			</col>
@@ -1575,12 +1695,15 @@ index d081b2c..8b224fe 100644
  		}
  		if (untrack(this.hidden)) {
 diff --git a/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx b/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx
-index 7ce6246..70afde2 100644
+index 7ce6246..85d86fc 100644
 --- a/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx
 +++ b/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx
-@@ -16,7 +16,6 @@
+@@ -14,9 +14,8 @@
+  * same column in a scrolling box ({@link AskDialogModel} is what it reads).
+  */
  import type { ImageContent } from "@oh-my-pi/pi-ai";
- import { type Accessor, type JSXNode, onCleanup, signal, untrack } from "@oh-my-pi/pi-tui";
+-import { type Accessor, type JSXNode, onCleanup, signal, untrack } from "@oh-my-pi/pi-tui";
++import { type Accessor, type JSXNode, type KeyEvent, onCleanup, type Reveal, type RevealAt, signal, untrack } from "@oh-my-pi/pi-tui";
  import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
 -import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
  import type { TspSpan } from "@oh-my-pi/pi-wire";
@@ -1595,7 +1718,18 @@ index 7ce6246..70afde2 100644
  	/** A pointer action on the card: the host gives it the keyboard. */
  	claimKeys?(): void;
  	/** Escape (and Tab past the last question): the host hands the keyboard to the composer. */
-@@ -814,7 +811,6 @@ export function AskDialog(props: AskDialogProps): JSXNode {
+@@ -805,6 +802,10 @@ function OpenQuestion(props: { readonly model: AskDialogModel; readonly index: n
+ 
+ export interface AskDialogProps {
+ 	readonly model: AskDialogModel;
++	/** How the card enters view: the host passes a request that scrolls only when the user opens it (default: on mount). */
++	readonly reveal?: () => RevealAt | Reveal;
++	/** Host keys the card answers before its own (the waiting marker's key scrolls an open card back into view). */
++	readonly hostKey?: (key: KeyEvent) => boolean;
+ }
+ 
+ export function AskDialog(props: AskDialogProps): JSXNode {
+@@ -814,15 +815,14 @@ export function AskDialog(props: AskDialogProps): JSXNode {
  		timer.unref?.();
  		onCleanup(() => clearInterval(timer));
  	}
@@ -1603,7 +1737,17 @@ index 7ce6246..70afde2 100644
  	return (
  		<col
  			role="omp.ask.card"
-@@ -843,7 +839,7 @@ export function AskDialog(props: AskDialogProps): JSXNode {
+ 			gap="md"
+ 			transition="layout"
+-			reveal="start"
++			reveal={props.reveal ?? "start"}
+ 			term={() => (model.rev(), { model })}
+-			onKey={key => model.key(key.id, key.text)}
++			onKey={key => props.hostKey?.(key) || model.key(key.id, key.text)}
+ 			onAction={(act, event) => model.action(act, event.key)}
+ 			onSelect={(item, event) => model.rowEvent("select", event.key, item)}
+ 			onActivate={(item, event) => model.rowEvent("activate", event.key, item)}
+@@ -843,7 +843,7 @@ export function AskDialog(props: AskDialogProps): JSXNode {
  					</row>
  				);
  			}}
@@ -1612,7 +1756,7 @@ index 7ce6246..70afde2 100644
  				{() => {
  					model.rev();
  					return model.questions.map((_, index) =>
-@@ -855,20 +851,6 @@ export function AskDialog(props: AskDialogProps): JSXNode {
+@@ -855,20 +855,6 @@ export function AskDialog(props: AskDialogProps): JSXNode {
  					);
  				}}
  			</col>
