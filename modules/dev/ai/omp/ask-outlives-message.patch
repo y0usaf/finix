@@ -1087,7 +1087,7 @@ index ffe671e..a6eaccf 100644
  	subscribe(listener: AgentSessionEventListener): () => void;
  	/** Subscribe to authoritative running/idle transitions; returns the unsubscribe function. */
 diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
-index 3fa8dbe..2937441 100644
+index 3fa8dbe..0206e3e 100644
 --- a/packages/coding-agent/src/session/agent-session.ts
 +++ b/packages/coding-agent/src/session/agent-session.ts
 @@ -1532,6 +1532,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
@@ -1097,7 +1097,7 @@ index 3fa8dbe..2937441 100644
 +	#navigation = new AbortController();
 +	#navigationGeneration = 0;
 +	/** Set while a checkpoint is active: asks opened since close with a rewind, which cuts the branch they were asked in. */
-+	#exploration: { readonly controller: AbortController; readonly signal: AbortSignal } | undefined;
++	#exploration: { readonly key: string; readonly controller: AbortController; readonly signal: AbortSignal } | undefined;
  	/** Latest `session_init` of the transcript the model calls ran on; `init` is null when it has none. */
  	#sessionInit: { sessionFile: string | undefined; init: PersistedSessionInit | null } | undefined;
  	/** Settles when switchSession commits or restores its previous generation on rollback.
@@ -1122,16 +1122,16 @@ index 3fa8dbe..2937441 100644
 +	 * the exploration branch (an ask from before the checkpoint stays in the kept history and stays open).
 +	 */
 +	get askSignal(): AbortSignal {
-+		// Built on first use while the checkpoint is active, so no transition that drops it (a reload, a branch) loses it.
-+		if (!this.#checkpointState) {
-+			this.#exploration = undefined;
-+			return this.#navigation.signal;
-+		}
-+		if (!this.#exploration) {
-+			const controller = new AbortController();
-+			this.#exploration = { controller, signal: AbortSignal.any([this.#navigation.signal, controller.signal]) };
-+		}
-+		return this.#exploration.signal;
++		// Keyed by the checkpoint (its start survives the entry-id backfill and a rehydrate), built on first use, so a
++		// reload that re-reads the same checkpoint keeps the scope its asks were bound to and the rewind still closes them.
++		const checkpoint = this.#checkpointState;
++		if (!checkpoint) return this.#navigation.signal;
++		const exploration = this.#exploration;
++		if (exploration?.key === checkpoint.startedAt && !exploration.signal.aborted) return exploration.signal;
++		const controller = new AbortController();
++		const signal = AbortSignal.any([this.#navigation.signal, controller.signal]);
++		this.#exploration = { key: checkpoint.startedAt, controller, signal };
++		return signal;
 +	}
 +
 +	/** Bumped with {@link navigationSignal} each time a transition to another transcript is accepted. */
@@ -1154,15 +1154,7 @@ index 3fa8dbe..2937441 100644
  	/**
  	 * Warms the active model's API connection while idle, so the next turn
  	 * skips connection setup. Throttled and best effort; no-op mid-turn, where
-@@ -8883,6 +8926,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
- 	}
- 
- 	#clearCheckpointRuntimeState(): void {
-+		this.#exploration = undefined;
- 		this.#checkpointState = undefined;
- 		this.#pendingRewindReport = undefined;
- 		this.#lastCompletedRewind = undefined;
-@@ -13103,6 +13147,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -13103,6 +13146,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			}
  		}
  
@@ -1170,17 +1162,17 @@ index 3fa8dbe..2937441 100644
  		this.#disconnectFromAgent();
  		let advisorRecordersDetached = false;
  		await this.abort();
-@@ -13915,6 +13960,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -13915,6 +13959,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		if (!checkpointState) {
  			return;
  		}
 +		// The exploration branch is cut: an ask opened since closes, so none answers into the turn that follows.
-+		this.#exploration?.controller.abort();
++		if (this.#exploration?.key === checkpointState.startedAt) this.#exploration.controller.abort();
 +		this.#exploration = undefined;
  		// The rewound turn's reply is the exploration branch's newest, so this records its prompt.
  		const explorationPromptDigest = this.#tools.recordedPromptDigest();
  		this.#bash.withBranchTransition(() => {
-@@ -14937,6 +14985,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -14937,6 +14984,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			}
  		}
  
@@ -1188,7 +1180,7 @@ index 3fa8dbe..2937441 100644
  		this.#disconnectFromAgent();
  		await this.abort({ goalReason: "internal" });
  		await this.#sessionBeforeSwitchReconciler?.();
-@@ -15095,6 +15144,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15095,6 +15143,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			if (switchingToDifferentSession) this.#cancelOwnAsyncJobs();
  
  			this.#reseedCostGate();
@@ -1197,7 +1189,7 @@ index 3fa8dbe..2937441 100644
  			// Emit session_switch event to hooks
  			if (this.#extensionRunner) {
  				await this.#extensionRunner.emit({
-@@ -15433,6 +15484,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15433,6 +15483,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		// idle-only snapshot refuses here, after the flush awaits but before any state of the
  		// old session (pending messages, async jobs, auto-learn capture) is discarded.
  		if (requireIdleFor) this.#assertIdleForSnapshot(requireIdleFor);
@@ -1205,7 +1197,7 @@ index 3fa8dbe..2937441 100644
  
  		// Clear pending messages (bound to old session state)
  		this.#pendingNextTurnMessages = [];
-@@ -15560,6 +15612,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15560,6 +15611,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			"Timed out draining post-prompt tasks before /btw branch",
  		);
  		this.#assertIdleForSnapshot("branch /btw");
@@ -1213,7 +1205,7 @@ index 3fa8dbe..2937441 100644
  
  		this.#pendingNextTurnMessages = [];
  		this.#pendingExcludedRows = [];
-@@ -15614,6 +15667,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15614,6 +15666,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			await this.#memory.resetContextForNewTranscript();
  
  			const sessionContext = this.buildDisplaySessionContext();
@@ -1221,7 +1213,7 @@ index 3fa8dbe..2937441 100644
  
  			if (this.#extensionRunner) {
  				await this.#extensionRunner.emit({
-@@ -15960,6 +16014,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15960,6 +16013,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		} finally {
  			this.#bash.finishSessionTransition(bashTransition, branchTransitioned);
  		}
