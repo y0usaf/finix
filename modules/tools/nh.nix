@@ -151,6 +151,7 @@
             if [ "$(common_dir "$repo")" = "$(common_dir "$finix")" ]; then
               [ -z "$input" ] || die "--input is not valid when shipping a $finix worktree"
               lock_finix
+              [ "$(git -C "$finix" symbolic-ref --quiet HEAD)" = refs/heads/main ] || die "$finix is not on main"
               git -C "$finix" merge-base --is-ancestor HEAD "$rev" || die "$branch does not contain $finix HEAD; rebase it first"
               git -C "$finix" merge -q --ff-only "$rev" 9>&- || die "cannot fast-forward $finix to $rev"
               switch_and_push_finix
