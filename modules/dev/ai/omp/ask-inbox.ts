@@ -68,6 +68,9 @@ const GOLDFISH_PROMPT = [
 
 const escape = (s: string) => Bun.escapeHTML(s);
 const text = (s: string): { content: { type: "text"; text: string }[] } => ({ content: [{ type: "text", text: s }] });
+type Details = { answers?: unknown; timedOut?: boolean; detached?: boolean };
+type Result = { content: { type: string; text?: string }[]; details?: Details };
+const bodyOf = (result: Result) => result.content.find(c => c.type === "text")?.text ?? "";
 
 function formHtml(item: Item): string {
 	const radios = [
@@ -162,17 +165,26 @@ export default function askInbox(pi: ExtensionAPI): void {
 		if (prior) write(item);
 		turnAsks.add(item.id);
 		if (!ctx.invokeTool) return text(`No user is attached; ask ${item.id} waits in the inbox.`);
-		const result = await ctx.invokeTool<{ answers?: unknown; timedOut?: boolean }>({ html: formHtml(item) }, { signal });
-		const body = result.content.find(c => c.type === "text")?.text ?? "";
+		const result = await ctx.invokeTool<Details>(
+			{ html: formHtml(item) },
+			{ signal, onLateAnswer: late => settle(items.get(item.id) ?? item, late as Result, ctx, undefined) },
+		);
+		if (result.details?.detached) {
+			turnAsks.delete(item.id);
+			return text(`${bodyOf(result)} Ask ${item.id} stays pending in the inbox meanwhile.`);
+		}
+		return (await settle(item, result, ctx, signal)) ?? text(`No answer from the user; ask ${item.id} waits in the inbox.`);
+	}
+
+	async function settle(item: Item, result: Result, ctx: ExtensionContext, signal: AbortSignal | undefined) {
+		const body = bodyOf(result);
 		const start = body.indexOf("{");
 		const raw = body.slice(start, body.indexOf("\n}", start) + 2);
 		let choice: unknown;
 		try {
 			choice = (JSON.parse(raw) as { choice?: unknown }).choice;
 		} catch {}
-		if (result.details?.timedOut || typeof choice !== "string" || choice === "") {
-			return text(`No answer from the user; ask ${item.id} waits in the inbox.`);
-		}
+		if (result.details?.timedOut || typeof choice !== "string" || choice === "") return undefined;
 		const now = () => new Date().toISOString();
 		if (choice === "ask:explain") {
 			const rounds = item.explain_rounds ?? 0;

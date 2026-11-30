@@ -1,8 +1,162 @@
+diff --git a/packages/coding-agent/src/extensibility/extensions/runner.ts b/packages/coding-agent/src/extensibility/extensions/runner.ts
+index bc79ef0..11bf3e5 100644
+--- a/packages/coding-agent/src/extensibility/extensions/runner.ts
++++ b/packages/coding-agent/src/extensibility/extensions/runner.ts
+@@ -913,6 +913,7 @@ export class ExtensionRunner {
+ 		options?: {
+ 			signal?: AbortSignal;
+ 			onUpdate?: AgentToolUpdateCallback<TDetails>;
++			onLateAnswer?: (result: AgentToolResult<TDetails>) => Promise<AgentToolResult<unknown> | undefined>;
+ 			depth?: number;
+ 			/**
+ 			 * The caller tool's own context. Reused for the native call so metadata the native tool
+@@ -930,12 +931,13 @@ export class ExtensionRunner {
+ 			throw new Error(`invokeTool: delegation depth exceeded 8 (recursive invokeTool for "${name}"?)`);
+ 		}
+ 		const toolCallId = `invoke-${name}-${Date.now().toString(36)}-${depth}`;
++		const context = options?.callerContext ?? resolved.makeContext();
+ 		return (await resolved.tool.execute(
+ 			toolCallId,
+ 			params as never,
+ 			options?.signal,
+ 			options?.onUpdate as never,
+-			options?.callerContext ?? resolved.makeContext(),
++			options?.onLateAnswer ? { ...context, onLateAnswer: options.onLateAnswer as never } : context,
+ 		)) as AgentToolResult<TDetails>;
+ 	}
+ 
+@@ -2225,6 +2227,7 @@ export class ExtensionRunner {
+ 								// and streams with the outer call. Explicit options win.
+ 								signal: options?.signal ?? delegation.signal,
+ 								onUpdate: options?.onUpdate ?? delegation.onUpdate,
++								onLateAnswer: options?.onLateAnswer,
+ 								depth: (delegation.depth ?? 0) + 1,
+ 								callerContext: delegation.context,
+ 							})
+diff --git a/packages/coding-agent/src/extensibility/extensions/types.ts b/packages/coding-agent/src/extensibility/extensions/types.ts
+index ff1c2bc..aed091d 100644
+--- a/packages/coding-agent/src/extensibility/extensions/types.ts
++++ b/packages/coding-agent/src/extensibility/extensions/types.ts
+@@ -244,11 +244,7 @@ export interface ExtensionUIDialogOptions {
+ 	onTimeoutStart?: () => void;
+ 	/** Invoked when user input resets a UI-managed timeout countdown */
+ 	onTimeoutReset?: () => void;
+-	/**
+-	 * Form dialogs: invoked when `signal` closes the form before a submit (a message the user sent
+-	 * instead), with the answers the user changed from the form's defaults and their option notes.
+-	 */
+-	onAbandon?: (given: ExtensionFormDialogResult) => void;
++	detachSignal?: AbortSignal;
+ 	/**
+ 	 * Host hint to mask entered characters in `input` dialogs.
+ 	 * Enforced by the interactive TUI (masked as bullets), forwarded on RPC `input`
+@@ -980,7 +976,11 @@ export interface ExtensionContext {
+ 	 */
+ 	invokeTool?<TDetails = unknown>(
+ 		params: Record<string, unknown>,
+-		options?: { signal?: AbortSignal; onUpdate?: AgentToolUpdateCallback<TDetails> },
++		options?: {
++			signal?: AbortSignal;
++			onUpdate?: AgentToolUpdateCallback<TDetails>;
++			onLateAnswer?: (result: AgentToolResult<TDetails>) => Promise<AgentToolResult<unknown> | undefined>;
++		},
+ 	): Promise<AgentToolResult<TDetails>>;
+ 
+ 	/**
 diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-index e955af1..59bcba1 100644
+index e955af1..8c17524 100644
 --- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-@@ -862,15 +862,8 @@ export class ExtensionUiController {
+@@ -41,7 +41,6 @@ import { approvalAnswerForChoice, approvalChoiceLabels, approvalOnceLabel } from
+ import {
+ 	cardQuestion,
+ 	choiceValue,
+-	defaultFormData,
+ 	fieldError,
+ 	fieldQuestions,
+ 	type HtmlFormData,
+@@ -98,8 +97,6 @@ const ASK_CHAT_OPTION = "Chat about this";
+ const ASK_NEXT_OPTION = "Next →";
+ /** The guest's row leaving a `<booldeck>` card unanswered. */
+ const ASK_SKIP_CARD_OPTION = "Skip";
+-/** What an inline ask warns while sending the composer's draft would skip it. */
+-const ASK_SKIP_NOTICE = "Sending your message skips these questions";
+ 
+ /** The local ask shown above the composer (`#mountAsk`). */
+ interface MountedAsk {
+@@ -108,6 +105,8 @@ interface MountedAsk {
+ 	setFocused?(focused: boolean): void;
+ 	/** Its keys on one line, for the composer under it to show while the ask holds them. */
+ 	keyHints?(): string;
++	readonly detached: Signal<boolean>;
++	readonly cancel?: () => void;
+ }
+ 
+ /** Where a local ask shows; see `#mountAsk`. */
+@@ -183,24 +182,6 @@ function askClock(timeout: number | undefined): () => number {
+ 	return now;
+ }
+ 
+-/** What a form held beyond its defaults (changed values, saved notes); undefined when nothing was given. */
+-function givenFormAnswers(
+-	form: HtmlForm,
+-	current: HtmlFormData,
+-	notes: OptionNote[],
+-): ExtensionFormDialogResult | undefined {
+-	const defaults = defaultFormData(form);
+-	const data: HtmlFormData = {};
+-	let changed = false;
+-	for (const name in current) {
+-		const value = current[name]!;
+-		if (Bun.deepEquals(value, defaults[name])) continue;
+-		data[name] = value;
+-		changed = true;
+-	}
+-	return changed || notes.length > 0 ? { data, ...(notes.length ? { notes } : {}) } : undefined;
+-}
+-
+ export class ExtensionUiController {
+ 	#extensionTerminalInputUnsubscribers = new Set<() => void>();
+ 	#composerShapeDisposers: Array<() => void> = [];
+@@ -684,7 +665,7 @@ export class ExtensionUiController {
+ 		const signal = dialogOptions?.signal ? AbortSignal.any([dialogOptions.signal, steered.signal]) : steered.signal;
+ 		try {
+ 			const choice = await this.#raceCollabDialog(request, signal, localSignal =>
+-				this.#presentDialog({ kind: "permission", msg: prompt.compact }, localSignal, settle => {
++				this.#presentDialog({ kind: "permission", msg: prompt.compact }, localSignal, undefined, settle => {
+ 					const composer = this.ctx.composer;
+ 					const grants = prompt.grants ?? [];
+ 					const answer = (choice: ApprovalChoice): void => {
+@@ -824,13 +805,10 @@ export class ExtensionUiController {
+ 		return winner.value;
+ 	}
+ 
+-	/**
+-	 * What the composer shows about the ask waiting above it: `pending` while one waits, `skip` while
+-	 * sending its draft would skip it; undefined with no ask or with the composer talking to a `/btw` note.
+-	 */
+-	composerAsk(): "pending" | "skip" | undefined {
+-		if (!this.#ask() || this.ctx.isBtwFocused) return undefined;
+-		return this.#draftSkipsAsk() ? "skip" : "pending";
++	composerAsk(): "pending" | "detached" | undefined {
++		const ask = this.#ask();
++		if (!ask || this.ctx.isBtwFocused) return undefined;
++		return ask.detached() ? "detached" : "pending";
+ 	}
+ 
+ 	/** Whether an ask waits above the composer while the keys are away from the composer (it draws faint). */
+@@ -852,6 +830,10 @@ export class ExtensionUiController {
+ 		return true;
+ 	}
+ 
++	focusAskFromComposerTop(): boolean {
++		return this.#ask.peek()?.detached.peek() === false && this.focusAsk();
++	}
++
+ 	/** Gives the keys to the composer (Tab past an ask's last stop, the ask closing). */
+ 	#focusComposer(): void {
+ 		this.#ask.peek()?.setFocused?.(false);
+@@ -862,39 +844,44 @@ export class ExtensionUiController {
  		return this.ctx.shell.focused() === this.ctx.composer.field;
  	}
  
@@ -10,17 +164,286 @@ index e955af1..59bcba1 100644
 -	 * Whether sending the composer's draft now skips the ask shown: a plain message, which reaches the
 -	 * agent as the user's and closes the ask, not a command, a shell run or a `/btw` follow-up.
 -	 */
- 	#draftSkipsAsk(): boolean {
+-	#draftSkipsAsk(): boolean {
 -		if (!this.#ask() || this.ctx.isBtwFocused || this.ctx.isBashMode || this.ctx.isPythonMode || this.ctx.isBtwMode)
 -			return false;
 -		const draft = this.ctx.composer.text().trim();
 -		return draft.length > 0 && !draft.startsWith("/");
-+		return false;
+-	}
+-
+-	/** The ask's warning while sending the composer's draft would skip it, with the key back to it. */
+-	#skipNotice(): string | undefined {
+-		if (!this.#draftSkipsAsk()) return undefined;
+-		const back = this.ctx.keybindings.keysFor("app.thinking.cycle")[0];
+-		return this.#composerFocused() && back
+-			? `${ASK_SKIP_NOTICE} · ${formatKeyHint(back)} answers them`
+-			: ASK_SKIP_NOTICE;
++	#syncAwaitingAnswer(): void {
++		const ask = this.#ask.peek();
++		this.ctx.statusLine.setAwaitingAnswer(ask !== undefined && !ask.detached.peek());
  	}
  
- 	/** The ask's warning while sending the composer's draft would skip it, with the key back to it. */
+ 	/**
+ 	 * Shows a local ask above the composer, which stays: natively (Tern) at the transcript's end, in rows
+-	 * just over it. The ask takes the keys unless the composer holds a draft, whose sending skips it;
+-	 * Shift+Tab, Tab past the ask's last stop and clicks move the keys between them.
++	 * just over it. The ask takes the keys unless the composer holds a draft; Shift+Tab, Tab past the
++	 * ask's last stop and clicks move the keys between them.
+ 	 */
+-	#mountAsk(view: () => JSXNode, setFocused?: (focused: boolean) => void, keyHints?: () => string): AskSlot {
++	#mountAsk(
++		view: () => JSXNode,
++		options: {
++			setFocused?: (focused: boolean) => void;
++			keyHints?: () => string;
++			detachSignal?: AbortSignal;
++			onDetach?: () => void;
++			cancel?: () => void;
++		} = {},
++	): AskSlot {
++		const prior = this.#ask.peek();
++		if (prior?.detached.peek()) prior.cancel?.();
+ 		this.ctx.closeLinkBrowser();
+ 		const slot = this.ctx.shell.dock.slot("ask");
+ 		let node: UiNode | undefined;
+ 		slot.set(() => (node = singleNode(view())));
+-		const ask: MountedAsk = { node: node!, setFocused, keyHints };
++		const { setFocused, keyHints, detachSignal, onDetach, cancel } = options;
++		const ask: MountedAsk = { node: node!, setFocused, keyHints, detached: signal(false), cancel };
+ 		this.#ask.set(ask);
+-		this.ctx.statusLine.setAwaitingAnswer(true);
++		const detach = (): void => {
++			if (this.#ask.peek() !== ask) return;
++			ask.detached.set(true);
++			onDetach?.();
++			this.#syncAwaitingAnswer();
++		};
++		if (detachSignal?.aborted) queueMicrotask(detach);
++		else detachSignal?.addEventListener("abort", detach, { once: true });
++		this.#syncAwaitingAnswer();
+ 		if (this.ctx.composer.text().trim()) setFocused?.(false);
+ 		else this.focusAsk();
+ 		return {
+@@ -902,10 +889,14 @@ export class ExtensionUiController {
+ 				this.focusAsk();
+ 			},
+ 			unmount: () => {
+-				if (this.#ask.peek() === ask) this.#ask.set(undefined);
++				detachSignal?.removeEventListener("abort", detach);
++				if (this.#ask.peek() !== ask) return;
++				const holder = this.ctx.shell.focused();
++				const focused = holder === ask.node || (holder !== null && within(holder, ask.node));
++				this.#ask.set(undefined);
+ 				slot.clear();
+-				this.ctx.statusLine.setAwaitingAnswer(this.#ask.peek() !== undefined);
+-				this.#focusComposer();
++				this.#syncAwaitingAnswer();
++				if (focused || !ask.detached.peek()) this.#focusComposer();
+ 			},
+ 		};
+ 	}
+@@ -930,7 +921,8 @@ export class ExtensionUiController {
+ 	): Promise<ExtensionFormDialogResult | undefined> {
+ 		const first = form.fields.find(field => field.name);
+ 		const prompt = { kind: "question", msg: first && fieldQuestions(form).get(first) } as const;
+-		return this.#presentDialog<ExtensionFormDialogResult>(prompt, dialogOptions?.signal, settle => {
++		const detachSignal = dialogOptions?.detachSignal;
++		return this.#presentDialog<ExtensionFormDialogResult>(prompt, dialogOptions?.signal, detachSignal, settle => {
+ 			const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({ data, ...(notes.length ? { notes } : {}) });
+ 			const model = new HtmlFormModel(
+ 				form,
+@@ -964,10 +956,14 @@ export class ExtensionUiController {
+ 						now: askClock(timeout),
+ 						timeout,
+ 						terminalRows: () => this.ctx.shell.size().rows,
+-						skipNotice: () => this.#skipNotice(),
+ 					}),
+-				focused => model.focused.set(focused),
+-				() => htmlFormKeyHints(model),
++				{
++					setFocused: focused => model.focused.set(focused),
++					keyHints: () => htmlFormKeyHints(model),
++					detachSignal,
++					onDetach: () => model.detach(),
++					cancel: () => settle(undefined),
++				},
+ 			);
+ 			// Option notes take pasted images while one is being written.
+ 			const askNode = this.#ask.peek()?.node;
+@@ -991,11 +987,6 @@ export class ExtensionUiController {
+ 					: undefined;
+ 			return () => {
+ 				stopNotePaste?.();
+-				// Closed by its signal (a message sent instead, the turn aborted): what was answered goes along.
+-				if (dialogOptions?.signal?.aborted) {
+-					const given = givenFormAnswers(form, model.data(), model.notes());
+-					if (given) dialogOptions.onAbandon?.(given);
+-				}
+ 				slot.unmount();
+ 			};
+ 		});
+@@ -1007,7 +998,8 @@ export class ExtensionUiController {
+ 		dialogOptions: ExtensionUIDialogOptions | undefined,
+ 	): Promise<ExtensionFormDialogResult | undefined> {
+ 		const prompt = { kind: "question", msg: cardQuestion(form.cards[0]!) } as const;
+-		return this.#presentDialog<ExtensionFormDialogResult>(prompt, dialogOptions?.signal, settle => {
++		const detachSignal = dialogOptions?.detachSignal;
++		return this.#presentDialog<ExtensionFormDialogResult>(prompt, dialogOptions?.signal, detachSignal, settle => {
+ 			const model = new SwipeDeckModel(
+ 				form,
+ 				{
+@@ -1032,19 +1024,16 @@ export class ExtensionUiController {
+ 						now: askClock(timeout),
+ 						timeout,
+ 						terminalRows: () => this.ctx.shell.size().rows,
+-						skipNotice: () => this.#skipNotice(),
+ 					}),
+-				focused => model.focused.set(focused),
+-				() => swipeDeckKeyHints(model),
++				{
++					setFocused: focused => model.focused.set(focused),
++					keyHints: () => swipeDeckKeyHints(model),
++					detachSignal,
++					onDetach: () => model.detach(),
++					cancel: () => settle(undefined),
++				},
+ 			);
+-			return () => {
+-				// Closed by its signal (a message sent instead, the turn aborted): the cards swiped so far go along.
+-				if (dialogOptions?.signal?.aborted) {
+-					const given = givenFormAnswers(form, model.data(), []);
+-					if (given) dialogOptions.onAbandon?.(given);
+-				}
+-				slot.unmount();
+-			};
++			return () => slot.unmount();
+ 		});
+ 	}
+ 
+@@ -1229,7 +1218,7 @@ export class ExtensionUiController {
+ 		dialogOptions?: ExtensionUIDialogOptions,
+ 	): Promise<ExtensionAskDialogResult | undefined> {
+ 		const prompt = { kind: "question", msg: questions[0]?.question } as const;
+-		return this.#presentDialog<ExtensionAskDialogResult>(prompt, dialogOptions?.signal, settle => {
++		return this.#presentDialog<ExtensionAskDialogResult>(prompt, dialogOptions?.signal, undefined, settle => {
+ 			let promptEditor: OverlayHandle | undefined;
+ 			let promptResolve: ((value: AskDialogPromptValue | AskDialogPromptDraft | undefined) => void) | undefined;
+ 			let closed = false;
+@@ -1333,7 +1322,6 @@ export class ExtensionUiController {
+ 				{
+ 					timeout: dialogOptions?.timeout,
+ 					onTimeout: dialogOptions?.onTimeout,
+-					skipNotice: () => this.#skipNotice(),
+ 					claimKeys: () => this.focusAsk(),
+ 					releaseKeys: () => this.#focusComposer(),
+ 					terminalRows: () => this.ctx.shell.size().rows,
+@@ -1543,7 +1531,7 @@ export class ExtensionUiController {
+ 		dialogOptions?: InteractiveSelectorDialogOptions,
+ 		extra?: { slider?: HookSelectorSlider; kind?: BlockedKind },
+ 	): Promise<string | undefined> {
+-		return this.#presentDialog({ kind: extra?.kind ?? "question", msg: title }, dialogOptions?.signal, settle => {
++		return this.#presentDialog({ kind: extra?.kind ?? "question", msg: title }, dialogOptions?.signal, undefined, settle => {
+ 			const maxVisible = Math.max(4, Math.min(15, this.ctx.shell.size().rows - 12));
+ 			this.ctx.closeLinkBrowser();
+ 			this.ctx.hookSelector = this.ctx.showEditorAreaDialog(
+@@ -1616,7 +1604,7 @@ export class ExtensionUiController {
+ 		placeholder?: string,
+ 		dialogOptions?: ExtensionUIDialogOptions,
+ 	): Promise<string | undefined> {
+-		return this.#presentDialog({ kind: "question", msg: title }, dialogOptions?.signal, settle => {
++		return this.#presentDialog({ kind: "question", msg: title }, dialogOptions?.signal, undefined, settle => {
+ 			this.ctx.closeLinkBrowser();
+ 			this.ctx.hookInput = this.ctx.showEditorAreaDialog(
+ 				() =>
+@@ -1659,7 +1647,7 @@ export class ExtensionUiController {
+ 		dialogOptions?: ExtensionUIDialogOptions,
+ 		editorOptions?: { promptStyle?: boolean },
+ 	): Promise<string | undefined> {
+-		return this.#presentDialog({ kind: "question", msg: title }, dialogOptions?.signal, settle => {
++		return this.#presentDialog({ kind: "question", msg: title }, dialogOptions?.signal, undefined, settle => {
+ 			this.ctx.closeLinkBrowser();
+ 			this.ctx.hookEditor = this.ctx.showEditorAreaDialog(
+ 				() =>
+@@ -1945,11 +1933,13 @@ export class ExtensionUiController {
+ 	#presentDialog<T = string>(
+ 		prompt: Omit<BlockedStatus, "state">,
+ 		signal: AbortSignal | undefined,
++		detachSignal: AbortSignal | undefined,
+ 		present: (settle: (value: T | undefined) => void) => () => void,
+ 	): Promise<T | undefined> {
+ 		const { promise, resolve, reject } = Promise.withResolvers<T | undefined>();
+ 		let settled = false;
+ 		let started = false;
++		let holding = false;
+ 		let hide: (() => void) | undefined;
+ 		let release: (() => void) | undefined;
+ 
+@@ -1957,16 +1947,27 @@ export class ExtensionUiController {
+ 			settle(undefined);
+ 		}
+ 
++		const letGo = (): void => {
++			if (!holding) return;
++			holding = false;
++			this.#dialogActive = false;
++			// Present the next dialog before releasing this one, so no `working`/`done` report slips out between.
++			this.#advanceDialogQueue();
++			release?.();
++		};
++
++		const onDetach = (): void => {
++			if (started && !settled) letGo();
++		};
++
+ 		const settle = (value: T | undefined): void => {
+ 			if (settled) return;
+ 			settled = true;
+ 			signal?.removeEventListener("abort", onAbort);
++			detachSignal?.removeEventListener("abort", onDetach);
+ 			if (started) {
+ 				hide?.();
+-				this.#dialogActive = false;
+-				// Present the next dialog before releasing this one, so no `working`/`done` report slips out between.
+-				this.#advanceDialogQueue();
+-				release?.();
++				letGo();
+ 			}
+ 			resolve(value);
+ 		};
+@@ -1978,6 +1979,7 @@ export class ExtensionUiController {
+ 				return;
+ 			}
+ 			started = true;
++			holding = true;
+ 			this.#dialogActive = true;
+ 			// Held before `present` so a synchronous settle still releases it.
+ 			release = holdBlockedStatus({ state: "blocked", ...prompt });
+@@ -1986,11 +1988,12 @@ export class ExtensionUiController {
+ 			} catch (error) {
+ 				settled = true;
+ 				signal?.removeEventListener("abort", onAbort);
+-				this.#dialogActive = false;
+-				this.#advanceDialogQueue();
+-				release();
++				detachSignal?.removeEventListener("abort", onDetach);
++				letGo();
+ 				reject(error);
++				return;
+ 			}
++			if (detachSignal?.aborted) onDetach();
+ 		};
+ 
+ 		if (signal?.aborted) {
+@@ -1998,6 +2001,7 @@ export class ExtensionUiController {
+ 			return promise;
+ 		}
+ 		signal?.addEventListener("abort", onAbort, { once: true });
++		detachSignal?.addEventListener("abort", onDetach, { once: true });
+ 
+ 		if (this.#dialogActive) {
+ 			this.#dialogQueue.push(startPresentation);
 diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
-index 82cf082..e56f5d0 100644
+index 82cf082..7355e16 100644
 --- a/packages/coding-agent/src/modes/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive-mode.ts
 @@ -554,9 +554,9 @@ const JUDGMENT_BATCH_PROGRESS_RETAIN_MS = 1_000;
@@ -35,8 +458,141 @@ index 82cf082..e56f5d0 100644
  /** Slash-command type glyph for the autocomplete icon column (none under ASCII symbols), and its name. */
  function slashIconFields(iconName: string): { icon: string | undefined; iconName: string } {
  	const symbols = currentTheme().symbols;
+@@ -1577,10 +1577,9 @@ export class InteractiveMode implements InteractiveModeContext {
+ 		this.session.attachSubagentObservers(this.#observerRegistry);
+ 		this.#effect(() => this.composer.setPlaceholder(this.#composerHint()));
+ 		this.#effect(() => this.composer.setNativePlaceholder(this.#nativeComposerPlaceholder()));
+-		// A `/btw` note or a draft skipping the waiting ask changes the composer's role and chip.
++		// A `/btw` note changes the composer's role and chip.
+ 		this.#effect(() => {
+ 			this.#btwController.isFocused();
+-			this.#extensionUiController.composerAsk();
+ 			untrack(() => this.#syncComposerState());
+ 		});
+ 		// Idle, the status row keeps the working row's trailer; the status facts follow renames, pins and events.
+@@ -3432,7 +3431,6 @@ export class InteractiveMode implements InteractiveModeContext {
+ 						: {}),
+ 			...(untrack(() => this.isBtwFocused) ? { btw: true } : {}),
+ 			...(viewing ? { viewing } : {}),
+-			...(untrack(() => this.#extensionUiController.composerAsk()) === "skip" ? { skipsAsk: true } : {}),
+ 		});
+ 	}
+ 
+@@ -3494,10 +3492,10 @@ export class InteractiveMode implements InteractiveModeContext {
+ 	#composerHint(): TspText | undefined {
+ 		this.#composerHintRevision();
+ 		// An ask above holding the keys: its key hints; the keys here: what typing does.
+-		if (this.#extensionUiController.composerAsk()) {
+-			const keys = this.#extensionUiController.askKeyHints();
+-			return keys === undefined ? ASK_COMPOSER_HINT : [{ t: keys, s: "dim" }];
+-		}
++		const ask = this.#extensionUiController.composerAsk();
++		const keys = ask && this.#extensionUiController.askKeyHints();
++		if (keys !== undefined) return [{ t: keys, s: "dim" }];
++		if (ask === "pending") return ASK_COMPOSER_HINT;
+ 		return resolveComposerHint({
+ 			runningAgents: this.#runningSubagentCount,
+ 			focusedOnAgent: this.focusedAgentId !== undefined,
+@@ -3511,7 +3509,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 	#nativeComposerPlaceholder(): TspText | undefined {
+ 		this.#composerHintRevision();
+ 		if (this.isBtwFocused) return "Ask about this…";
+-		if (this.#extensionUiController.composerAsk()) return NATIVE_ASK_PLACEHOLDER;
++		if (this.#extensionUiController.composerAsk() === "pending") return NATIVE_ASK_PLACEHOLDER;
+ 		const agent = this.focusedAgentId;
+ 		if (agent !== undefined) return `Message ${agent}`;
+ 		const title = this.sessionManager.getSessionName();
+@@ -4548,7 +4546,7 @@ export class InteractiveMode implements InteractiveModeContext {
+ 		composer.onYank = vim?.onYank;
+ 		composer.readClipboard = vim?.readClipboard;
+ 		composer.onHistorySearch = () => this.showHistorySearch();
+-		composer.onUpFromTop = () => this.focusAsk();
++		composer.onUpFromTop = () => this.#extensionUiController.focusAskFromComposerTop();
+ 		composer.setVimStartMode(cfgTuiVimStartMode.get(settings));
+ 		composer.setVim(cfgTuiVimMode.get(settings));
+ 		this.#vimSettings.set(this.#vimSettings.peek() + 1);
+diff --git a/packages/coding-agent/src/session/agent-session-handle.ts b/packages/coding-agent/src/session/agent-session-handle.ts
+index ffe671e..4164df9 100644
+--- a/packages/coding-agent/src/session/agent-session-handle.ts
++++ b/packages/coding-agent/src/session/agent-session-handle.ts
+@@ -143,6 +143,7 @@ export interface AgentSessionHandle {
+ 	readonly effectiveExtensionRoots: EffectiveExtensionRoots;
+ 	/** Whether the hindsight memory backend is active for the session. */
+ 	readonly hindsightActive: boolean;
++	readonly navigationSignal?: AbortSignal;
+ 	/** Subscribe to every session event; returns the unsubscribe function. */
+ 	subscribe(listener: AgentSessionEventListener): () => void;
+ 	/** Subscribe to authoritative running/idle transitions; returns the unsubscribe function. */
+diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
+index 3fa8dbe..acc0bcf 100644
+--- a/packages/coding-agent/src/session/agent-session.ts
++++ b/packages/coding-agent/src/session/agent-session.ts
+@@ -1532,6 +1532,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 	 *  existing session keeps it: that conversation may still have a warm provider cache, so
+ 	 *  prompt content snapshotted from disk (the workspace tree) must stay byte-stable for it. */
+ 	#transcriptEpoch = 0;
++	#navigation = new AbortController();
+ 	/** Latest `session_init` of the transcript the model calls ran on; `init` is null when it has none. */
+ 	#sessionInit: { sessionFile: string | undefined; init: PersistedSessionInit | null } | undefined;
+ 	/** Settles when switchSession commits or restores its previous generation on rollback.
+@@ -7900,6 +7901,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 		return this.#transcriptEpoch;
+ 	}
+ 
++	get navigationSignal(): AbortSignal {
++		return this.#navigation.signal;
++	}
++
++	#navigated(): void {
++		this.#navigation.abort();
++		this.#navigation = new AbortController();
++	}
++
+ 	/**
+ 	 * Warms the active model's API connection while idle, so the next turn
+ 	 * skips connection setup. Throttled and best effort; no-op mid-turn, where
+@@ -13200,6 +13210,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 			await this.refreshBaseSystemPrompt();
+ 
+ 			this.#reseedCostGate();
++			this.#navigated();
+ 			// Emit session_switch event with reason "new" to hooks
+ 			if (this.#extensionRunner) {
+ 				await this.#extensionRunner.emit({
+@@ -15095,6 +15106,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 			if (switchingToDifferentSession) this.#cancelOwnAsyncJobs();
+ 
+ 			this.#reseedCostGate();
++			if (switchingToDifferentSession || didReloadConversationChange) this.#navigated();
+ 			// Emit session_switch event to hooks
+ 			if (this.#extensionRunner) {
+ 				await this.#extensionRunner.emit({
+@@ -15484,6 +15496,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 			// Reload messages from entries (works for both file and in-memory mode)
+ 			const sessionContext = this.buildDisplaySessionContext();
+ 
++			this.#navigated();
+ 			// Emit session_branch event to hooks (after branch completes)
+ 			if (this.#extensionRunner) {
+ 				await this.#extensionRunner.emit({
+@@ -15614,6 +15627,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 			await this.#memory.resetContextForNewTranscript();
+ 
+ 			const sessionContext = this.buildDisplaySessionContext();
++			this.#navigated();
+ 
+ 			if (this.#extensionRunner) {
+ 				await this.#extensionRunner.emit({
+@@ -15960,6 +15974,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 		} finally {
+ 			this.#bash.finishSessionTransition(bashTransition, branchTransitioned);
+ 		}
++		this.#navigated();
+ 
+ 		// Update agent state — build display context to populate agent messages.
+ 		const stateContext = this.sessionManager.buildSessionContext({
 diff --git a/packages/coding-agent/src/tools/ask.ts b/packages/coding-agent/src/tools/ask.ts
-index 9645bda..bc7b4b6 100644
+index 9645bda..2772da7 100644
 --- a/packages/coding-agent/src/tools/ask.ts
 +++ b/packages/coding-agent/src/tools/ask.ts
 @@ -71,6 +71,9 @@ const NO_NAMED_CONTROLS_ERROR =
@@ -44,12 +600,23 @@ index 9645bda..bc7b4b6 100644
  const ASK_TIMED_OUT_UNANSWERED = "The ask timed out before the user answered its required fields; no answer was given.";
  const INVALID_ASK_ERROR = "Error: ask takes one `html` string holding a <form>.";
 +const ASK_DETACHED =
-+	"The user sent a message instead of answering. The form stays open: if they answer it, the answer arrives later as a user message. Do not ask it again.";
++	"The user sent a message instead of answering. The form is left open until answered, replaced by another ask, or the session ends; don't repeat it now. An answer arrives later as a user message.";
 +const ASK_LATE_ANSWER = "Answer to the form you asked earlier, which stayed open:";
  
  // Window after the timeout deadline within which an `undefined` answer is
  // attributed to a UI-enforced timeout (for surfaces that close the dialog at
-@@ -502,8 +505,30 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
+@@ -479,6 +482,10 @@ async function askFieldByField(
+ 	return { data, timedOut: false };
+ }
+ 
++function unanswered(form: HtmlForm, data: HtmlFormData): boolean {
++	return form.fields.some(field => field.name && fieldError(field, data[field.name]) !== undefined);
++}
++
+ // =============================================================================
+ // Tool Class
+ // =============================================================================
+@@ -502,8 +509,76 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
  	readonly concurrency = "exclusive";
  	readonly loadMode = "discoverable";
  
@@ -57,19 +624,31 @@ index 9645bda..bc7b4b6 100644
 +
  	constructor(private readonly session: ToolSession) {}
  
-+	#detach(live: AbortController, pending: Promise<ExtensionFormDialogResult | undefined>, form: HtmlForm): void {
++	#detach(
++		live: AbortController,
++		pending: Promise<ExtensionFormDialogResult | undefined>,
++		form: HtmlForm,
++		context: AgentToolContext,
++	): void {
 +		this.#detached = live;
++		const agentSession = this.session.getAgentSession?.();
++		const navigation = agentSession?.navigationSignal;
++		const close = () => live.abort();
++		navigation?.addEventListener("abort", close, { once: true });
 +		void pending
 +			.then(async answered => {
++				navigation?.removeEventListener("abort", close);
 +				if (this.#detached === live) this.#detached = undefined;
-+				if (!answered || answered.timedOut) return;
-+				const lines = [
-+					...formAnswers(form, answered.data).map(a => `- ${a.question} → ${a.answer || "(no answer)"}`),
-+					...(answered.notes ?? []).map(n => `- note on ${n.option}: ${n.text.replace(/\s+/g, " ").trim()}`),
-+				];
-+				const text = `${ASK_LATE_ANSWER}\n\n${lines.join("\n")}\n\n\`\`\`json\n${JSON.stringify(answered.data)}\n\`\`\``;
-+				await this.session.getAgentSession?.()?.prompt(text, {
-+					streamingBehavior: "steer",
++				if (!answered || !agentSession || navigation?.aborted) return;
++				if (answered.timedOut && unanswered(form, answered.data)) return;
++				const result = await this.#result(form, answered, undefined);
++				const late = context.onLateAnswer ? await context.onLateAnswer(result) : result;
++				if (!late || navigation?.aborted) return;
++				const text = late.content.flatMap(block => (block.type === "text" ? [block.text] : [])).join("\n\n");
++				const images = late.content.filter((block): block is ImageContent => block.type === "image");
++				await agentSession.prompt(`${ASK_LATE_ANSWER}\n\n${text}`, {
++					...(images.length ? { images } : {}),
++					streamingBehavior: "followUp",
 +					expandPromptTemplates: false,
 +					runCommands: false,
 +				});
@@ -77,10 +656,44 @@ index 9645bda..bc7b4b6 100644
 +			.catch(error => logger.warn("late ask answer was not delivered", { error: String(error) }));
 +	}
 +
++	async #result(
++		form: HtmlForm,
++		answered: { data: HtmlFormData; notes?: OptionNote[]; timedOut?: boolean },
++		signal: AbortSignal | undefined,
++	): Promise<AgentToolResult<AskToolDetails>> {
++		// A timeout submits what the form holds; with a required field still empty that is no answer, not data.
++		if (answered.timedOut && unanswered(form, answered.data)) {
++			return {
++				content: [{ type: "text", text: ASK_TIMED_OUT_UNANSWERED }],
++				details: { answers: [], timedOut: true },
++			};
++		}
++		const notes = answered.notes?.length ? answered.notes : undefined;
++		// Each note numbers its markers from 1; shift them so `[Image #N]` indexes all result images.
++		const answerImages: ImageContent[] = [];
++		const resultNotes: OptionNote[] = [];
++		for (const { images, ...note } of notes ?? []) {
++			resultNotes.push({ ...note, text: shiftImageMarkers(note.text, answerImages.length, images?.length ?? 0) });
++			if (images) answerImages.push(...images);
++		}
++		const details: AskToolDetails = {
++			answers: formAnswers(form, answered.data),
++			...(notes ? { notes: resultNotes } : {}),
++			...(answered.timedOut ? { timedOut: true } : {}),
++		};
++		const text = prompt.render(askResultTemplate, {
++			timedOut: answered.timedOut,
++			json: JSON.stringify(answered.data, null, 2),
++			notes: notes && resultNotes.map(note => ({ ...note, text: note.text.replace(/\s+/g, " ").trim() })),
++		});
++		const imageBlocks = await this.#answerImageBlocks(answerImages, signal);
++		return { content: [{ type: "text", text }, ...imageBlocks], details };
++	}
++
  	readonly description = prompt.render(askDescription);
  
  	static createIf(session: ToolSession): AskTool | null {
-@@ -625,23 +650,8 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
+@@ -625,23 +700,8 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
  		if (steeringSignal?.aborted) onSteer();
  		else steeringSignal?.addEventListener("abort", onSteer, { once: true });
  		const dialogSignal = signal ? AbortSignal.any([signal, userSteering.signal]) : userSteering.signal;
@@ -106,7 +719,7 @@ index 9645bda..bc7b4b6 100644
  		const cancelAsk = (): never => {
  			if (userSteering.signal.aborted) throw abortError();
  			context.abort();
-@@ -663,17 +673,21 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
+@@ -663,17 +723,28 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
  		let answered: { data: HtmlFormData; notes?: OptionNote[]; timedOut?: boolean } | undefined;
  		try {
  			if (extensionUi.formDialog) {
@@ -123,47 +736,563 @@ index 9645bda..bc7b4b6 100644
 -				);
 +				this.#detached?.abort();
 +				const live = new AbortController();
++				const detach = new AbortController();
 +				const close = () => live.abort();
 +				signal?.addEventListener("abort", close, { once: true });
-+				const pending = extensionUi.formDialog(html, { timeout, signal: live.signal, acceptImages: true });
++				const pending = extensionUi.formDialog(html, {
++					timeout,
++					signal: live.signal,
++					detachSignal: detach.signal,
++					acceptImages: true,
++				});
 +				const steered = Promise.withResolvers<"steered">();
 +				if (userSteering.signal.aborted) steered.resolve("steered");
 +				else userSteering.signal.addEventListener("abort", () => steered.resolve("steered"), { once: true });
 +				const outcome = await untilAborted(signal, () => Promise.race([pending, steered.promise]));
 +				signal?.removeEventListener("abort", close);
 +				if (outcome === "steered") {
-+					this.#detach(live, pending, form);
-+					return { content: [{ type: "text", text: ASK_DETACHED }], details: { answers: [], detached: true } };
++					detach.abort();
++					this.#detach(live, pending, form, context);
++					return { content: [{ type: "text", text: ASK_DETACHED }], details: { detached: true } };
 +				}
 +				answered = outcome;
  			} else {
  				answered = await askFieldByField(extensionUi, form, timeout, dialogSignal);
  			}
+@@ -682,33 +753,6 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
+ 			throw error;
+ 		}
+ 		if (!answered) return cancelAsk();
+-		// A timeout submits what the form holds; with a required field still empty that is no answer, not data.
+-		if (answered.timedOut && named.some(field => fieldError(field, answered.data[field.name!]) !== undefined)) {
+-			return {
+-				content: [{ type: "text", text: ASK_TIMED_OUT_UNANSWERED }],
+-				details: { answers: [], timedOut: true },
+-			};
+-		}
+-
+-		const notes = answered.notes?.length ? answered.notes : undefined;
+-		// Each note numbers its markers from 1; shift them so `[Image #N]` indexes all result images.
+-		const answerImages: ImageContent[] = [];
+-		const resultNotes: OptionNote[] = [];
+-		for (const { images, ...note } of notes ?? []) {
+-			resultNotes.push({ ...note, text: shiftImageMarkers(note.text, answerImages.length, images?.length ?? 0) });
+-			if (images) answerImages.push(...images);
+-		}
+-		const details: AskToolDetails = {
+-			answers: formAnswers(form, answered.data),
+-			...(notes ? { notes: resultNotes } : {}),
+-			...(answered.timedOut ? { timedOut: true } : {}),
+-		};
+-		const text = prompt.render(askResultTemplate, {
+-			timedOut: answered.timedOut,
+-			json: JSON.stringify(answered.data, null, 2),
+-			notes: notes && resultNotes.map(note => ({ ...note, text: note.text.replace(/\s+/g, " ").trim() })),
+-		});
+-		const imageBlocks = await this.#answerImageBlocks(answerImages, signal);
+-		return { content: [{ type: "text", text }, ...imageBlocks], details };
++		return this.#result(form, answered, signal);
+ 	}
+ }
+diff --git a/packages/coding-agent/src/tools/context.ts b/packages/coding-agent/src/tools/context.ts
+index d01c668..27117bb 100644
+--- a/packages/coding-agent/src/tools/context.ts
++++ b/packages/coding-agent/src/tools/context.ts
+@@ -1,4 +1,4 @@
+-import type { AgentToolContext, ToolCallContext } from "@oh-my-pi/pi-agent-core";
++import type { AgentToolContext, AgentToolResult, ToolCallContext } from "@oh-my-pi/pi-agent-core";
+ import type { CustomToolContext } from "../extensibility/custom-tools/types";
+ import type { ExtensionUIContext } from "../extensibility/extensions/types";
+ import { trackUserWaits, type UserWaitTracker } from "../extensibility/extensions/user-wait";
+@@ -26,6 +26,7 @@ declare module "@oh-my-pi/pi-agent-core" {
+ 		parentToolCallId?: string;
+ 		/** Spotlight experiment: shapes the final result of each of the agent's own calls. */
+ 		spotlightShape?: CalledToolShaper;
++		onLateAnswer?(result: AgentToolResult<unknown>): Promise<AgentToolResult<unknown> | undefined>;
+ 	}
+ }
+ 
 diff --git a/packages/coding-agent/src/tools/details/ask.ts b/packages/coding-agent/src/tools/details/ask.ts
-index 7daee9d..aa4aca8 100644
+index 7daee9d..5ccd513 100644
 --- a/packages/coding-agent/src/tools/details/ask.ts
 +++ b/packages/coding-agent/src/tools/details/ask.ts
-@@ -8,4 +8,5 @@ export interface AskToolDetails {
+@@ -3,9 +3,10 @@ import { type FormAnswer, type OptionNote } from "../html-form/data";
+ /** Answers and selected-option notes displayed for an ask tool result. */
+ export interface AskToolDetails {
+ 	/** Each named field's question and answer text, in form order (from `formAnswers`). */
+-	answers: FormAnswer[];
++	answers?: FormAnswer[];
+ 	/** Notes attached to selected options; separate from the answer data. */
  	notes?: OptionNote[];
  	/** The deadline submitted the form's current values instead of the user. */
  	timedOut?: boolean;
 +	detached?: boolean;
  }
+diff --git a/packages/coding-agent/src/ui/composer/composer.tsx b/packages/coding-agent/src/ui/composer/composer.tsx
+index 1d98629..f0845ef 100644
+--- a/packages/coding-agent/src/ui/composer/composer.tsx
++++ b/packages/coding-agent/src/ui/composer/composer.tsx
+@@ -126,16 +126,11 @@ export interface ComposerState {
+ 	 * session. Natively the viewing header (`omp.composer.focus`) names it over the draft.
+ 	 */
+ 	readonly viewing?: readonly string[];
+-	/**
+-	 * Sending the draft skips the ask waiting above the composer: natively a `skips ask` chip leads
+-	 * the input and Send reads Skip & send (`omp.composer.skip`).
+-	 */
+-	readonly skipsAsk?: boolean;
+ }
+ 
+ /** Whether two composer states draw the same composer (see {@link ComposerState}). */
+ function sameComposerState(a: ComposerState, b: ComposerState): boolean {
+-	if (a.running !== b.running || a.btw !== b.btw || a.skipsAsk !== b.skipsAsk) return false;
++	if (a.running !== b.running || a.btw !== b.btw) return false;
+ 	if (a.viewing?.length !== b.viewing?.length || a.viewing?.some((id, i) => id !== b.viewing?.[i])) return false;
+ 	if (a.shell === b.shell) return true;
+ 	return (
+@@ -2162,20 +2157,6 @@ export class Composer {
+ 					</row>
+ 				);
+ 			}
+-			if (!s && this.#state().skipsAsk) {
+-				return (
+-					<row
+-						key="mode"
+-						role="omp.composer.mode"
+-						tone="warning"
+-						align="center"
+-						gap="xs"
+-						title="Sending this message skips the questions above"
+-					>
+-						<text key="label" spans={[{ s: "warning", t: "skips ask" }]} wrap="none" />
+-					</row>
+-				);
+-			}
+ 			if (!s) return null;
+ 			const title = s.excluded ? `${SHELL_TITLES[s.kind]} · not sent to the model` : SHELL_TITLES[s.kind];
+ 			return (
+@@ -2230,16 +2211,7 @@ export class Composer {
+ 			);
+ 		};
+ 		const submitControl = (): JSXNode =>
+-			this.#state().skipsAsk ? (
+-				<text
+-					key="skip"
+-					actions={{ click: "submit" }}
+-					role="omp.composer.skip"
+-					text="Skip & send"
+-					title="Send this message instead of answering the questions  ⏎"
+-					tone="warning"
+-				/>
+-			) : this.#state().running ? (
++			this.#state().running ? (
+ 				<text
+ 					key="stop"
+ 					actions={{ click: "interrupt" }}
+diff --git a/packages/coding-agent/src/ui/forms/html-form/html-form.tsx b/packages/coding-agent/src/ui/forms/html-form/html-form.tsx
+index 7e40d39..a53708f 100644
+--- a/packages/coding-agent/src/ui/forms/html-form/html-form.tsx
++++ b/packages/coding-agent/src/ui/forms/html-form/html-form.tsx
+@@ -7,7 +7,6 @@
+  */
+ import { computed, effect, type JSXNode, signal, untrack } from "@oh-my-pi/pi-tui";
+ import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
+-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+ import type { TspSpan } from "@oh-my-pi/pi-wire";
+ import type { ChoiceField, FormBlock, FormField, FormSpan, FormSpanStyle } from "../../../tools/html-form/parse";
+ import { spansText } from "../../../tools/html-form/parse";
+@@ -32,8 +31,6 @@ export interface HtmlFormProps {
+ 	readonly terminalRows?: () => number;
+ 	/** What became of each picture (by `c<section>.<block>` key). */
+ 	readonly media?: () => ReadonlyMap<string, MediaState>;
+-	/** Copy the host shows while sending the draft skips the form. */
+-	readonly skipNotice?: () => string | undefined;
+ 	/** Clock (ms) the countdown reads. */
+ 	readonly now?: () => number;
+ 	/** Idle time (ms) after which the draft is sent as it is. */
+@@ -205,6 +202,8 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
+ 	const role = field.multi ? "omp.ask.check" : "omp.ask.option";
+ 	// The highlight: the row the keys are on; a dropdown's is its current option, when it has one.
+ 	const chosen = dropdown ? [...answer.checked][0] : row;
++	const letters = model.letters(index);
++	const hint = (at: number) => (letters[at] ? { hint: [letters[at]!.toUpperCase()] } : {});
+ 	const items = field.options.map((option, i) => {
+ 		const checked = answer.checked.has(i);
+ 		// A note counts once its option is chosen; until then it is a draft.
+@@ -225,6 +224,7 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
+ 				{...(checked && field.multi ? { icon: "check" } : {})}
+ 				{...(checked ? { tone: "accent" } : {})}
+ 				{...(detail ? { detail } : {})}
++				{...hint(i)}
+ 			/>
+ 		);
+ 	});
+@@ -240,6 +240,7 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
+ 				label={typed ? [{ s: "muted", t: "Other: " }, { t: typed }] : [{ t: "Other…" }]}
+ 				{...(counts && field.multi ? { icon: "check" } : {})}
+ 				{...(counts ? { tone: "accent" } : {})}
++				{...hint(field.options.length)}
+ 			/>,
+ 		);
+ 	}
+@@ -498,7 +499,6 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
+ 		...(props.title ? { title: props.title } : {}),
+ 		terminalRows: props.terminalRows?.() ?? 40,
+ 		media: props.media?.(),
+-		skipNotice: props.skipNotice?.(),
+ 		remaining: remaining(),
+ 	});
+ 	return (
+@@ -528,7 +528,7 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
+ 					return progress ? <text role="omp.ask.card.progress" spans={[{ s: "muted", t: progress }]} /> : null;
+ 				}}
+ 			</row>
+-			<col key="body" role="omp.ask.card.body" gap="lg" mark={() => (props.skipNotice?.() ? "drop" : undefined)}>
++			<col key="body" role="omp.ask.card.body" gap="lg">
+ 				{() => {
+ 					const parts = { model, media: props.media?.(), pictureRows: pictureRows() };
+ 					return [
+@@ -541,18 +541,6 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
+ 					];
+ 				}}
+ 			</col>
+-			{() => {
+-				const notice = props.skipNotice?.();
+-				return notice ? (
+-					<text
+-						key="skip"
+-						motionKey="skip"
+-						role="omp.ask.skip"
+-						wrap="word"
+-						spans={[{ s: "warning", t: `${currentTheme().symbols.symbol("status.warning")} ${notice}` }]}
+-					/>
+-				) : null;
+-			}}
+ 			{() => Actions({ model, remaining: remaining() })}
+ 		</col>
+ 	);
 diff --git a/packages/coding-agent/src/ui/forms/html-form/model.ts b/packages/coding-agent/src/ui/forms/html-form/model.ts
-index d48a65e..1a7edd5 100644
+index d48a65e..517ff94 100644
 --- a/packages/coding-agent/src/ui/forms/html-form/model.ts
 +++ b/packages/coding-agent/src/ui/forms/html-form/model.ts
-@@ -843,6 +843,13 @@ export class HtmlFormModel {
+@@ -135,6 +135,8 @@ function isPrintable(key: KeyEvent): boolean {
+ 	return key.text !== undefined && key.text !== "" && !/(?:^|\+)(?:ctrl|alt|super)\+/.test(key.id);
+ }
+ 
++const PICK_LETTERS = "abcdefghijkl";
++
+ /** Whether `field` draws as a one-row dropdown (a single `<select>`). */
+ export function isDropdown(field: FormField): boolean {
+ 	return field.kind === "choice" && field.select && !field.multi;
+@@ -178,6 +180,7 @@ export class HtmlFormModel {
+ 	readonly focused: Signal<boolean>;
+ 	readonly #callbacks: HtmlFormCallbacks;
+ 	#done = false;
++	#detached = false;
+ 	/** Clipboard pastes still reading, oldest first; a submit waits for them. */
+ 	readonly #pastes: PasteReservation[] = [];
+ 	#submitAfterPastes = false;
+@@ -598,6 +601,19 @@ export class HtmlFormModel {
+ 		this.#callbacks.onCancel();
+ 	}
+ 
++	detach(): void {
++		this.#detached = true;
++	}
++
++	letters(index: number): readonly string[] {
++		const field = this.field(index);
++		if (field.kind !== "choice" || isDropdown(field)) return [];
++		const bound = new Set<string>(getKeybindings().keysFor("app.ask.note"));
++		if (this.#vims.size > 0) bound.add("j").add("k");
++		const usable = [...PICK_LETTERS].filter(letter => !bound.has(letter));
++		return usable.slice(0, field.options.length + (field.other ? 1 : 0));
++	}
++
+ 	timeout(): void {
+ 		if (this.#done) return;
+ 		this.#done = true;
+@@ -760,7 +776,8 @@ export class HtmlFormModel {
+ 		}
+ 		// Esc hands the keys to the composer, where Esc interrupts the turn and so cancels the ask.
+ 		if (matchesSelectCancel(key)) {
+-			this.#callbacks.releaseKeys?.();
++			if (this.#detached) this.cancel();
++			else this.#callbacks.releaseKeys?.();
+ 			return true;
+ 		}
+ 		if (hidden) {
+@@ -843,8 +860,17 @@ export class HtmlFormModel {
  				this.#advance();
  				return true;
  		}
-+		const at = key.text?.length === 1 ? key.text.toLowerCase().charCodeAt(0) - 97 : -1;
-+		const target = at >= 0 && at < field.options.length ? at : at === field.options.length && field.other ? OTHER_ROW : -2;
-+		if (target !== -2 && !field.options[target]?.disabled) {
-+			if (target !== OTHER_ROW) this.pick(index, target);
-+			this.row.set(target);
+-		if (!getKeybindings().matches(key, "app.ask.note")) return false;
+-		this.startNote();
++		if (getKeybindings().matches(key, "app.ask.note")) {
++			this.startNote();
 +			return true;
 +		}
- 		if (!getKeybindings().matches(key, "app.ask.note")) return false;
- 		this.startNote();
++		if (key.kind === "release" || !isPrintable(key) || key.text!.length !== 1) return false;
++		const at = this.letters(index).indexOf(key.text!.toLowerCase());
++		if (at < 0) return false;
++		const target = at < field.options.length ? at : OTHER_ROW;
++		if (target !== OTHER_ROW && field.options[target]!.disabled) return false;
++		if (target !== OTHER_ROW) this.pick(index, target);
++		this.row.set(target);
  		return true;
+ 	}
+ 
+diff --git a/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx b/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx
+index 48a0764..cd13800 100644
+--- a/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx
++++ b/packages/coding-agent/src/ui/forms/html-form/swipe-deck.tsx
+@@ -7,7 +7,6 @@
+  * (`../../styles/forms/swipe-deck.ts`).
+  */
+ import type { JSXNode } from "@oh-my-pi/pi-tui";
+-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+ import type { TspSpan, TspTone } from "@oh-my-pi/pi-wire";
+ import { cardTitle } from "../../../tools/html-form/data";
+ import { actionKeyId, confirmKbd } from "../../keys/hints";
+@@ -26,8 +25,6 @@ export interface SwipeDeckProps {
+ 	readonly terminalRows?: () => number;
+ 	/** What became of each picture (by `c<section>.<block>` and `k<card>.<block>` key). */
+ 	readonly media?: () => ReadonlyMap<string, MediaState>;
+-	/** Copy the host shows while sending the draft skips the deck. */
+-	readonly skipNotice?: () => string | undefined;
+ 	/** Clock (ms) the countdown reads. */
+ 	readonly now?: () => number;
+ 	/** Idle time (ms) after which the verdicts so far are sent. */
+@@ -228,7 +225,6 @@ export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
+ 		model,
+ 		terminalRows: props.terminalRows?.() ?? 40,
+ 		media: props.media?.(),
+-		skipNotice: props.skipNotice?.(),
+ 		remaining: remaining(),
+ 	});
+ 	return (
+@@ -250,7 +246,7 @@ export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
+ 				<text role="omp.ask.card.tag" spans={[{ s: "accent", t: "ask" }]} />
+ 				{() => <text role="omp.ask.card.progress" spans={[{ s: "muted", t: model.progress() }]} />}
+ 			</row>
+-			<col key="body" role="omp.ask.card.body" gap="lg" mark={() => (props.skipNotice?.() ? "drop" : undefined)}>
++			<col key="body" role="omp.ask.card.body" gap="lg">
+ 				{() => {
+ 					const media = props.media?.();
+ 					const rows = pictureRows();
+@@ -276,17 +272,6 @@ export function SwipeDeckDialog(props: SwipeDeckProps): JSXNode {
+ 					];
+ 				}}
+ 			</col>
+-			{() => {
+-				const notice = props.skipNotice?.();
+-				return notice ? (
+-					<text
+-						key="skip"
+-						role="omp.ask.skip"
+-						wrap="word"
+-						spans={[{ s: "warning", t: `${currentTheme().symbols.symbol("status.warning")} ${notice}` }]}
+-					/>
+-				) : null;
+-			}}
+ 			{() => Actions({ model, remaining: remaining() })}
+ 		</col>
+ 	);
+diff --git a/packages/coding-agent/src/ui/forms/html-form/swipe-model.ts b/packages/coding-agent/src/ui/forms/html-form/swipe-model.ts
+index d081b2c..a971e7b 100644
+--- a/packages/coding-agent/src/ui/forms/html-form/swipe-model.ts
++++ b/packages/coding-agent/src/ui/forms/html-form/swipe-model.ts
+@@ -66,6 +66,7 @@ export class SwipeDeckModel {
+ 	readonly #native: () => boolean;
+ 	readonly #callbacks: SwipeDeckCallbacks;
+ 	#done = false;
++	#detached = false;
+ 
+ 	constructor(
+ 		form: HtmlForm,
+@@ -159,6 +160,10 @@ export class SwipeDeckModel {
+ 		this.#callbacks.onCancel();
+ 	}
+ 
++	detach(): void {
++		this.#detached = true;
++	}
++
+ 	timeout(): void {
+ 		if (this.#done) return;
+ 		this.#done = true;
+@@ -178,7 +183,8 @@ export class SwipeDeckModel {
+ 		}
+ 		// Esc hands the keys to the composer, where Esc interrupts the turn and so cancels the ask.
+ 		if (matchesSelectCancel(key)) {
+-			this.#callbacks.releaseKeys?.();
++			if (this.#detached) this.cancel();
++			else this.#callbacks.releaseKeys?.();
+ 			return true;
+ 		}
+ 		if (untrack(this.hidden)) {
+diff --git a/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx b/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx
+index 7ce6246..70afde2 100644
+--- a/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx
++++ b/packages/coding-agent/src/ui/overlays/panels/ask-dialog.tsx
+@@ -16,7 +16,6 @@
+ import type { ImageContent } from "@oh-my-pi/pi-ai";
+ import { type Accessor, type JSXNode, onCleanup, signal, untrack } from "@oh-my-pi/pi-tui";
+ import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
+-import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+ import type { TspSpan } from "@oh-my-pi/pi-wire";
+ import {
+ 	type AskDialogPrompt,
+@@ -63,8 +62,6 @@ export interface AskDialogOptions {
+ 	/** Answer the recommended options after this many ms without input. */
+ 	readonly timeout?: number;
+ 	onTimeout?(): void;
+-	/** While it returns text, the card dims its questions and warns with it (sending the draft skips the ask). */
+-	readonly skipNotice?: Accessor<string | undefined>;
+ 	/** A pointer action on the card: the host gives it the keyboard. */
+ 	claimKeys?(): void;
+ 	/** Escape (and Tab past the last question): the host hands the keyboard to the composer. */
+@@ -814,7 +811,6 @@ export function AskDialog(props: AskDialogProps): JSXNode {
+ 		timer.unref?.();
+ 		onCleanup(() => clearInterval(timer));
+ 	}
+-	const skip = () => model.options.skipNotice?.();
+ 	return (
+ 		<col
+ 			role="omp.ask.card"
+@@ -843,7 +839,7 @@ export function AskDialog(props: AskDialogProps): JSXNode {
+ 					</row>
+ 				);
+ 			}}
+-			<col key="body" role="omp.ask.card.body" gap="lg" mark={() => (skip() ? "drop" : undefined)}>
++			<col key="body" role="omp.ask.card.body" gap="lg">
+ 				{() => {
+ 					model.rev();
+ 					return model.questions.map((_, index) =>
+@@ -855,20 +851,6 @@ export function AskDialog(props: AskDialogProps): JSXNode {
+ 					);
+ 				}}
+ 			</col>
+-			{() => {
+-				const notice = skip();
+-				return (
+-					notice && (
+-						<text
+-							key="skip"
+-							motionKey="skip"
+-							role="omp.ask.skip"
+-							wrap="word"
+-							spans={[{ s: "warning", t: `${currentTheme().symbols.symbol("status.warning")} ${notice}` }]}
+-						/>
+-					)
+-				);
+-			}}
+ 			<row key="actions" motionKey="actions" role="omp.actions" align="center" gap="sm">
+ 				{model.options.timeout !== undefined && model.options.timeout > 0 && (
+ 					<elapsed format="short" age={-model.options.timeout} />
+diff --git a/packages/coding-agent/src/ui/styles/forms/html-form.ts b/packages/coding-agent/src/ui/styles/forms/html-form.ts
+index b9423eb..48b8643 100644
+--- a/packages/coding-agent/src/ui/styles/forms/html-form.ts
++++ b/packages/coding-agent/src/ui/styles/forms/html-form.ts
+@@ -51,7 +51,6 @@ export type HtmlFormLook = {
+ 	readonly title?: string;
+ 	readonly terminalRows: number;
+ 	readonly media?: ReadonlyMap<string, MediaState>;
+-	readonly skipNotice?: string;
+ 	/** Time left before the draft is sent (ms). */
+ 	readonly remaining?: number;
+ };
+@@ -762,9 +761,6 @@ function paintHtmlForm(node: UiNode, cx: PaintContext): Block {
+ 	}
+ 	const inner = cx.width - 4;
+ 	const view = currentView(model);
+-	const skip = look.skipNotice
+-		? wrap(theme.fg("warning", `${theme.symbols.symbol("status.warning")} ${flattenLine(look.skipNotice)}`), inner)
+-		: [];
+ 	// At most HEIGHT_RATIO of the terminal, and no taller than the rows the rest of the dock leaves (`cx.height`, set
+ 	// when the dock would outgrow the screen): rows past the screen's top could never be scrolled to.
+ 	const limit = Math.max(
+@@ -773,15 +769,11 @@ function paintHtmlForm(node: UiNode, cx: PaintContext): Block {
+ 	);
+ 	const layouts: TextareaLayouts = new Map();
+ 	let column = buildColumn(cx, look, view, inner, layouts);
+-	const body = Math.min(tallest(cx, look, inner, view, layouts), limit);
+-	// A warning must leave at least one row for the form itself (a narrower column is never shorter).
+-	skip.length = Math.min(skip.length, Math.max(0, body - 1));
+-	// The notice takes its rows from the body, so measure the column against what it leaves.
+-	let rows = body - skip.length;
++	let rows = Math.min(tallest(cx, look, inner, view, layouts), limit);
+ 	const overflow = column.lines.length > rows;
+ 	if (overflow) {
+ 		column = buildColumn(cx, look, view, inner - 1, layouts);
+-		rows = Math.min(tallest(cx, look, inner - 1, view, layouts), limit) - skip.length;
++		rows = Math.min(tallest(cx, look, inner - 1, view, layouts), limit);
+ 	}
+ 	// Up/Down in a textarea step through the rows drawn here.
+ 	model.wrapWidth = editorWrapWidth(overflow ? inner - 1 : inner);
+@@ -838,7 +830,6 @@ function paintHtmlForm(node: UiNode, cx: PaintContext): Block {
+ 			content.push(`${padTo(truncate(line, inner - 1, ""), inner - 1)}${bar}`);
+ 		}
+ 	}
+-	content.push(...skip);
+ 	const omissions = `${view.note?.omittedBefore ? "‹" : ""}${view.note?.omittedAfter ? "›" : ""}`;
+ 	const head = title(look);
+ 	return { rows: boxRows(theme, omissions ? `${omissions} ${head}` : head, content, cx.width) };
+diff --git a/packages/coding-agent/src/ui/styles/forms/swipe-deck.ts b/packages/coding-agent/src/ui/styles/forms/swipe-deck.ts
+index 382ce7b..91cd974 100644
+--- a/packages/coding-agent/src/ui/styles/forms/swipe-deck.ts
++++ b/packages/coding-agent/src/ui/styles/forms/swipe-deck.ts
+@@ -44,8 +44,6 @@ export type SwipeDeckLook = {
+ 	readonly terminalRows: number;
+ 	/** What became of each picture (by `c<section>.<block>` and `k<card>.<block>` key). */
+ 	readonly media?: ReadonlyMap<string, MediaState>;
+-	/** Copy the host shows while sending the draft skips the deck. */
+-	readonly skipNotice?: string;
+ 	/** Countdown left (ms), when one runs. */
+ 	readonly remaining?: number;
+ };
+@@ -341,9 +339,6 @@ function paintSwipeDeck(node: UiNode, cx: PaintContext): Block {
+ 	const below = [
+ 		pipRow(theme, model, inner),
+ 		center(theme.fg("dim", truncate(deckKeys(model).join(" · "), inner, "…")), inner),
+-		...(look.skipNotice
+-			? wrap(theme.fg("warning", `${theme.symbols.symbol("status.warning")} ${flattenLine(look.skipNotice)}`), inner)
+-			: []),
+ 	];
+ 	const intro = introLines(cx, look, inner, pictureRows);
+ 	// A card as wide as the box allows, as tall as the tallest card's content needs (every card the same size, so
+diff --git a/packages/coding-agent/src/ui/styles/panels/ask-dialog.ts b/packages/coding-agent/src/ui/styles/panels/ask-dialog.ts
+index 8aa558f..f10338d 100644
+--- a/packages/coding-agent/src/ui/styles/panels/ask-dialog.ts
++++ b/packages/coding-agent/src/ui/styles/panels/ask-dialog.ts
+@@ -3,8 +3,8 @@
+  * countdown, how many questions are answered) holding every question in one
+  * scrolling column — the open one whole (header, mark and question capped at
+  * four rows, its answer rows with descriptions, previews and notes), the rest
+- * folded to their question over a row of option chips — then the skip
+- * notice. Collapsed (alt+h) it is one line naming the question.
++ * folded to their question over a row of option chips. Collapsed (alt+h) it
++ * is one line naming the question.
+  *
+  * The box height is the tallest column's (any question open), at most 70% of
+  * the terminal and never below ten rows; the column scrolls inside it,
+@@ -261,10 +261,9 @@ defineRolePainter("col", "omp.ask.card", (node: UiNode, cx): Block => {
+ 		return { rows: [truncate(`${label} ${theme.fg("muted", summary)}${more}${hint}`, cx.width, "…")] };
+ 	}
+ 	const terminalRows = model.options.terminalRows?.() ?? 40;
+-	const skip = (cx.height ?? Infinity) > PANEL_CHROME_ROWS + 1 ? model.options.skipNotice?.() : undefined;
+ 	// No taller than the rows the rest of the dock leaves (`cx.height`, set when the dock would outgrow the screen).
+ 	const total = Math.min(dialogHeight(theme, model, inner, terminalRows), cx.height ?? Infinity);
+-	const chrome = PANEL_CHROME_ROWS + (skip ? 1 : 0);
++	const chrome = PANEL_CHROME_ROWS;
+ 	// shortcut: budgets under 3 rows still overflow to keep a body row and both borders.
+ 	const minimum = Math.max(1, Math.min(MIN_BODY_ROWS, (cx.height ?? Infinity) - chrome));
+ 	const bodyRows = Math.max(minimum, total - chrome);
+@@ -297,7 +296,5 @@ defineRolePainter("col", "omp.ask.card", (node: UiNode, cx): Block => {
+ 			content.push(`${padTo(truncate(line, inner - 1, ""), inner - 1)}${bar}`);
+ 		}
+ 	}
+-	if (skip)
+-		content.push(theme.fg("warning", truncate(`${theme.symbols.symbol("status.warning")} ${skip}`, inner, "…")));
+ 	return { rows: boxRows(theme, title(model), content, cx.width) };
+ });
