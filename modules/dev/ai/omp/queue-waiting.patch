@@ -39,10 +39,18 @@ index 784f564..314ce6d 100644
  	 * The marker's click and `app.ask.waiting`: the ask on screen takes the keys if one is open and
  	 * unanswered; otherwise the oldest waiting ask opens with the keys. The composer's draft stays as it is.
 diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
-index eba77c7..bdc80a6 100644
+index eba77c7..4783736 100644
 --- a/packages/coding-agent/src/modes/controllers/input-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
-@@ -69,6 +69,7 @@ import { createModelBrowserSource } from "../model-browser-source";
+@@ -20,6 +20,7 @@ import { parseFileSlashInvocation, renderFileSlashCommand } from "../../extensib
+ import { InternalUrlRouter, resolveLocalRoot } from "../../internal-urls";
+ import { invokeSkillCommandFromText, isKnownSkillCommand } from "../../modes/skill-command";
+ import type { InteractiveModeContext, SubmittedUserInput } from "../../modes/types";
++import type { AgentSession } from "../../session/agent-session";
+ import type { DequeuedMessage, RestoredQueuedMessage } from "../../session/agent-session-types";
+ import { USER_INTERRUPT_LABEL } from "../../session/messages";
+ import { cfgHideThinkingBlock } from "../../session/settings";
+@@ -69,6 +70,7 @@ import { createModelBrowserSource } from "../model-browser-source";
  import {
  	cfgBareExitOnEmptySession,
  	cfgBareSlashCommands,
@@ -50,7 +58,7 @@ index eba77c7..bdc80a6 100644
  	cfgDisplayToolActivity,
  	cfgDoubleEscapeAction,
  	cfgEmojiAutocomplete,
-@@ -574,6 +575,7 @@ export class InputController {
+@@ -574,6 +576,7 @@ export class InputController {
  			["app.session.fork", () => void this.ctx.showUserMessageSelector()],
  			["app.session.resume", () => this.ctx.showSessionSelector()],
  			["app.message.followUp", () => void this.handleFollowUp()],
@@ -58,7 +66,7 @@ index eba77c7..bdc80a6 100644
  			["app.stt.toggle", () => void this.ctx.handleSTTToggle()],
  			["app.live.toggle", () => void this.ctx.handleLiveCommand()],
  			["app.clipboard.copyLine", () => this.handleCopyCurrentLine()],
-@@ -1136,9 +1138,104 @@ export class InputController {
+@@ -1136,9 +1139,129 @@ export class InputController {
  		return { text, images, imageLinks };
  	}
  
@@ -120,14 +128,30 @@ index eba77c7..bdc80a6 100644
 +	 * other waiting messages stay queued, in order. Idle or already delivered, nothing changes.
 +	 */
 +	sendQueuedOne(text: string): void {
-+		const held = this.ctx.compactionQueuedMessages.some(entry => entry.mode === "followUp" && entry.text === text);
-+		if (held) {
-+			this.ctx.showStatus("That message waits for /compact to finish");
++		const target = this.#queueTarget();
++		if (!target) {
++			this.ctx.showStatus("Send now works on this chat's own waiting messages only");
 +			return;
 +		}
-+		if (!this.ctx.session.isStreaming) return;
-+		if (!this.ctx.session.promoteQueuedMessage(text)) this.ctx.showStatus("That message was already sent");
++		if (!target.isStreaming) return;
++		if (target.promoteQueuedMessage(text)) {
++			this.ctx.updatePendingMessagesDisplay();
++			return;
++		}
++		const held =
++			!this.ctx.focusedAgentId &&
++			(this.ctx.yieldCompaction?.text === text ||
++				this.ctx.compactionQueuedMessages.some(entry => entry.mode === "followUp" && entry.text === text));
++		this.ctx.showStatus(held ? "That message waits for /compact to finish" : "That message was already sent");
 +		this.ctx.updatePendingMessagesDisplay();
++	}
++
++	/** The viewed chat's queue, when it can promote or take a single message (the focused agent's, else the main one). */
++	#queueTarget(): Pick<AgentSession, "isStreaming" | "promoteQueuedMessage" | "takeQueuedMessage"> | undefined {
++		const view = this.ctx.viewSession as Partial<Pick<AgentSession, "isStreaming" | "promoteQueuedMessage" | "takeQueuedMessage">>;
++		return typeof view.promoteQueuedMessage === "function" && typeof view.takeQueuedMessage === "function"
++			? (view as Pick<AgentSession, "isStreaming" | "promoteQueuedMessage" | "takeQueuedMessage">)
++			: undefined;
 +	}
 +
 +	/**
@@ -135,13 +159,22 @@ index eba77c7..bdc80a6 100644
 +	 * messages stay queued, in order. A `/compact`-held follow-up is taken from the compaction queue.
 +	 */
 +	editQueuedOne(text: string): void {
-+		let taken = this.ctx.session.takeQueuedMessage(text, "followUp");
-+		if (!taken) {
++		const target = this.#queueTarget();
++		if (!target) {
++			this.ctx.showStatus("Edit works on this chat's own waiting messages only");
++			return;
++		}
++		let taken = target.takeQueuedMessage(text, "followUp");
++		// Only the main chat owns the compaction queue and the pending `/compact` request's message.
++		if (!taken && !this.ctx.focusedAgentId) {
 +			const held = this.ctx.compactionQueuedMessages;
 +			const index = held.findIndex(entry => entry.mode === "followUp" && entry.text === text);
 +			if (index >= 0) {
 +				const [entry] = held.splice(index, 1);
 +				taken = { text: entry.text, images: entry.images };
++			} else if (this.ctx.yieldCompaction?.text === text) {
++				this.ctx.yieldCompaction = undefined;
++				taken = { text };
 +			}
 +		}
 +		if (!taken) {
@@ -163,7 +196,7 @@ index eba77c7..bdc80a6 100644
  			// The composer resets its text before calling onSubmit, so this is normally empty;
  			// different editor text after an await below is a newer draft.
  			const draftText = this.ctx.composer.text();
-@@ -1458,10 +1555,11 @@ export class InputController {
+@@ -1458,10 +1581,11 @@ export class InputController {
  				// (a user-role `message_start` event) leaves any draft the user has
  				// typed since queuing intact. Same protection as #783, applied to
  				// the streaming/queue path.
