@@ -68,19 +68,14 @@
   (if (and at (< (- now at) span)) (coerce (- at epoch) 'double-float) -1.0d5))
 
 (defun sv--motion (sv now epoch)
-  (let* ((switch-at (getf sv :switch-at))
-         (fade (getf sv :voice-fade))
-         (on (getf sv :voice-on))
-         (sw-until (if (and switch-at (< (- now switch-at) 1.9d0)) (+ (- switch-at epoch) 1.9d0) 0.0d0))
-         (v-until (cond (on 1.0d6)
-                        ((and fade (< (- now fade) 0.9d0)) (+ (- fade epoch) 0.9d0))
-                        (t 0.0d0))))
+  (let ((switch-at (getf sv :switch-at))
+        (fade (getf sv :voice-fade))
+        (on (getf sv :voice-on)))
     (list :switch (sv--since switch-at now 1.9d0 epoch)
           :on (if on 1.0d0 0.0d0)
           :since (if (getf sv :voice-since) (coerce (- (getf sv :voice-since) epoch) 'double-float) -1.0d5)
           :fade (sv--since fade now 0.9d0 epoch)
-          :level (coerce (getf sv :voice-level) 'double-float)
-          :until (max 0.0d0 sw-until v-until))))
+          :level (coerce (getf sv :voice-level) 'double-float))))
 
 (defun sv--pct (value)
   (max 0.0d0 (min 100.0d0 (coerce (or value 0) 'double-float))))
@@ -295,7 +290,6 @@
                                    (sv--sky-box clear ox oy))
                        :windows (when key-id (list key-id))
                        :clock (getf context :epoch)
-                       :until (getf motion :until)
                        :opaque t))))
 
 (defun sv--flow-surface (look sv motion context key-id clear)
@@ -332,7 +326,6 @@
                                      (sv--sky-box clear 0 0))
                        :windows win-ids
                        :clock (getf context :epoch)
-                       :until (getf motion :until)
                        :reach 200))))
 
 (defun rail-spiral-v2-refined--draw (look context)

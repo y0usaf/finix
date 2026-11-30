@@ -377,7 +377,7 @@
         notification-shader = "${./shaders/spiral-v2-notify.glsl}";
       };
       lisp = ./lisp/rail-spiral-v2-refined.lisp;
-      description = "TOMOE // SUPER SPIRAL v2-refined, always cosmic whatever the mode: an opaque backdrop shader of deep-space void, twinkling stars and a sea of spiral galaxies, a hero galaxy under the focused card and a crimson cape streaming behind it, and a column of deck galaxies down the 72 px seam, one per card, the focused one larger and marked by a crimson Kamina chevron facing its column. Frameless live telemetry floats in the sky above the deck -- CPU and memory, the clock and date round a crimson chevron over a plasma hairline, GPU and VRAM, each reading over a 2 px gauge sliver -- with the deck count at the foot of the seam, and the same row fills a bar strip when the rail is placed on an edge. Cards are sharp and frameless: the focused one wears a cel-plasma aura, cyan rim and Kamina crest, the others a dark rule, a wide shadow and a dim tint, and a focus change throws a plasma arc from the old card to the new one and surges the whole sky for about two seconds. Bolo's voice drives the STT overdrive: a vortex at the seam, voice bars beside the crest and a BOLO mark in the telemetry. Notifications become a sharp obsidian Spiral toast with a crimson slash, a cyan rim and a corner flare.";
+      description = "TOMOE // SUPER SPIRAL v2-refined, always cosmic whatever the mode: an opaque backdrop shader of deep-space void, twinkling stars and a sea of spiral galaxies, a hero galaxy under the focused card, and a column of deck galaxies down the 72 px seam, one per card, the focused one larger and marked by a crimson Kamina chevron facing its column. Frameless live telemetry floats in the sky above the deck -- CPU and memory, the clock and date round a crimson chevron over a plasma hairline, GPU and VRAM, each reading over a 2 px gauge sliver -- with the deck count at the foot of the seam, and the same row fills a bar strip when the rail is placed on an edge. Cards are sharp and frameless: the focused one wears a cel-plasma aura, cyan rim and Kamina crest, the others a dark rule, a wide shadow and a dim tint, and a focus change throws a plasma arc from the old card to the new one and surges the whole sky for about two seconds. Bolo's voice drives the STT overdrive: a vortex at the seam, voice bars beside the crest and a BOLO mark in the telemetry. Notifications become a sharp obsidian Spiral toast with a crimson slash, a cyan rim and a corner flare.";
     }
     {
       name = "radiant-kinetic";
@@ -3470,6 +3470,9 @@ in {
         }
         // whenTomoeKnows "sound-pause-after" {
           sound-pause-after = 5;
+        }
+        // whenTomoeKnows "shader-hold" {
+          shader-hold = 0;
         }
         // lib.optionalAttrs config.hardware.nvidia.enable {wait-for-frame-completion = true;}
         // {

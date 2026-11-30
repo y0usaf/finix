@@ -152,11 +152,11 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float surge, float voice, inout ve
     }
 }
 
-void drawKaminaCrestAndVoice(vec2 px, vec4 rect, float surge, float voice, inout vec3 rgb, inout float a) {
+void drawKaminaCrest(vec2 px, vec4 rect, float surge, float voice, inout vec3 rgb, inout float a) {
     float cx = (rect.x + rect.z) * 0.5;
     float topY = rect.y - 16.0;
     vec2 rel = px - vec2(cx, topY);
-    if (abs(rel.x) >= 160.0 || rel.y >= 16.0 || rel.y <= -46.0) return;
+    if (abs(rel.x) >= 48.0 || rel.y >= 16.0 || rel.y <= -46.0) return;
 
     vec2 mp = vec2(abs(rel.x), rel.y);
     float s = mix(0.84, 1.15, surge) + 0.10 * voice;
@@ -172,22 +172,6 @@ void drawKaminaCrestAndVoice(vec2 px, vec4 rect, float surge, float voice, inout
         vec3 vCol = mix(vec3(1.05, 0.08, 0.17), vec3(1.48, 0.22, 0.30), smoothstep(6.0, -14.0, rel.y));
         over(rgb, a, disp(vec3(0.006, 0.005, 0.018)), mInk * 0.94);
         over(rgb, a, disp(vCol), mFill);
-    }
-
-    if (voice > 0.05) {
-        float spacing = 14.0;
-        float idx = floor((rel.x + spacing * 0.5) / spacing);
-        if (abs(idx) >= 3.0 && abs(idx) <= 9.0) {
-            float cellX = rel.x - idx * spacing;
-            float env = exp(-(abs(idx) - 3.0) * 0.34);
-            float hBar = (5.0 + 18.0 * env * (0.42 + 0.58 * abs(sin(iTime * 12.0 + idx * 1.2)))) * voice;
-            float bd = boxSDF(vec2(cellX, rel.y - 4.0), vec4(-2.6, -hBar, 2.6, 0.0));
-            float mF = 1.0 - smoothstep(-0.5, 0.5, bd);
-            float mG = exp(-max(bd, 0.0) * 0.35) * 0.42;
-            vec3 bCol = mix(vec3(0.22, 1.55, 1.42), vec3(1.25, 0.14, 0.24), smoothstep(6.0, 9.0, abs(idx)));
-            rgb += glow(bCol * mG);
-            over(rgb, a, disp(bCol), mF);
-        }
     }
 }
 
@@ -297,7 +281,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             vec3 rimCol = mix(vec3(0.28, 1.45, 1.38), vec3(1.25, 1.95, 1.88), 1.0 - smoothstep(0.0, 1.2, dF));
             over(rgb, a, disp(rimCol), 1.0 - smoothstep(1.2, 2.4, dF));
         }
-        drawKaminaCrestAndVoice(p, fr, surge, v, rgb, a);
+        drawKaminaCrest(p, fr, surge, v, rgb, a);
     }
 
     vec4 sky = vec4(D(13), D(14), D(15), D(16));
