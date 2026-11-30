@@ -3891,6 +3891,7 @@ section.tn-pane > .tn-body > .tn-glow {
 }
 :root:not(#dawn) .sf-chat-reader.sf-main {
 	--rd-measure: var(--grok-measure);
+	--omp-bot-top: 51px;
 	gap: 0;
 	padding: 0 0 24px;
 	background: var(--sand-bg-chrome);
@@ -3997,8 +3998,7 @@ section.tn-pane > .tn-body > .tn-glow {
 	margin-top: 0;
 }
 :root:not(#dawn) .sf-chat-reader [data-role^='omp.bot.top.'] {
-	position: sticky;
-	top: 0;
+	position: relative;
 	z-index: 3;
 	align-self: center;
 	width: auto;
@@ -4011,7 +4011,6 @@ section.tn-pane > .tn-body > .tn-glow {
 	border-radius: 9999px;
 	background: var(--sand-bg-elevated);
 	box-shadow: var(--sand-shadow-inline);
-	translate: -72px 0;
 }
 :root:not(#dawn) .sf-chat-reader [data-role^='omp.bot.top.'] > [data-role^='omp.bot.avatar.'] {
 	width: 24px;

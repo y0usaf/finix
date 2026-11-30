@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/src/ui/shell/shell.ts b/packages/coding-agent/src/ui/shell/shell.ts
-index 8a69bf3..036eb9d 100644
+index 8a69bf3..ba823de 100644
 --- a/packages/coding-agent/src/ui/shell/shell.ts
 +++ b/packages/coding-agent/src/ui/shell/shell.ts
 @@ -21,6 +21,8 @@ import {
@@ -11,7 +11,7 @@ index 8a69bf3..036eb9d 100644
  	type Host,
  	type HostOptions,
  	type KeyEvent,
-@@ -38,6 +40,38 @@ import type { TranscriptScroll } from "@oh-my-pi/pi-tui/term/backend";
+@@ -38,6 +40,39 @@ import type { TranscriptScroll } from "@oh-my-pi/pi-tui/term/backend";
  import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
  import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
  
@@ -21,6 +21,7 @@ index 8a69bf3..036eb9d 100644
 +	readonly order?: number;
 +	readonly main?: NativeNodesTransform;
 +	readonly dock?: NativeNodesTransform;
++	readonly layer?: NativeNodesTransform;
 +}
 +interface NativeSurfaceHookRegistry {
 +	list: readonly NativeSurfaceHook[];
@@ -50,7 +51,7 @@ index 8a69bf3..036eb9d 100644
  let terminalStylesLoaded = false;
  /**
   * Register every terminal look on first terminal-renderer start. Native Tern
-@@ -131,11 +165,29 @@ export class Shell {
+@@ -131,11 +166,34 @@ export class Shell {
  		const terminalDock = this.dock.terminalViews();
  		const nativeDock = this.dock.views(NATIVE_DOCK);
  		const nativeTail = this.dock.views(NATIVE_TAIL);
@@ -76,10 +77,15 @@ index 8a69bf3..036eb9d 100644
 +				for (const hook of hooks()) if (hook.dock) nodes = hook.dock(nodes);
 +				return nodes;
 +			};
++			const applyLayer: Accessor<readonly UiNode[]> = () => {
++				let nodes = this.overlays.nodes();
++				for (const hook of hooks()) if (hook.layer) nodes = hook.layer(nodes);
++				return nodes;
++			};
 +			return {
 +				main: () => (this.#native() ? [applyMain, nativeTail] : this.transcript.nodes),
 +				dock: () => (this.#native() ? applyDock : terminalDock),
-+				layer: this.overlays.nodes,
++				layer: () => (this.#native() ? applyLayer : this.overlays.nodes),
 +			};
 +		});
  	}
