@@ -214,11 +214,8 @@ function messagesIn(data: string): Logged[] {
 	return out;
 }
 
-function transcript(turn: Turn, step: number, more: (step: number) => string): string {
-	let messages: Logged[] = [];
-	try {
-		messages = messagesIn(fs.readFileSync(turn.file, "utf8"));
-	} catch {}
+function transcript(sessions: string, turn: Turn, step: number, more: (step: number) => string): string {
+	const messages = messagesIn(within(sessions, turn.file)?.toString("utf8") ?? "");
 	const end = Math.min(turn.to ?? messages.length, messages.length);
 	const steps = end - turn.from;
 	if (steps <= 0) return "The raw turn is gone from disk.";
@@ -244,6 +241,34 @@ function lstat(file: string): fs.Stats | undefined {
 	}
 }
 
+function rooted(bot: string | undefined): string | undefined {
+	if (!BOTS || !bot || !NAME.test(bot)) return undefined;
+	try {
+		const dir = path.join(BOTS, bot);
+		const real = fs.realpathSync(dir);
+		return fs.lstatSync(dir).isDirectory() && real === path.join(fs.realpathSync(BOTS), bot) ? real : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function sessionsOf(root: string | undefined): string | undefined {
+	const dir = root && path.join(root, "sessions");
+	return dir && lstat(dir)?.isDirectory() ? dir : undefined;
+}
+
+function within(root: string, file: string): Buffer | undefined {
+	let fd: number | undefined;
+	try {
+		fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+		return fs.fstatSync(fd).isFile() && fs.realpathSync(`/proc/self/fd/${fd}`).startsWith(`${root}/`) ? fs.readFileSync(fd) : undefined;
+	} catch {
+		return undefined;
+	} finally {
+		if (fd !== undefined) fs.closeSync(fd);
+	}
+}
+
 function names(dir: string): string[] {
 	try {
 		return fs.readdirSync(dir);
@@ -255,6 +280,7 @@ function names(dir: string): string[] {
 function sources(sessions: string, session: string, time: number): string[] {
 	const found: { file: string; own: boolean; late: boolean; mtime: number }[] = [];
 	for (const at of [path.join(sessions, "archive"), sessions]) {
+		if (!lstat(at)?.isDirectory()) continue;
 		for (const name of names(at)) {
 			const stat = name.endsWith(".jsonl") ? lstat(path.join(at, name)) : undefined;
 			if (!stat?.isFile()) continue;
@@ -281,13 +307,8 @@ function located(sessions: string, message: Message): Turn | undefined {
 	}
 	const mark = `"timestamp":${message.time}`;
 	for (const file of sources(sessions, message.session, message.time)) {
-		let data: Buffer;
-		try {
-			data = fs.readFileSync(file);
-		} catch {
-			continue;
-		}
-		if (data.indexOf(mark) < 0) continue;
+		const data = within(sessions, file);
+		if (!data || data.indexOf(mark) < 0) continue;
 		let from = 0;
 		const messages = messagesIn(data.toString("utf8"));
 		const talks = (k: number) => entriesOf(messages[k]).some((entry) => entry.kind === "talk");
@@ -412,7 +433,7 @@ class Reader {
 			if (!message) return [{ type: "text", text: `No message ${id}.` }];
 			const turn = this.turn(message);
 			if (step !== undefined) {
-				return [{ type: "text", text: turn ? transcript(turn, step, (at) => this.call(id, at)) : `Line ${id} has no raw turn in this bot's sessions.` }];
+				return [{ type: "text", text: turn ? transcript(this.sessions as string, turn, step, (at) => this.call(id, at)) : `Line ${id} has no raw turn in this bot's sessions.` }];
 			}
 			const link = turn ? `\nRaw turn: ${this.call(id, 0)}` : "";
 			const out: ToolBlock[] = [{ type: "text", text: `${redact(`${id}+1|${line(message)}`)}${link}` }];
@@ -440,7 +461,7 @@ class Reader {
 
 export default function optchat(pi: ExtensionAPI): void {
 	const z = pi.zod;
-	const own = new Reader(STORE, undefined, BOT ? path.join(path.dirname(STORE.dir), "sessions") : undefined);
+	const own = new Reader(STORE, undefined, sessionsOf(rooted(BOT)));
 	const readers = new Map<string, Reader>();
 	let enabled = false;
 	let snap: Snapshot | undefined;
@@ -457,11 +478,12 @@ export default function optchat(pi: ExtensionAPI): void {
 
 	function reader(bot: string | undefined): Reader | string {
 		if (!bot || bot === BOT) return own;
-		const dir = BOTS && !bot.startsWith(".") && !bot.includes("/") ? path.join(BOTS, bot, "optchat") : undefined;
-		if (dir === undefined || !fs.existsSync(path.join(dir, "view.json"))) return `No bot named ${bot} keeps a memory.`;
+		const root = rooted(bot);
+		const dir = root && path.join(root, "optchat");
+		if (!dir || !fs.existsSync(path.join(dir, "view.json"))) return `No bot named ${bot} keeps a memory.`;
 		let found = readers.get(dir);
 		if (found === undefined) {
-			found = new Reader(open(dir), bot, path.join(BOTS as string, bot, "sessions"));
+			found = new Reader(open(dir), bot, sessionsOf(root));
 			readers.set(dir, found);
 		}
 		return found;

@@ -67,9 +67,11 @@ const wren = bot(
 	[
 		{ kind: "talk", text: "borrowed", time: hour(15, 26), session: "01a1f425-lloyd" },
 		{ kind: "work", text: "escape", time: hour(16, 0), session: `01a1f425-wren.${path.join("..", "..", "..", "Lloyd", "sessions", lloyd.base, "Probe")}` },
+		{ kind: "work", text: "linked helper", time: hour(16, 0), session: "01a1f425-wren.Probe" },
 	],
 );
 fs.symlinkSync(lloyd.archive, path.join(wren.dir, "sessions", "archive", "x_01a1f425-lloyd.1.jsonl"));
+fs.symlinkSync(path.join(lloyd.dir, "sessions", lloyd.base), path.join(wren.dir, "sessions", "x_01a1f425-wren"));
 
 const digest = () => crypto.createHash("sha256").update(fs.readFileSync(lloyd.archive)).digest("hex");
 const before = digest();
@@ -132,11 +134,29 @@ const own = await zoom({ id: 1, n: 1, bot: "Wren" });
 want(JSON.stringify(link(own)) === JSON.stringify({ id: 1, n: 1, step: 0, bot: "Wren" }), "another bot's line links within that bot", own);
 const wrenTurn = await zoom(link(own));
 want(wrenTurn.startsWith("0|talk: [call eval:") && /\n1\|eval: \[error, 50 characters in 2 lines; output omitted, raw stays on disk\]\n/.test(wrenTurn) && !wrenTurn.includes("a.md") && !wrenTurn.includes("Steam"), "Wren's turn comes from Wren's own sessions, a failed call recalled by status alone", wrenTurn);
-for (const id of [2, 3]) {
-	const got = await zoom({ id, n: 1, bot: "Wren" });
-	want(!got.includes("Raw turn") && (await zoom({ id, n: 1, step: 0, bot: "Wren" })).includes("no raw turn"), "Wren's lines never resolve into Lloyd's sessions, through a symlink or a helper name", got);
-}
+const unlinked = async (what: string) => {
+	for (const id of [2, 3, 4]) {
+		const got = await zoom({ id, n: 1, bot: "Wren" });
+		want(!got.includes("Raw turn") && (await zoom({ id, n: 1, step: 0, bot: "Wren" })).includes("no raw turn"), `Wren's lines never resolve into Lloyd's sessions, ${what}`, got);
+	}
+};
+await unlinked("through a symlinked file, a symlinked helper directory or a helper name");
+const swap = async (link: string, target: string, check: () => Promise<void>) => {
+	fs.renameSync(link, `${link}.kept`);
+	fs.symlinkSync(target, link);
+	await check();
+	fs.unlinkSync(link);
+	fs.renameSync(`${link}.kept`, link);
+};
+await swap(path.join(wren.dir, "sessions", "archive"), path.join(lloyd.dir, "sessions", "archive"), () => unlinked("through a symlinked archive"));
+await swap(wren.dir, lloyd.dir, async () => {
+	for (const id of [0, 1, 2, 3, 4]) for (const step of [undefined, 0]) {
+		const got = await zoom({ id, n: 1, step, bot: "Wren" });
+		want(got.startsWith("No bot named Wren"), "a bots/Wren symlink to bots/Lloyd is no bot at all", got);
+	}
+});
 want((await zoom({ id: 0, n: 1, bot: "../Lloyd" })).startsWith("No bot"), "bot names cannot climb out of the bots directory", "");
+want((await zoom(link(done))) === turn && (await zoom(link(asked))) === whole && (await zoom(link(own))) === wrenTurn, "Lloyd's and Wren's own recall are unchanged after the links come and go", "");
 
 for (const text of seen) for (const secret of secrets) want(!text.includes(secret), "no zoom output carries a credential", text);
 want(digest() === before && fs.readFileSync(lloyd.archive, "utf8").includes(secrets[1]) && fs.readFileSync(lloyd.archive, "utf8").includes(bare), "the raw session stays untouched on disk", "");
