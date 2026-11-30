@@ -50,8 +50,23 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         over(rgb, a, glowCol, g);
     }
 
+    bool day = D(12) > 0.5;
+    if (day) {
+        rimCol = urgent ? vec3(0.88, 0.16, 0.28) : vec3(0.05, 0.56, 0.66);
+        glowCol = urgent ? vec3(0.92, 0.24, 0.34) : vec3(0.08, 0.64, 0.72);
+        flare = vec3(0.06, 0.78, 0.76);
+        rgb = vec3(0.0);
+        a = 0.0;
+        if (d > 0.0) {
+            float shade = exp(-max(d - 1.0 * s, 0.0) / (7.0 * s)) * 0.22 * drawn;
+            over(rgb, a, vec3(0.05, 0.14, 0.26), shade);
+            float g = exp(-d / (2.8 * s)) * (0.28 + 0.32 * pulse) * drawn;
+            over(rgb, a, glowCol, g);
+        }
+    }
+
     float body = 1.0 - smoothstep(-0.5, 0.5, d);
-    over(rgb, a, vec3(0.024, 0.027, 0.071), body * 0.918);
+    over(rgb, a, day ? vec3(0.94, 0.97, 1.0) : vec3(0.024, 0.027, 0.071), body * (day ? 0.94 : 0.918));
 
     float rim = (1.0 - smoothstep(0.5 * s, 1.2 * s, abs(d + 0.5 * s))) * drawn;
     over(rgb, a, mix(rimCol, flare, pulse * 0.7), rim * 0.86);
@@ -69,12 +84,5 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float tickA = (1.0 - smoothstep(0.5, 1.5, abs(p.y - box.y) / s)) * step(box.z - 18.0 * s, p.x) * step(p.x, box.z + s);
     float tickB = (1.0 - smoothstep(0.5, 1.5, abs(p.x - box.z) / s)) * step(box.y - s, p.y) * step(p.y, box.y + 14.0 * s);
     over(rgb, a, flare, max(tickA, tickB) * drawn);
-
-    if (D(12) > 0.5) {
-        if (a > 1e-4) rgb = svDay(rgb / a) * a;
-        float shade = (d > 0.0) ? exp(-max(d - 1.0 * s, 0.0) / (7.0 * s)) * 0.20 * drawn : 0.0;
-        rgb += vec3(0.04, 0.07, 0.10) * shade * (1.0 - a);
-        a += shade * (1.0 - a);
-    }
     fragColor = vec4(rgb, a) * vis;
 }

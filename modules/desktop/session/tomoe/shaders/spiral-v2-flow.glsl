@@ -346,9 +346,6 @@ const ivec2 GIDX[12] = ivec2[](ivec2(0, 6), ivec2(6, 2), ivec2(8, 6), ivec2(14, 
                                ivec2(28, 7), ivec2(35, 3), ivec2(38, 9), ivec2(47, 7), ivec2(54, 2), ivec2(56, 3));
 
 vec2 gOrig = vec2(0.0);
-float gInk = 0.0;
-float gPocket = 0.0;
-vec3 gInkDay = vec3(0.0);
 
 float n8(vec2 v) {
     v = abs(v);
@@ -512,12 +509,14 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float dScr, float dOth, float base
         float midZone = smoothstep(4.0, 9.0, d) * smoothstep(4.0, 10.0, pField);
         float voidCut = smoothstep(0.515, 0.545, voidNoise) * midZone * (1.0 - vEnv) * (1.0 - inner);
 
-        vec3 voidCol = vec3(0.005, 0.004, 0.020);
+        float day = svDayMix(63);
+        pCol = mix(pCol, pCol * vec3(0.55, 0.84, 0.88), day * 0.42);
+        vec3 voidCol = mix(vec3(0.005, 0.004, 0.020), vec3(0.024, 0.14, 0.24), day);
         vec2 sloc = fract(px * 0.16) - 0.5;
         if (hash21(floor(px * 0.16) + 73.1) > 0.83) {
-            voidCol += vec3(0.36, 1.45, 1.32) * exp(-dot(sloc, sloc) * 30.0);
+            voidCol += vec3(0.36, 1.45, 1.32) * exp(-dot(sloc, sloc) * 30.0) * (1.0 - 0.45 * day);
         }
-        pCol = mix(pCol, voidCol, voidCut * 0.94);
+        pCol = mix(pCol, voidCol, voidCut * mix(0.94, 0.65, day));
 
         vec2 speckLoc = fract(px * 0.14) - 0.5;
         if (hash21(floor(px * 0.14) + 13.9) > 0.90) {
@@ -537,9 +536,6 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float dScr, float dOth, float base
             inkCol *= (0.82 + 0.36 * tNz) * (1.0 + 0.9 * wLocal + 0.6 * ign + 0.8 * tick);
             pCol = mix(pCol, inkCol, ink);
             mBody = max(mBody, ink);
-            gInk = max(gInk, ink * weight);
-            gPocket = max(gPocket, core * weight);
-            gInkDay = mix(vec3(0.02, 0.13, 0.17), vec3(0.0, 0.42, 0.40), clamp(0.15 + 0.7 * wLocal + 0.5 * ign + 0.8 * tick + 0.5 * (tNz - 0.5), 0.0, 1.0));
         }
         float outerRim = (1.0 - smoothstep(0.0, 4.0, pField)) * mBody;
         pCol += orbTint(vEnv, energy) * outerRim * (0.45 + 0.55 * energy + 0.35 * ign) * gGain;
@@ -555,31 +551,31 @@ void drawSideKaminaCrest(vec2 px, vec2 gc, float face, float baseSurge, float vE
     float scale = max(D(17), 0.25);
     float along = (px.y - gc.y) / scale;
     float outD = (px.x - gc.x) / (face * scale) + GLYPH_C;
-    if (abs(along) >= 78.0 || outD <= -8.0 || outD >= 62.0) return;
+    if (abs(along) >= 78.0 || outD <= -12.0 || outD >= 58.0) return;
 
     vec2 mp = vec2(abs(along), outD);
     float lit = clamp(0.20 + 1.10 * vNow + 0.45 * vSwell + 0.20 * vEnv + 1.10 * ign, 0.0, 2.0);
     float s = mix(0.96, 1.02, baseSurge) + 0.05 * vNow + 0.04 * ign;
-    vec2 p0 = vec2(0.0, 3.5 * s);
-    vec2 p1 = vec2(35.0 * s, 23.0 * s);
-    vec2 p2 = vec2(15.5 * s, 5.5 * s);
-    vec2 p3 = vec2(0.0, 12.2 * s);
+    vec2 p0 = vec2(0.0, -1.5 * s);
+    vec2 p1 = vec2(35.0 * s, 18.0 * s);
+    vec2 p2 = vec2(15.5 * s, 0.5 * s);
+    vec2 p3 = vec2(0.0, 7.2 * s);
     float dV = min(sdTriangle(mp, p0, p1, p2), sdTriangle(mp, p0, p2, p3));
 
-    float win = (1.0 - smoothstep(58.0, 78.0, abs(along))) * (1.0 - smoothstep(46.0, 62.0, outD)) * smoothstep(-8.0, -2.0, outD);
+    float win = (1.0 - smoothstep(58.0, 78.0, abs(along))) * (1.0 - smoothstep(42.0, 58.0, outD)) * smoothstep(-12.0, -5.0, outD);
     float dOut = max(dV, 0.0);
     win *= (D(14) > 0.5) ? smoothstep(3.0 * scale, 16.0 * scale, abs(px.x - D(15))) : 1.0;
+    float day = svDayMix(63);
     float flareCov = exp(-dOut / (2.2 + 2.6 * lit)) * clamp(0.18 + 0.42 * lit, 0.0, 0.85) * win;
     over(rgb, a, disp(vec3(0.95, 0.07, 0.16) * (0.55 + 0.35 * lit)), flareCov * weight);
     float haloW = exp(-dOut / (8.0 + 8.0 * lit));
     float haloK = clamp(haloW * (0.35 + 0.30 * lit), 0.0, 0.85) * weight * win;
     vec3 haloRgb = rgb;
     float haloA = a;
-    over(haloRgb, haloA, vec3(1.0, 0.78, 0.83), haloK * 0.7);
-    float day = svDayMix(63);
+    over(haloRgb, haloA, vec3(0.06, 0.16, 0.30), haloK * 0.32);
     rgb = mix(rgb * mix(vec3(1.0), vec3(1.0, 0.50, 0.56), haloK), haloRgb, day);
     a = mix(a, haloA, day);
-    rgb += glow(vec3(0.42, 0.03, 0.08) * haloW * (0.15 + 0.55 * lit)) * weight * win;
+    rgb += glow(vec3(0.42, 0.03, 0.08) * haloW * (0.15 + 0.55 * lit)) * weight * win * (1.0 - 0.55 * day);
 
     float mInk = 1.0 - smoothstep(1.6, 2.8, dV);
     float mFill = 1.0 - smoothstep(-0.6, 0.6, dV);
@@ -615,26 +611,6 @@ void drawFocusedFrame(vec2 p, vec4 rect, vec2 orig, float dRect, float dOth, flo
     }
 }
 
-vec3 svHero(vec2 p, vec4 fr, vec2 orig) {
-    vec2 hs = (fr.zw - fr.xy) * 0.5;
-    vec2 gc = vec2(mix(fr.x, fr.z, 0.46), min(fr.w + 88.0, orig.y + iResolution.y - 14.0));
-    vec2 rel = p - gc;
-    float c = cos(-0.042), s = sin(-0.042);
-    vec2 rp = vec2(c * rel.x + s * rel.y, -s * rel.x + c * rel.y);
-    float rx = max(hs.x * 1.48, 490.0);
-    float r = length(rp / vec2(rx, 48.0));
-    if (r > 2.15) return vec3(0.0);
-    float disc = exp(-r * 2.45) * 0.73;
-    float core = exp(-r * r * 24.0) * 2.4 + exp(-r * 6.0) * 0.75;
-    float eq = exp(-abs(rp.y) / 6.0) * exp(-abs(rp.x) / (rx * 0.82)) * 1.35;
-    return vec3(1.12, 0.96, 1.32) * core + vec3(0.32, 0.36, 0.96) * (disc * 0.9 + eq * 0.72) + vec3(0.14, 0.10, 0.44) * exp(-r * 1.35) * 0.16;
-}
-
-vec4 svOut(vec3 rgb, float a, vec3 under) {
-    vec4 o = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
-    float day = svDayMix(63);
-    return day > 0.001 ? mix(o, svDayOverlay(o.rgb, o.a, under), day) : o;
-}
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 orig = vec2(D(0), D(1));
@@ -697,7 +673,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             float flare = exp(-pow((s - (sweepFront(e) - 0.5 * SW_B)) * ext / 12.0, 2.0)) * (1.0 - e) * smoothstep(0.0, 0.08, u);
             rgb += glow(orbTint(0.0, 1.0) * flare * exp(-edgeIn / 2.2) * 1.4);
         }
-        fragColor = svOut(rgb, a, vec3(0.0));
+        fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
         return;
     }
 
@@ -710,10 +686,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         if (oldIn > 0.001 && edgeIn < 5.0) {
             over(rgb, a, disp(vec3(0.32, 1.35, 1.28)), exp(-edgeIn / 1.25) * 0.42 * oldIn);
         }
-        fragColor = svOut(rgb, a, vec3(0.0));
+        fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
         return;
     }
 
+    float dayMode = svDayMix(63);
     for (int i = 0; i < 8; i++) {
         if (!winShown(i)) continue;
         vec4 r = winRect(i, orig);
@@ -722,8 +699,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         else if (hasO && i == oIdx) dimW = 1.0 - wOld;
         if (dimW <= 0.001) continue;
         float d = boxSDF(p, r);
-        over(rgb, a, vec3(0.0), exp(-d * 0.048) * 0.62 * dimW);
-        if (d < 2.2) over(rgb, a, disp(vec3(0.07, 0.08, 0.15)), (1.0 - smoothstep(1.1, 1.9, d)) * dimW);
+        over(rgb, a, mix(vec3(0.0), vec3(0.05, 0.13, 0.26), dayMode), exp(-d * 0.048) * mix(0.62, 0.32, dayMode) * dimW);
+        if (d < 2.2) over(rgb, a, mix(disp(vec3(0.07, 0.08, 0.15)), vec3(0.18, 0.38, 0.56), dayMode), (1.0 - smoothstep(1.1, 1.9, d)) * dimW);
     }
 
     if (hasO && wOld > 0.001) drawFocusedFrame(p, orr, orig, dO, otherDist(p, orig, oIdx), baseSurge, vEnv, vNow, vSwell, 0.0, sampleAt, sampleDt, wOld, rgb, a);
@@ -775,14 +752,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         jn = max(jn, cw * exp(-0.5 * dot(q, q)));
     }
     rgb = kneeCap(rgb, jn);
-    vec4 lit = svOut(rgb, a, hasF ? disp(svHero(p, fr, orig)) : vec3(0.0));
-    rgb = lit.rgb;
-    a = lit.a;
-    float dayInk = svDayMix(63);
-    if (dayInk > 0.001 && gPocket + gInk > 0.001) {
-        over(rgb, a, svDayAt(vec3(0.0), 0.60), gPocket * dayInk * 0.92);
-        over(rgb, a, gInkDay, gInk * dayInk);
-    }
+
     if (cw > 0.001) drawSideKaminaCrest(p, gc, face, baseSurge, vEnv, vNow, vSwell, ign * smoothstep(0.03, 0.30, dtSw), glintPos, cw, rgb, a);
 
     if (D(14) > 0.5) {

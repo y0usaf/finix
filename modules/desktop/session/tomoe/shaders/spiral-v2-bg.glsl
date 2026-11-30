@@ -350,6 +350,154 @@ vec3 encodeSrgb(vec3 c) {
     return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
+vec3 renderDaySky(vec2 px, float voiceSwell) {
+    vec2 uv = px / max(iResolution.xy, vec2(1.0));
+    float y = clamp(uv.y, 0.0, 1.0);
+    vec3 zenith = vec3(0.08, 0.34, 0.78);
+    vec3 midSky = vec3(0.26, 0.62, 0.94);
+    vec3 horizon = vec3(0.76, 0.91, 0.99);
+    vec3 sky = mix(zenith, midSky, smoothstep(0.0, 0.56, y));
+    sky = mix(sky, horizon, smoothstep(0.48, 1.0, y));
+
+    vec2 rayP = rot2(-0.42) * (uv - vec2(0.28, -0.10));
+    float rays = 0.5 + 0.5 * sin(rayP.x * 18.0 + fbm(vec2(rayP.x * 3.5, iTime * 0.02)) * 2.4);
+    rays = pow(rays, 3.0) * smoothstep(1.0, 0.10, y) * smoothstep(0.0, 0.25, y);
+    sky += vec3(0.14, 0.22, 0.26) * rays * (0.38 + 0.14 * voiceSwell);
+
+    vec2 cUv1 = uv * vec2(2.6, 4.2) + vec2(iTime * 0.008, -0.15);
+    float c1 = fbm(cUv1 + vec2(fbm(cUv1 * 1.4) * 0.55, 0.0));
+    float bank1 = smoothstep(0.46, 0.76, c1) * smoothstep(0.10, 0.55, y);
+    float shade1 = smoothstep(0.42, 0.74, fbm(cUv1 + vec2(-0.08, 0.18)));
+    vec3 cloudCol1 = mix(vec3(0.54, 0.72, 0.90), vec3(0.97, 0.99, 1.0), smoothstep(0.25, 0.85, 1.0 - shade1 * 0.65));
+    sky = mix(sky, cloudCol1, bank1 * 0.72);
+
+    vec2 cUv2 = uv * vec2(4.4, 7.2) + vec2(-iTime * 0.012 + 3.1, 0.4);
+    float c2 = fbm(cUv2);
+    float bank2 = smoothstep(0.54, 0.82, c2) * smoothstep(0.35, 0.92, y);
+    vec3 cloudCol2 = mix(vec3(0.70, 0.84, 0.96), vec3(1.0, 1.0, 1.0), smoothstep(0.48, 0.84, c2));
+    sky = mix(sky, cloudCol2, bank2 * 0.62);
+
+    float mist = smoothstep(0.68, 1.0, y);
+    sky = mix(sky, vec3(0.86, 0.95, 1.0), mist * 0.45);
+    return sky;
+}
+
+vec3 renderDayHero(vec2 px, vec4 rect, float surge, float voiceSwell) {
+    vec2 hs = (rect.zw - rect.xy) * 0.5;
+    vec2 gCenter = vec2(mix(rect.x, rect.z, 0.46), min(rect.w + 88.0, iResolution.y - 14.0));
+    vec2 rel = px - gCenter;
+    vec2 rp = rot2(-0.042) * rel;
+
+    float rx = max(hs.x * 1.48, 490.0) * (1.0 + 0.08 * surge + 0.05 * voiceSwell);
+    float ry = mix(46.0, 60.0, surge) + 6.0 * voiceSwell;
+
+    vec2 dp = vec2(rp.x / rx, rp.y / ry);
+    float r = length(dp);
+    if (r > 2.2) return vec3(0.0);
+
+    float theta = atan(dp.y, dp.x);
+    float spin = iTime * 0.40;
+    float arm = 0.5 + 0.5 * cos(2.0 * theta - log(r + 0.04) * 4.2 + spin);
+    float ribbon = exp(-r * 2.2) * pow(arm, 1.6) * (0.28 + 0.22 * surge + 0.16 * voiceSwell);
+    float core = exp(-r * r * 14.0) * (0.42 + 0.22 * surge + 0.18 * voiceSwell);
+    float streak = exp(-abs(rp.y) / (7.0 + 2.5 * surge)) * exp(-abs(rp.x) / (rx * 0.85)) * (0.26 + 0.14 * surge);
+    return vec3(0.24, 0.86, 0.84) * ribbon + vec3(0.82, 0.98, 0.99) * (core + streak * 0.65);
+}
+
+void applySeamThreadDay(vec2 px, float vEnv, float vNow, float vSwell, float sampleAt, float sampleDt, float dtSw, bool started, vec2 sdir, inout vec3 col) {
+    if (D(10) < 0.5) return;
+    float scale = max(D(15), 0.25);
+    float seamX = D(11);
+    float seamMidY = D(12);
+    float seamTop = D(13);
+    float seamBot = D(14);
+    if (abs(px.x - seamX) > 84.0 * scale) return;
+
+    int bc = int(floor(D(16) + 0.5));
+    float beadHx = 24.0 * scale;
+    float beadHy = 26.0 * scale;
+    float beadR = 8.0 * scale;
+    float halfLen = max(0.5 * (seamBot - seamTop), 1.0);
+
+    float endMask = smoothstep(0.0, 26.0 * scale, px.y - seamTop) * smoothstep(0.0, 26.0 * scale, seamBot - px.y);
+    float node = endMask;
+    float dBeadMin = 1e5;
+    float nearBeadY = seamMidY;
+    for (int i = 0; i < 6; i++) {
+        if (i >= bc) break;
+        float by = D(17 + i);
+        if (by < -1e4) continue;
+        node = min(node, smoothstep(beadHy - 2.0 * scale, beadHy + 16.0 * scale, abs(px.y - by)));
+        float db = sdRBox(px, vec2(seamX, by), vec2(beadHx, beadHy), beadR);
+        if (db < dBeadMin) {
+            dBeadMin = db;
+            nearBeadY = by;
+        }
+    }
+
+    float dy = abs(px.y - seamMidY);
+    float tw = vEnv * voiceWave(dy / (1550.0 * scale), sampleAt, sampleDt);
+    float pk = switchPacket(px.y, seamMidY, halfLen, scale, dtSw, started, sdir);
+    float coreMask = smoothstep(0.0, 6.0 * scale, dy - 5.0 * scale);
+
+    float dxs = px.x - seamX;
+    float yClamped = clamp(px.y, seamTop + 8.0 * scale, seamBot - 8.0 * scale);
+    float dThread = length(vec2(dxs, px.y - yClamped));
+    float flow = smoothstep(0.55, 1.0, 0.5 + 0.5 * sin(dy * (0.045 / scale) - iTime * 2.2));
+
+    float energy = clamp(0.45 + 0.16 * flow + 0.75 * tw + 0.14 * vEnv + 0.85 * pk, 0.0, 1.0);
+    float coreLine = exp(-(dThread * dThread) / (2.2 * scale * scale)) * energy;
+    float softGlow = exp(-dThread / (7.5 * scale)) * (0.18 + 0.08 * flow + 0.36 * tw + 0.08 * vSwell + 0.42 * pk);
+    vec3 threadCol = mix(vec3(0.04, 0.46, 0.62), vec3(0.04, 0.72, 0.60), clamp(tw * 1.1 + pk * 0.6, 0.0, 1.0));
+    vec3 coreTint = mix(vec3(0.02, 0.34, 0.48), vec3(0.06, 0.78, 0.66), clamp(tw + pk * 0.5, 0.0, 1.0));
+    col = mix(col, threadCol, clamp(softGlow, 0.0, 0.65));
+    col = mix(col, coreTint, clamp(coreLine, 0.0, 0.92));
+
+    float amp = (2.6 + 2.8 * vSwell + 1.0 * vEnv + 2.2 * pk) * scale;
+    float hk = 6.2831853 / (96.0 * scale);
+    float hph = dy * hk - iTime * 2.6;
+    float strandGain = (0.18 + 0.46 * vSwell + 0.28 * tw + 0.55 * pk) * node * coreMask;
+    if (strandGain > 0.002 && abs(dxs) < amp + 6.0 * scale && px.y > seamTop && px.y < seamBot) {
+        for (int j = 0; j < 2; j++) {
+            float ph = hph + float(j) * 3.14159265;
+            float off = amp * sin(ph);
+            float facing = 0.5 + 0.5 * cos(ph);
+            float dS = dxs - off;
+            float strand = exp(-(dS * dS) / (0.9 * scale * scale)) * (0.25 + 0.75 * facing);
+            col = mix(col, vec3(0.03, 0.60, 0.48), clamp(strand * strandGain, 0.0, 0.88));
+        }
+    }
+
+    vec2 cp = (px - vec2(seamX, seamMidY)) / scale;
+    float cr = length(cp);
+    if (cr < 62.0) {
+        float dotR = 3.8 + 1.4 * vEnv + 4.2 * vNow;
+        float dotCore = 1.0 - smoothstep(dotR - 1.0, dotR + 0.8, cr);
+        float dotHalo = exp(-cr / (8.5 + 8.0 * vNow)) * (0.34 + 0.42 * vEnv + 0.52 * vNow);
+        vec3 dotTint = mix(vec3(0.04, 0.54, 0.66), vec3(0.04, 0.78, 0.62), clamp(vEnv * 0.4 + vNow * 0.8, 0.0, 1.0));
+        col = mix(col, dotTint, clamp(dotHalo, 0.0, 0.72));
+        if (started && dtSw < 0.7) {
+            float ru = clamp(dtSw / 0.5, 0.0, 1.0);
+            float rr = mix(5.0, 50.0, 1.0 - (1.0 - ru) * (1.0 - ru));
+            float ringFade = smoothstep(0.0, 0.05, dtSw) * (1.0 - smoothstep(0.25, 0.65, dtSw));
+            col = mix(col, vec3(0.04, 0.76, 0.68), clamp(exp(-abs(cr - rr) / 2.4) * ringFade * 0.75, 0.0, 0.85));
+        }
+        col = mix(col, vec3(0.94, 1.0, 0.99), dotCore);
+    }
+
+    if (dBeadMin < 28.0 * scale) {
+        float mFill = 1.0 - smoothstep(-0.8 * scale, 0.8 * scale, dBeadMin);
+        float bWave = vEnv * voiceWave(abs(nearBeadY - seamMidY) / (1550.0 * scale), sampleAt, sampleDt);
+        float bPk = switchPacket(nearBeadY, seamMidY, halfLen, scale, dtSw, started, sdir);
+        float lit = clamp(bWave + 0.9 * bPk, 0.0, 1.4);
+        vec3 glassBg = mix(vec3(0.88, 0.95, 0.99), vec3(0.76, 0.96, 0.95), clamp(lit * 0.45, 0.0, 0.55));
+        col = mix(col, glassBg, mFill * 0.82);
+        float mRim = exp(-abs(dBeadMin) / (1.1 * scale)) * (0.42 + 0.42 * lit + 0.08 * vEnv);
+        vec3 rimCol = mix(vec3(0.06, 0.48, 0.64), vec3(0.04, 0.76, 0.64), clamp(lit * 1.1, 0.0, 1.0));
+        col = mix(col, rimCol, clamp(mRim, 0.0, 0.90));
+    }
+}
+
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 px = vec2(fragCoord.x, iResolution.y - fragCoord.y);
     float dtSw = iTime - D(0);
@@ -368,43 +516,55 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float g = clamp(0.18 + 0.14 * swEnv + 0.06 * vEnv + 0.70 * vSwell, 0.0, 1.0);
     float surge = 1.0 - pow(1.0 - g, 2.0);
 
-    vec3 col = renderCosmicVoid(px) + renderGalaxySea(px, vSwell);
-
+    float day = svDayMix(53);
     bool hasRect = iWindowCount > 0 && iWindow[0].z > 1.0 && iWindow[0].w > 1.0;
+    vec4 rect = vec4(0.0);
     if (hasRect) {
         vec4 w = iWindow[0];
         float top = iResolution.y - (w.y + w.w);
-        vec4 rect = vec4(w.x, top, w.x + w.z, top + w.w);
+        rect = vec4(w.x, top, w.x + w.z, top + w.w);
         vec4 prevRect = vec4(D(23), D(24), D(25), D(26));
         if (switching && prevRect.x > -1e4 && prevRect.z > prevRect.x + 1.0) {
             rect = mix(prevRect, rect, swEase);
         }
-        col += renderHeroGalaxy(px, rect, surge, vSwell);
-    }
-
-    vec3 lit = col;
-    float orbCore = 0.0;
-    applySeamThread(px, vEnv, vNow, vSwell, sampleAt, sampleDt, dtSw, started, sdir, col, orbCore);
-    if (D(10) > 0.5) {
-        float scale = max(D(15), 0.25);
-        vec2 q = (px - vec2(D(11), D(12))) / (vec2(30.0, 120.0) * scale);
-        float jn = exp(-0.5 * dot(q, q));
-        vec3 add = max(col - lit, vec3(0.0));
-        float pk = max(max(add.r, add.g), add.b);
-        if (pk > 0.75 && jn > 0.001) {
-            float capped = 0.75 + 0.45 * (1.0 - exp(-(pk - 0.75) / 0.45));
-            col = lit + add * mix(1.0, capped / pk, jn);
-        }
-        col = mix(col, vec3(0.92, 1.36, 1.38) * 1.1, orbCore);
     }
 
     vec2 uv = fragCoord / max(iResolution.xy, vec2(1.0));
     vec2 vp = (uv - 0.5) * vec2(1.0, 1.08);
-    col *= clamp(1.0 - dot(vp, vp) * 0.18, 0.82, 1.0);
 
-    vec3 srgb = encodeSrgb(animeTonemap(max(col, vec3(0.0))));
-    float day = svDayMix(53);
-    if (day > 0.001) srgb = mix(srgb, svDay(srgb), day);
+    vec3 nightSrgb = vec3(0.0);
+    if (day < 0.999) {
+        vec3 col = renderCosmicVoid(px) + renderGalaxySea(px, vSwell);
+        if (hasRect) col += renderHeroGalaxy(px, rect, surge, vSwell);
+        vec3 lit = col;
+        float orbCore = 0.0;
+        applySeamThread(px, vEnv, vNow, vSwell, sampleAt, sampleDt, dtSw, started, sdir, col, orbCore);
+        if (D(10) > 0.5) {
+            float scale = max(D(15), 0.25);
+            vec2 q = (px - vec2(D(11), D(12))) / (vec2(30.0, 120.0) * scale);
+            float jn = exp(-0.5 * dot(q, q));
+            vec3 add = max(col - lit, vec3(0.0));
+            float pk = max(max(add.r, add.g), add.b);
+            if (pk > 0.75 && jn > 0.001) {
+                float capped = 0.75 + 0.45 * (1.0 - exp(-(pk - 0.75) / 0.45));
+                col = lit + add * mix(1.0, capped / pk, jn);
+            }
+            col = mix(col, vec3(0.92, 1.36, 1.38) * 1.1, orbCore);
+        }
+        col *= clamp(1.0 - dot(vp, vp) * 0.18, 0.82, 1.0);
+        nightSrgb = encodeSrgb(animeTonemap(max(col, vec3(0.0))));
+    }
+
+    vec3 daySrgb = vec3(0.0);
+    if (day > 0.001) {
+        vec3 dCol = renderDaySky(px, vSwell);
+        if (hasRect) dCol = clamp(dCol + renderDayHero(px, rect, surge, vSwell), 0.0, 1.0);
+        applySeamThreadDay(px, vEnv, vNow, vSwell, sampleAt, sampleDt, dtSw, started, sdir, dCol);
+        dCol *= clamp(1.0 - dot(vp, vp) * 0.06, 0.94, 1.0);
+        daySrgb = clamp(dCol, 0.0, 1.0);
+    }
+
+    vec3 srgb = mix(nightSrgb, daySrgb, day);
     float n1 = hash21(fragCoord + fract(iTime) * 37.0);
     float n2 = hash21(fragCoord + 19.3 + fract(iTime) * 13.0);
     srgb += (n1 - n2) * (1.0 / 255.0);
