@@ -30,7 +30,9 @@ const GOLDFISH = "Ask a Goldfish instead";
 const EXPLAIN = "Explain with more context";
 const EXPLAIN_CAP = 2;
 const QUESTION_MAX = 500;
-const HARNESS = [{ label: "Continue", detail: "keep working; approves no push, switch or external action" }, { label: "Redirect", detail: "send the instructions below instead" }, { label: "Stop" }];
+const HARNESS = [{ label: "Continue", detail: "keep working; approves no push, switch or external action" }, { label: "Stop" }];
+const REDIRECT = "Redirect";
+const REDIRECT_HINT = "Other… sends what you type as your next message instead.";
 const NUDGE = "You ended this turn without asking the user anything. End it now with exactly one ask call (kind decision or approval) that puts the next decision to the user; text alone does not end the turn.";
 const CONTINUE_NOTE = "The user picked Continue on the harness form. It approves no push, switch or external action; ask for those with an approval ask first.";
 const EXPLAIN_PROMPT = "Explain your last message with more context, then end with exactly one ask.";
@@ -82,7 +84,7 @@ const said = (message: AgentMessage | undefined): string => {
 	return Array.isArray(content) ? content.flatMap(c => (c?.type === "text" && typeof c.text === "string" ? [c.text] : [])).join("\n").trim() : "";
 };
 
-function formHtml(item: Item, extra = ""): string {
+function formHtml(item: Item): string {
 	const radios = [
 		...item.options.map((o, i) => [`opt:${i}`, `${o.label}${i === item.recommended ? " (recommended)" : ""}${o.detail ? ` — ${o.detail}` : ""}`, i === item.recommended && item.ask !== "approval"]),
 		["ask:goldfish", GOLDFISH, false],
@@ -90,7 +92,7 @@ function formHtml(item: Item, extra = ""): string {
 	] as [string, string, boolean][];
 	const intro = [item.ask === "approval" ? "Approval needed." : "", item.context ?? ""].filter(Boolean).map(p => `<p>${escape(p)}</p>`).join("");
 	const inputs = radios.map(([v, l, c]) => `<label><input type="radio" name="choice" value="${v}"${c ? " checked" : ""}> ${escape(l)}</label>`).join("");
-	return `<form>${intro}<fieldset><legend>${escape(item.question)}</legend>${inputs}</fieldset>${extra}</form>`;
+	return `<form>${intro}<fieldset><legend>${escape(item.question)}</legend>${inputs}</fieldset></form>`;
 }
 
 export default function askInbox(pi: ExtensionAPI): void {
@@ -269,17 +271,15 @@ export default function askInbox(pi: ExtensionAPI): void {
 		form?.abort();
 		const controller = new AbortController();
 		form = controller;
-		let item = create({ kind: "question", status: "pending", ask: "decision", question, options: HARNESS, recommended: null });
-		const extra = `<p><label>Redirect instructions <input type="text" name="redirect"></label></p>`;
+		let item = create({ kind: "question", status: "pending", ask: "decision", question, options: HARNESS, recommended: null, context: REDIRECT_HINT });
 		const now = () => new Date().toISOString();
-		const answer = (choice: number | null, label: string, more?: string) => write({ ...item, status: "answered", answer: { by: "user", choice, label, ...(more ? { text: more } : {}), ts: now() } });
+		const answer = (choice: number | null, label: string | undefined, more?: string) => write({ ...item, status: "answered", answer: { by: "user", choice, ...(label ? { label } : {}), ...(more ? { text: more } : {}), ts: now() } });
 		let note: string | undefined;
 		while (!controller.signal.aborted) {
-			const shown = note ? { ...item, context: note } : item;
-			const result = await ctx.ui.formDialog!(formHtml(shown, extra), { signal: controller.signal }).catch(() => undefined);
+			const shown = note ? { ...item, context: `${REDIRECT_HINT} ${note}` } : item;
+			const result = await ctx.ui.formDialog!(formHtml(shown), { signal: controller.signal }).catch(() => undefined);
 			if (!result || result.timedOut || controller.signal.aborted) break;
-			const choice = typeof result.data.choice === "string" ? result.data.choice : "";
-			const redirect = typeof result.data.redirect === "string" ? result.data.redirect.trim() : "";
+			const choice = typeof result.data.choice === "string" ? result.data.choice.trim() : "";
 			if (choice === "ask:goldfish") {
 				try {
 					const verdict = await goldfish(item, ctx, controller.signal);
@@ -297,26 +297,26 @@ export default function askInbox(pi: ExtensionAPI): void {
 				await pi.sendUserMessage(EXPLAIN_PROMPT, { deliverAs: "followUp" });
 				break;
 			}
-			const index = choice.startsWith("opt:") ? Number(choice.slice(4)) : -1;
-			const typed = index === 1 ? redirect : index === -1 ? choice.trim() : "";
-			if (index === 0) {
+			if (choice === "opt:0") {
 				answer(0, HARNESS[0]!.label);
 				continuing = true;
 				await pi.sendUserMessage("continue", { deliverAs: "followUp" }).catch(error => {
 					continuing = false;
 					throw error;
 				});
-			} else if (index === 2) {
-				answer(2, HARNESS[2]!.label);
-			} else if (typed) {
-				answer(1, HARNESS[1]!.label, typed);
-				await pi.sendUserMessage(typed, { deliverAs: "followUp" });
+			} else if (choice === "opt:1") {
+				answer(1, HARNESS[1]!.label);
+			} else if (choice && !choice.startsWith("opt:")) {
+				answer(null, REDIRECT, choice);
+				await pi.sendUserMessage(choice, { deliverAs: "followUp" });
 			} else {
-				note = "Redirect needs instructions.";
+				note = "Pick an option or type instructions under Other….";
 				continue;
 			}
 			break;
 		}
+		const typed = controller.signal.reason;
+		if (typeof typed === "string" && items.get(item.id)?.status === "pending") answer(null, undefined, typed);
 		if (form === controller) form = undefined;
 	}
 
@@ -339,8 +339,8 @@ export default function askInbox(pi: ExtensionAPI): void {
 		return { message: { customType: "ask-gate", content: CONTINUE_NOTE, display: false } };
 	});
 
-	pi.on("input", () => {
-		form?.abort();
+	pi.on("input", event => {
+		form?.abort(event.text);
 	});
 
 	pi.on("session_shutdown", () => {
