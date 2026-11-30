@@ -401,6 +401,10 @@
               (coerce (- pulse epoch) 'double-float)
               -1d6))))
 
+(defun notif-thread--rail-look (snapshot)
+  (let ((theme (state-value snapshot :rail-theme)))
+    (and theme (boundp '+rail-themes+) (getf (symbol-value '+rail-themes+) theme))))
+
 (defun notif-thread--until (entry epoch)
   (let* ((born (getf entry :born))
          (pulse (getf entry :pulse))
@@ -420,7 +424,8 @@
     (snapshot state event)
   (let* ((now (thread-design--now))
          (epoch (thread-design--epoch now))
-         (mode (state-value snapshot :theme-mode :dark))
+         (look (notif-thread--rail-look snapshot))
+         (mode (or (getf look :notification-mode) (state-value snapshot :theme-mode :dark)))
          (outputs (context snapshot :outputs))
          (service (service-state snapshot :notifications))
          (raw-notifs (and (getf service :available)
@@ -608,7 +613,7 @@
                                            :placement :world
                                            :exclusive-zone 0
                                            :slide t
-                                           :background (list :shader +notification-thread--shader+
+                                           :background (list :shader (or (getf look :notification-shader) +notification-thread--shader+)
                                                              :data (notif-thread--shader-data entry mode scale pad epoch)
                                                              :clock epoch
                                                              :until (notif-thread--until entry epoch)))
