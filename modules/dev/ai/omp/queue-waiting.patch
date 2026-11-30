@@ -39,7 +39,7 @@ index 784f564..314ce6d 100644
  	 * The marker's click and `app.ask.waiting`: the ask on screen takes the keys if one is open and
  	 * unanswered; otherwise the oldest waiting ask opens with the keys. The composer's draft stays as it is.
 diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
-index eba77c7..4783736 100644
+index eba77c7..f6e1ade 100644
 --- a/packages/coding-agent/src/modes/controllers/input-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
 @@ -20,6 +20,7 @@ import { parseFileSlashInvocation, renderFileSlashCommand } from "../../extensib
@@ -66,7 +66,7 @@ index eba77c7..4783736 100644
  			["app.stt.toggle", () => void this.ctx.handleSTTToggle()],
  			["app.live.toggle", () => void this.ctx.handleLiveCommand()],
  			["app.clipboard.copyLine", () => this.handleCopyCurrentLine()],
-@@ -1136,9 +1139,129 @@ export class InputController {
+@@ -1136,9 +1139,135 @@ export class InputController {
  		return { text, images, imageLinks };
  	}
  
@@ -102,6 +102,11 @@ index eba77c7..4783736 100644
 +	 * for the running turn: what Enter did before `busySubmit: followUp`. Idle, it does nothing.
 +	 */
 +	async sendQueuedNow(): Promise<void> {
++		// The band shows the viewed chat's queue; with an agent focused, steering main's queue would act on unseen messages.
++		if (this.ctx.focusedAgentId) {
++			this.ctx.showStatus("Send now with an empty draft works in the main chat only");
++			return;
++		}
 +		if (!this.ctx.session.isStreaming) return;
 +		const { steering, followUp } = this.ctx.session.clearQueue();
 +		const entries = [...steering, ...followUp];
@@ -183,7 +188,8 @@ index eba77c7..4783736 100644
 +			return;
 +		}
 +		this.ctx.locallySubmittedUserSignatures.delete(`${taken.text}\u0000${taken.images?.length ?? 0}`);
-+		this.#restoreEntriesToEditor([taken]);
++		// As Alt+Up: a main-chat follow-up comes back as `=>` shorthand, so Enter queues it again rather than steering.
++		this.#restoreEntriesToEditor([taken], { queued: this.#restoresAsQueued({ ...taken, queue: "followUp" }) });
 +		this.ctx.showStatus("Restored queued message to editor");
 +	}
 +
@@ -196,7 +202,7 @@ index eba77c7..4783736 100644
  			// The composer resets its text before calling onSubmit, so this is normally empty;
  			// different editor text after an await below is a newer draft.
  			const draftText = this.ctx.composer.text();
-@@ -1458,10 +1581,11 @@ export class InputController {
+@@ -1458,10 +1587,11 @@ export class InputController {
  				// (a user-role `message_start` event) leaves any draft the user has
  				// typed since queuing intact. Same protection as #783, applied to
  				// the streaming/queue path.
