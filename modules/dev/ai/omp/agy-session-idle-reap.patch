@@ -1,15 +1,17 @@
+diff --git a/packages/ai/src/providers/antigravity-cli.ts b/packages/ai/src/providers/antigravity-cli.ts
+index dce6f6f2fc..b7c34e6d3f 100644
 --- a/packages/ai/src/providers/antigravity-cli.ts
 +++ b/packages/ai/src/providers/antigravity-cli.ts
-@@ -6,7 +6,7 @@
-  */
+@@ -7,7 +7,7 @@
  import * as path from "node:path";
  import type { Effort } from "@oh-my-pi/pi-catalog/effort";
+ import * as AIError from "../error";
 -import type { Context, Model, StreamFunction, StreamOptions } from "../types";
 +import type { Context, Model, ProviderSessionState, StreamFunction, StreamOptions } from "../types";
  import { AssistantMessageEventStream } from "../utils/event-stream";
  import { agyGeminiDir } from "./antigravity-cli/binary";
  import { agyCredentialKey, agyCredentialVersion, stageAgyCredentials } from "./antigravity-cli/credentials";
-@@ -26,6 +26,7 @@
+@@ -27,6 +27,7 @@ interface RetainedHost {
  }
  
  const implicitSessions = new Map<string, RetainedHost>();
@@ -17,7 +19,7 @@
  const IDLE_MS = 5 * 60_000;
  
  /** Streams one assistant step while retaining agy's unfinished turn across tool results. */
-@@ -67,8 +68,14 @@
+@@ -72,8 +73,14 @@ async function runStep(
  	if (sessions) {
  		const existing = sessions.get(key);
  		const host = existing instanceof AgyHost ? existing : new AgyHost(directory);
@@ -33,7 +35,7 @@
  		return;
  	}
  
-@@ -118,3 +125,23 @@
+@@ -123,3 +130,23 @@ function retireWhenIdle(key: string, entry: RetainedHost): void {
  	}, IDLE_MS);
  	entry.idle.unref();
  }

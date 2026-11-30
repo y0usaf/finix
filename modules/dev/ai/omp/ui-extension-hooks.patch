@@ -1,0 +1,112 @@
+diff --git a/packages/coding-agent/src/ui/shell/shell.ts b/packages/coding-agent/src/ui/shell/shell.ts
+index 8a69bf3..036eb9d 100644
+--- a/packages/coding-agent/src/ui/shell/shell.ts
++++ b/packages/coding-agent/src/ui/shell/shell.ts
+@@ -21,6 +21,8 @@ import {
+ 	createRoot,
+ 	createSurface,
+ 	effect,
++	onCleanup,
++	resolveChildren,
+ 	type Host,
+ 	type HostOptions,
+ 	type KeyEvent,
+@@ -38,6 +40,38 @@ import type { TranscriptScroll } from "@oh-my-pi/pi-tui/term/backend";
+ import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+ import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
+ 
++type NativeNodesTransform = (nodes: readonly UiNode[]) => readonly UiNode[];
++interface NativeSurfaceHook {
++	readonly key: string;
++	readonly order?: number;
++	readonly main?: NativeNodesTransform;
++	readonly dock?: NativeNodesTransform;
++}
++interface NativeSurfaceHookRegistry {
++	list: readonly NativeSurfaceHook[];
++	readonly listeners: Set<() => void>;
++	register(hook: NativeSurfaceHook): () => void;
++}
++const NATIVE_SURFACE_HOOKS = Symbol.for("finix.omp.nativeSurfaceHooks");
++
++function nativeSurfaceRegistry(): NativeSurfaceHookRegistry {
++	const g = globalThis as Record<symbol, NativeSurfaceHookRegistry | undefined>;
++	return (g[NATIVE_SURFACE_HOOKS] ??= {
++		list: [],
++		listeners: new Set(),
++		register(hook: NativeSurfaceHook) {
++			this.list = [...this.list.filter(h => h.key !== hook.key), hook].sort(
++				(a, b) => (a.order ?? 0) - (b.order ?? 0),
++			);
++			for (const fn of this.listeners) fn();
++			return () => {
++				this.list = this.list.filter(h => h !== hook);
++				for (const fn of this.listeners) fn();
++			};
++		},
++	});
++}
++
+ let terminalStylesLoaded = false;
+ /**
+  * Register every terminal look on first terminal-renderer start. Native Tern
+@@ -131,11 +165,29 @@ export class Shell {
+ 		const terminalDock = this.dock.terminalViews();
+ 		const nativeDock = this.dock.views(NATIVE_DOCK);
+ 		const nativeTail = this.dock.views(NATIVE_TAIL);
+-		this.surface = createSurface(() => ({
+-			main: () => (this.#native() ? [this.transcript.nativeNodes, nativeTail] : this.transcript.nodes),
+-			dock: () => (this.#native() ? nativeDock : terminalDock),
+-			layer: this.overlays.nodes,
+-		}));
++		const reg = nativeSurfaceRegistry();
++		this.surface = createSurface(() => {
++			const hooks = signal<readonly NativeSurfaceHook[]>(reg.list);
++			const syncHooks = () => hooks.set(reg.list);
++			reg.listeners.add(syncHooks);
++			onCleanup(() => reg.listeners.delete(syncHooks));
++			const nativeDockNodes = resolveChildren(nativeDock);
++			const applyMain: Accessor<readonly UiNode[]> = () => {
++				let nodes = this.transcript.nativeNodes();
++				for (const hook of hooks()) if (hook.main) nodes = hook.main(nodes);
++				return nodes;
++			};
++			const applyDock: Accessor<readonly UiNode[]> = () => {
++				let nodes = nativeDockNodes();
++				for (const hook of hooks()) if (hook.dock) nodes = hook.dock(nodes);
++				return nodes;
++			};
++			return {
++				main: () => (this.#native() ? [applyMain, nativeTail] : this.transcript.nodes),
++				dock: () => (this.#native() ? applyDock : terminalDock),
++				layer: this.overlays.nodes,
++			};
++		});
+ 	}
+ 
+ 	/** Whether Tern renders the UI natively (reactive; false until started). */
+diff --git a/packages/coding-agent/src/ui/transcript/tool-block.tsx b/packages/coding-agent/src/ui/transcript/tool-block.tsx
+index 6cfb7ec..8b3a53e 100644
+--- a/packages/coding-agent/src/ui/transcript/tool-block.tsx
++++ b/packages/coding-agent/src/ui/transcript/tool-block.tsx
+@@ -472,7 +472,10 @@ export class ToolCall {
+ 			presentation: () => {
+ 				const presentation = this.#presentation();
+ 				// A concise row the user unfolds (Ctrl+O, or natively) opens into its full card.
+-				if (this.#expanded() || (presentation === "concise" && this.#fold() === false)) return "full";
++				const compactExpandable =
++					presentation === "concise" ||
++					(typeof presentation === "object" && (presentation.compact.rows?.length ?? 0) === 0);
++				if (this.#expanded() || (compactExpandable && this.#fold() === false)) return "full";
+ 				return presentation;
+ 			},
+ 			activity: () => this.activity(),
+@@ -707,7 +710,7 @@ export function toolNodeProps(input: ToolNodeInput): ToolNodeProps {
+ 						target: head?.target,
+ 						targetKind: head?.targetKind,
+ 					}),
+-		...(concise
++		...(concise || compactSpec?.label !== undefined
+ 			? {}
+ 			: {
+ 					lang: head?.lang,

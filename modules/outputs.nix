@@ -13,9 +13,7 @@ inputs: let
         ./dev/ai/omp/clipboard-paste-deadline.patch
         ./dev/ai/omp/composer-cost-brief.patch
         ./dev/ai/omp/eval-internal-read-no-inline.patch
-        ./dev/ai/omp/agy-roster-rotation.patch
         ./dev/ai/omp/agy-notice-fallback.patch
-        ./dev/ai/omp/antigravity-neon-roster.patch
         ./dev/ai/omp/prompt-ablate-guards.patch
         ./dev/ai/omp/instant-send.patch
         ./dev/ai/omp/fallback-fit-provider-usage.patch
@@ -28,11 +26,11 @@ inputs: let
         ./dev/ai/omp/eval-only-nested-tools.patch
         ./dev/ai/omp/mcp-reliability.patch
         ./dev/ai/omp/agy-checkpoint-and-replay-budget.patch
+        ./dev/ai/omp/ui-extension-hooks.patch
       ];
     postPatch =
       (old.postPatch or "")
       + ''
-        substituteInPlace packages/coding-agent/scripts/compile-binary.ts --replace-fail 'chunks/[name]-[hash].[ext]' 'chunks/[dir]/[name]-[hash].[ext]'
         prompts=packages/coding-agent/src/prompts
         for f in \
           advisor/active-repo-watchdog.md \
@@ -63,34 +61,34 @@ inputs: let
         done
         for f in advisor/context-files.md system/project-prompt.md; do
           cat > "$prompts/$f" <<'EOF'
-        {{#each contextFiles}}
-        {{content}}
+        {% for contextFile in contextFiles %}
+        {{ contextFile.content }}
 
-        {{/each}}
+        {% endfor %}
         EOF
         done
         grep -q 'agent: inputs.agentSystemPrompt' packages/coding-agent/src/task/executor.ts
         cat > "$prompts/system/subagent-system-prompt.md" <<'EOF'
-        {{#if agent}}{{agent}}
+        {% if agent %}{{agent}}
 
-        {{/if}}{{#if context}}{{context}}{{/if}}{{#if outputSchema}}
-        {{renderYieldSchema outputSchema}}{{/if}}
+        {% endif %}{% if context %}{{context}}{% endif %}{% if outputSchema %}
+        {{ outputSchema | yield_schema }}{% endif %}
         EOF
         cat > "$prompts/tools/ask.md" <<'EOF'
         Show the user one semantic HTML `<form>` (blocks until Submit/Cancel). No `<script>`, `<style>`, `style=`, or `<button>`/`type="submit"` (UI adds Submit/Cancel). Every control needs `name`; returns JSON `{"name": value}`. Wrap controls in `<label>`, group in `<fieldset><legend>`. Radio/checkbox groups auto-get "Other" (don't add one). Preselect recommendation with `checked`/`selected`/`value`.
         EOF
         cat > "$prompts/tools/bash.md" <<'EOF'
-        Run a bash command (`cwd` resets per call; `pty` for interactive programs; internal URIs work as paths; long output spills to `artifact://`).
-        {{#if asyncEnabled}}`async`: returns immediately, delivers result later (deadline {{defaultTimeoutSec}}s; `timeout: 0` disables).{{/if}}
-        {{#if hasLaunch}}Long-lived service: set `name` + `ready` (`log` regex and/or `port`).{{/if}}
-        {{#if autoBackgroundEnabled}}Calls >{{autoBackgroundSeconds}}s move to `bg_N` and deliver later; don't poll.{{/if}}
+        Run a bash command (`cwd` resets per call; `pty` for interactive programs; internal URIs work as paths; long output spills to `local://`).
+        {% if asyncEnabled %}`async`: returns immediately, delivers result later (deadline {{defaultTimeoutSec}}s; `timeout: 0` disables).{% endif %}
+        {% if hasLaunch %}Long-lived service: set `name` + `ready` (`log` regex and/or `port`).{% endif %}
+        {% if autoBackgroundEnabled %}Calls >{{autoBackgroundSeconds}}s move to `bg_N` and deliver later; don't poll.{% endif %}
         EOF
         cat > "$prompts/tools/eval.md" <<'EOF'
-        Persistent {{#if py}}Python{{/if}}{{#ifAll py js}}/{{/ifAll}}{{#if js}}JS{{/if}} cell (subagents have separate kernels; top-level `await` works).
-        {{#if py}}Builtins: `print`, `log`, `phase`, `env`, `read(path, offset?, limit?)`, `write(path, content)`, `output(*ids, format?, query?, offset?, limit?)`, `wait(handles, timeout?, raise_errors?)`, `sh(cmd, cwd?, timeout?)` (raises `ShellError`).{{/if}}
-        {{#if js}}Builtins: `print`, `log`, `phase`, `env`, `read`, `write`, `output`, `wait`, `sh`.{{/if}}
-        {{#if nestedTools}}Tools (`await tool.<name>(**kwargs)`; `tool.help(name?)`, `tool.schema(name)`): {{#each nestedTools}}`{{name}}`{{#unless @last}}, {{/unless}}{{/each}}.{{else}}{{#if toolNames}}Tools (`await tool.<name>(**kwargs)`): {{#each toolNames}}`{{this}}`{{#unless @last}}, {{/unless}}{{/each}}.{{/if}}{{/if}}
-        {{#if autoBackgroundEnabled}}Long cells move to background and deliver later.{{/if}}
+        Persistent {% if py %}Python{% endif %}{% if py and js %}/{% endif %}{% if js %}JS{% endif %} cell (subagents have separate kernels; top-level `await` works).
+        {% if py %}Builtins: `print`, `log`, `phase`, `env`, `read(path, offset?, limit?)`, `write(path, content)`, `output(*ids, format?, query?, offset?, limit?)`, `wait(handles, timeout?, raise_errors?)`, `sh(cmd, timeout?)` (raises `ShellError`).{% endif %}
+        {% if js %}Builtins: `print`, `log`, `phase`, `env`, `read`, `write`, `output`, `wait`, `sh`.{% endif %}
+        {% if nestedTools %}Tools (`await tool.<name>(**kwargs)`; `tool.help(name?)`, `tool.schema(name)`): {% for nestedTool in nestedTools sep ", " %}`{{ nestedTool.name }}`{% endfor %}.{% else %}{% if toolNames %}Tools (`await tool.<name>(**kwargs)`): {% for toolName in toolNames sep ", " %}`{{ toolName }}`{% endfor %}.{% endif %}{% endif %}
+        {% if autoBackgroundEnabled %}Long cells move to background and deliver later.{% endif %}
         EOF
         cat > "$prompts/tools/task-async-contract.md" <<'EOF'
         IDs return immediately; results arrive as follow-up messages. Never poll.
@@ -98,11 +96,11 @@ inputs: let
         cat > "$prompts/tools/task.md" <<'EOF'
         Spawn subagents in `tasks[]` in parallel (IDs return immediately; results arrive later; never poll). Helpers start blank: put shared background in `context` and per-helper goal/files/limits/done-check in `task`.
         - `agent`: omit for `{{defaultAgent}}`. `name`: CamelCase ≤32 chars. `solutionSpace`: openness hint.
-        {{#if evalToolsEnabled}}- `tools`: eval-defined tools (run in your kernel).{{/if}}
-        {{#if perCallModelEnabled}}- `model`: exact `provider/model-id` from {{#if perCallModelAdvertisement.allowlist.length}}{{#list perCallModelAdvertisement.allowlist join=", "}}`{{this}}`{{/list}}{{else}}configured models{{/if}}{{#unless perCallModelAdvertisement.parentModelWithheld}} or own model{{/unless}}.{{/if}}
+        {% if evalToolsEnabled %}- `tools`: eval-defined tools (run in your kernel).{% endif %}
+        {% if perCallModelEnabled %}- `model`: exact `provider/model-id` from {% if perCallModelAdvertisement.allowlist %}{{ perCallModelAdvertisement.allowlist | join("`, `") | wrap("`", "`") }}{% else %}configured models{% endif %}{% if not perCallModelAdvertisement.parentModelWithheld %} or own model{% endif %}.{% endif %}
         Agents:
-        {{#list agents join=""}}- `{{name}}`: {{description}}
-        {{/list}}
+        {% for agent in agents %}- `{{ agent.name }}`: {{ agent.description }}
+        {% endfor %}
         EOF
         cat > "$prompts/tools/write.md" <<'EOF'
         Create or overwrite a file (`archive.ext:member` writes into ZIP/tar/.asar; `db.sqlite:table[:key]` inserts/updates, empty deletes).
@@ -172,7 +170,11 @@ inputs: let
             ? { ...rawSchema, properties: Object.fromEntries(Object.entries(rawSchema.properties).map(([k, v]: [string, any]) => [k, v && typeof v === "object" && v.description ? { ...v, description: firstLine(v.description, 80) } : v])) }
             : rawSchema;"""
     assert old in s, "pi-extension.ts pattern not found"
-    open(p, "w").write(s.replace(old, new, 1))
+    s = s.replace(old, new, 1)
+    tui_imp = 'import { Text } from "@earendil-works/pi-tui";'
+    tui_rep = 'class Text { constructor(private s: string, _x?: number, _y?: number) {} invalidate() {} render() { return String(this.s).split("\\n"); } }'
+    assert tui_imp in s, "pi-extension.ts pi-tui import not found"
+    open(p, "w").write(s.replace(tui_imp, tui_rep, 1))
     EOF
   '';
   inputPackages =

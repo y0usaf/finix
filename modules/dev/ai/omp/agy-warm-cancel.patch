@@ -1,8 +1,8 @@
 diff --git a/packages/ai/src/providers/antigravity-cli/host.ts b/packages/ai/src/providers/antigravity-cli/host.ts
-index e75d617..bef8c2a 100644
+index 0f112aa2f5..e0301e18bb 100644
 --- a/packages/ai/src/providers/antigravity-cli/host.ts
 +++ b/packages/ai/src/providers/antigravity-cli/host.ts
-@@ -215,7 +215,14 @@ export class AgyHost implements ProviderSessionState {
+@@ -241,7 +241,14 @@ export class AgyHost implements ProviderSessionState {
  		this.#step = step;
  		const onAbort = () => {
  			step.aborted = true;
@@ -18,7 +18,7 @@ index e75d617..bef8c2a 100644
  		};
  		options.signal?.addEventListener("abort", onAbort, { once: true });
  		try {
-@@ -331,7 +338,11 @@ export class AgyHost implements ProviderSessionState {
+@@ -365,7 +372,11 @@ export class AgyHost implements ProviderSessionState {
  			}
  			await step.done.promise;
  		} catch (error) {

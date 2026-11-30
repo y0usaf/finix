@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/eval/js/shared/prelude.txt b/packages/coding-agent/src/eval/js/shared/prelude.txt
-index 804c74c..6d67b70 100644
+index cdedb2dae2..d516f3ee02 100644
 --- a/packages/coding-agent/src/eval/js/shared/prelude.txt
 +++ b/packages/coding-agent/src/eval/js/shared/prelude.txt
-@@ -134,6 +134,43 @@ if (!globalThis.__omp_js_prelude_loaded__) {
+@@ -133,6 +133,43 @@ if (!globalThis.__omp_js_prelude_loaded__) {
  		get(_target, prop) {
  			if (prop === "defined") return () => [...__tools.keys()];
  			if (prop === "undefine") return name => __tools.delete(name);
@@ -47,19 +47,19 @@ index 804c74c..6d67b70 100644
  			return async args => globalThis.__omp_call_tool__(prop, args ?? {});
  		},
 diff --git a/packages/coding-agent/src/eval/js/tool-bridge.ts b/packages/coding-agent/src/eval/js/tool-bridge.ts
-index 45de202..37da4a1 100644
+index cdf25cdbdf..71a5680946 100644
 --- a/packages/coding-agent/src/eval/js/tool-bridge.ts
 +++ b/packages/coding-agent/src/eval/js/tool-bridge.ts
-@@ -46,6 +46,7 @@ import type { JsStatusEvent } from "./shared/types";
- /** These tools await delegated subagents/jobs, not the cell runtime's own work. */
+@@ -49,6 +49,7 @@ import type { JsStatusEvent } from "./shared/types";
+ 
  const EVAL_TOOLS_LIST_BRIDGE_NAME = "__tools__";
  const EVAL_TOOL_DOC_BRIDGE_NAME = "__tool_doc__";
 +const EVAL_MCP_RECONNECT_BRIDGE_NAME = "__mcp_reconnect__";
  const INTERACTIVE_USER_TOOLS = new Set(["ask", "secret"]);
  
  const NO_REPLY_SINK =
-@@ -82,8 +83,12 @@ type ToolValue =
- 	| EvalWorkpoolResult
+@@ -85,8 +86,12 @@ type ToolValue =
+ 	| MCPNamespaceValue
  	| { items: EvalHandleSnapshot[] }
  	| { cancelled: boolean }
 -	| { tools: Array<{ name: string; label?: string; summary: string; description: string; parameters: unknown }> }
@@ -72,7 +72,7 @@ index 45de202..37da4a1 100644
  	| {
  			text: string;
  			details?: unknown;
-@@ -110,6 +115,13 @@ function getTool(session: ToolSession, name: string, args?: unknown): AgentTool
+@@ -113,6 +118,13 @@ function getTool(session: ToolSession, name: string, args?: unknown): AgentTool
  	if (session.getToolForEvalBridge && session.getToolByName?.(name)) {
  		throw new ToolError(`Tool is registered but not available in this session: ${name}`);
  	}
@@ -86,7 +86,7 @@ index 45de202..37da4a1 100644
  	throw new ToolError(`Unknown tool from js runtime: ${name}`);
  }
  
-@@ -134,6 +146,14 @@ export function renderEvalToolDoc(tool: AgentTool): string {
+@@ -137,6 +149,14 @@ export function renderEvalToolDoc(tool: AgentTool): string {
  	].join("\n");
  }
  
@@ -101,7 +101,7 @@ index 45de202..37da4a1 100644
  function listBridgeTools(session: ToolSession): Array<{ name: string; label?: string; summary: string; description: string; parameters: unknown }> {
  	const names = session.getEvalBridgeToolNames?.() ?? session.getAdvertisedEvalToolNames?.() ?? [];
  	const seen = new Set<string>();
-@@ -373,7 +393,30 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
+@@ -354,7 +374,30 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
  		return await runEvalWorkpool(args, options);
  	}
  	if (name === EVAL_TOOLS_LIST_BRIDGE_NAME) {
@@ -134,10 +134,10 @@ index 45de202..37da4a1 100644
  	if (name === EVAL_TOOL_DOC_BRIDGE_NAME) {
  		const targetName = isRecord(args) && typeof args.name === "string" ? args.name.trim() : "";
 diff --git a/packages/coding-agent/src/eval/py/prelude.py b/packages/coding-agent/src/eval/py/prelude.py
-index 6d4cf06..2454479 100644
+index 3d92451b65..ec05580530 100644
 --- a/packages/coding-agent/src/eval/py/prelude.py
 +++ b/packages/coding-agent/src/eval/py/prelude.py
-@@ -745,16 +745,28 @@ if "__omp_prelude_loaded__" not in globals():
+@@ -685,16 +685,28 @@ if "__omp_prelude_loaded__" not in globals():
                  return _ToolCallable(name).help()
              data = _bridge_call("__tools__", {})
              items = data.get("tools", []) if isinstance(data, dict) else []
@@ -170,11 +170,43 @@ index 6d4cf06..2454479 100644
              try:
                  return sorted(set(base + self.list()))
              except Exception:
+diff --git a/packages/coding-agent/src/mcp/host/stdio-upstream.ts b/packages/coding-agent/src/mcp/host/stdio-upstream.ts
+index 7959d0a67f..049ec0a1a6 100644
+--- a/packages/coding-agent/src/mcp/host/stdio-upstream.ts
++++ b/packages/coding-agent/src/mcp/host/stdio-upstream.ts
+@@ -432,6 +432,13 @@ export class StdioUpstream implements MCPTransport {
+ 
+ 	#onExit(exit: ChildExit): void {
+ 		this.#connected = false;
++		const stderr = this.stderrTail().trim();
++		const baseMessage =
++			exit.exitCode !== undefined
++				? `MCP subprocess exited with code ${exit.exitCode} before responding`
++				: exit.signal !== undefined
++					? `MCP subprocess was killed by signal ${exit.signal} before responding`
++					: "MCP subprocess closed stdout before responding";
+ 		const error = this.#closing
+ 			? new MCPTransportError({
+ 					transport: "stdio",
+@@ -444,12 +451,7 @@ export class StdioUpstream implements MCPTransport {
+ 					transport: "stdio",
+ 					stage: "receive",
+ 					failure: "eof",
+-					message:
+-						exit.exitCode !== undefined
+-							? `MCP subprocess exited with code ${exit.exitCode} before responding`
+-							: exit.signal !== undefined
+-								? `MCP subprocess was killed by signal ${exit.signal} before responding`
+-								: "MCP subprocess closed stdout before responding",
++					message: stderr ? `${baseMessage}\nstderr:\n${stderr}` : baseMessage,
+ 					retryable: false,
+ 					code: exit.exitCode ?? exit.signal,
+ 				});
 diff --git a/packages/coding-agent/src/mcp/manager.ts b/packages/coding-agent/src/mcp/manager.ts
-index 4fbd8a5..7c63c6a 100644
+index 9f27ae45a6..4c7cf34e85 100644
 --- a/packages/coding-agent/src/mcp/manager.ts
 +++ b/packages/coding-agent/src/mcp/manager.ts
-@@ -313,6 +313,8 @@ export interface MCPManagerApi {
+@@ -291,6 +291,8 @@ export interface MCPManagerApi {
  	addNotificationListener(listener: (serverName: string, method: string, params: unknown) => void): () => void;
  	/** Names of currently connected servers. */
  	getConnectedServers(): string[];
@@ -183,110 +215,23 @@ index 4fbd8a5..7c63c6a 100644
  	/** Cached resources/templates of one server. */
  	getServerResources(name: string): { resources: MCPResource[]; templates: MCPResourceTemplate[] } | undefined;
  	/** Wait until one server's resource catalog is loaded. */
-@@ -509,7 +511,7 @@ export class MCPManager implements MCPManagerApi {
- 	}
- 
- 	#emitConnectionStatus(event: McpConnectionStatusEvent): void {
--		if (event.type === "failed" && this.#startupServers.has(event.serverName)) {
-+		if (event.type === "failed") {
- 			this.#startupFailures.set(event.serverName, event.error);
- 		} else if (event.type === "connected") {
- 			this.#startupFailures.delete(event.serverName);
-@@ -1563,6 +1565,10 @@ export class MCPManager implements MCPManagerApi {
+@@ -1599,6 +1601,10 @@ export class MCPManager implements MCPManagerApi {
  		return Array.from(this.#connections.keys());
  	}
  
 +	getFailedServers(): Map<string, string> {
-+		return new Map(this.#startupFailures);
++		return new Map(this.#lastConnectErrors);
 +	}
 +
  	/**
  	 * Get all known server names (connected, connecting, or discovered).
  	 */
-@@ -1960,7 +1966,7 @@ export class MCPManager implements MCPManagerApi {
- 			const customTools = MCPTool.fromTools(connection, serverTools, reconnect, this.#observeToolCall(name));
- 			void this.toolCache?.set(name, config, serverTools);
- 			this.#replaceServerTools(name, customTools);
+@@ -1994,7 +2000,7 @@ export class MCPManager implements MCPManagerApi {
+ 		try {
+ 			const serverTools = await listTools(connection, { signal: scope.signal });
+ 			this.#publishServerTools(name, connection, serverTools);
 -			this.#notifyOwnerToolsChanged().catch(error => logger.debug("MCP tools-changed handler failed", { error }));
 +			await this.#notifyOwnerToolsChanged().catch(error => logger.debug("MCP tools-changed handler failed", { error }));
  			void this.#loadServerResourcesAndPrompts(name, connection);
  			return connection;
  		} catch (error) {
-diff --git a/packages/coding-agent/src/mcp/transports/stdio.ts b/packages/coding-agent/src/mcp/transports/stdio.ts
-index c101a05..f424dbd 100644
---- a/packages/coding-agent/src/mcp/transports/stdio.ts
-+++ b/packages/coding-agent/src/mcp/transports/stdio.ts
-@@ -566,6 +566,8 @@ export class StdioTransport implements MCPTransport {
- 	>();
- 	#connected = false;
- 	#readLoop: Promise<void> | null = null;
-+	#stderrLoop: Promise<void> | null = null;
-+	#stderrTail = "";
- 	/**
- 	 * Set from `resolveStdioSpawnCommand()`'s `detached` flag in `connect()`.
- 	 * Gates process-group signaling in `close()` — only a transport that
-@@ -634,8 +636,8 @@ export class StdioTransport implements MCPTransport {
- 		// Start reading stdout
- 		this.#readLoop = this.#startReadLoop();
- 
--		// Log stderr for debugging
--		this.#startStderrLoop();
-+		this.#stderrTail = "";
-+		this.#stderrLoop = this.#startStderrLoop();
- 	}
- 
- 	async #startReadLoop(): Promise<void> {
-@@ -671,16 +673,21 @@ export class StdioTransport implements MCPTransport {
- 					exitCode = proc.exitCode;
- 					signalCode = proc.signalCode;
- 				}
-+				if (this.#stderrLoop) {
-+					await waitForProcessExit(this.#stderrLoop, EXIT_SETTLE_MS);
-+				}
-+				const stderr = this.#stderrTail.trim();
-+				const baseMessage =
-+					exitCode !== null && exitCode !== undefined
-+						? `MCP subprocess exited with code ${exitCode} before responding`
-+						: signalCode
-+							? `MCP subprocess was killed by ${signalCode} before responding`
-+							: "MCP subprocess closed stdout before responding";
- 				closeError = new MCPTransportError({
- 					transport: "stdio",
- 					stage: "receive",
- 					failure: "eof",
--					message:
--						exitCode !== null && exitCode !== undefined
--							? `MCP subprocess exited with code ${exitCode} before responding`
--							: signalCode
--								? `MCP subprocess was killed by ${signalCode} before responding`
--								: "MCP subprocess closed stdout before responding",
-+					message: stderr ? `${baseMessage}\nstderr:\n${stderr}` : baseMessage,
- 					retryable: false,
- 					code: exitCode ?? signalCode ?? undefined,
- 				});
-@@ -696,16 +703,20 @@ export class StdioTransport implements MCPTransport {
- 		const decoder = new TextDecoder();
- 
- 		try {
--			while (this.#connected) {
-+			while (true) {
- 				const { done, value } = await reader.read();
- 				if (done) break;
--				// Log stderr but don't treat as error - servers use it for logging
- 				const text = decoder.decode(value, { stream: true });
--				if (text.trim()) {
--					// Could expose via onStderr callback if needed
--					// For now, silent - MCP spec says clients MAY capture/ignore
-+				if (text) {
-+					this.#stderrTail += text;
-+					if (this.#stderrTail.length > 4096) this.#stderrTail = this.#stderrTail.slice(-4096);
- 				}
- 			}
-+			const tail = decoder.decode();
-+			if (tail) {
-+				this.#stderrTail += tail;
-+				if (this.#stderrTail.length > 4096) this.#stderrTail = this.#stderrTail.slice(-4096);
-+			}
- 		} catch {
- 			// Ignore stderr read errors
- 		} finally {

@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/advisor/runtime.ts b/packages/coding-agent/src/advisor/runtime.ts
-index b2c3ed3..809f1d3 100644
+index 29194352d8..b0434a3693 100644
 --- a/packages/coding-agent/src/advisor/runtime.ts
 +++ b/packages/coding-agent/src/advisor/runtime.ts
-@@ -35,7 +35,7 @@ export interface AdvisorAgent {
+@@ -40,7 +40,7 @@ export interface AdvisorAgent {
  	 * turn `Agent.#runLoop` records on its internal state.
  	 */
  	rollbackTo?(count: number): void;
@@ -11,7 +11,7 @@ index b2c3ed3..809f1d3 100644
  }
  
  export interface AdvisorRuntimeHost {
-@@ -725,6 +725,27 @@ export class AdvisorRuntime {
+@@ -790,6 +790,27 @@ export class AdvisorRuntime {
  		this.#wakeAllWaiters();
  	}
  
@@ -39,7 +39,7 @@ index b2c3ed3..809f1d3 100644
  	/**
  	 * Re-align the delivered prefix with the primary transcript after an
  	 * in-place rewrite the advisor's own context already covers (the primary's
-@@ -1004,6 +1025,7 @@ export class AdvisorRuntime {
+@@ -1070,6 +1091,7 @@ export class AdvisorRuntime {
  			logger.debug("advisor context reset", { reason: "delivered-prefix-changed", lastCount: this.#lastCount });
  			this.#resetAdvisorContext(true, true);
  		}

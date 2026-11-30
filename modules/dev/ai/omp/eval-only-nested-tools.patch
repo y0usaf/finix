@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/src/async/auto-background.ts b/packages/coding-agent/src/async/auto-background.ts
-index 1ab4760..e429c73 100644
+index 1ab4760a50..98bfb404e6 100644
 --- a/packages/coding-agent/src/async/auto-background.ts
 +++ b/packages/coding-agent/src/async/auto-background.ts
 @@ -23,6 +23,12 @@ export function resolveAutoBackgroundWaitMs(thresholdMs: number, timeoutMs: numb
@@ -23,15 +23,9 @@ index 1ab4760..e429c73 100644
  ): Promise<C | JobWaitInterrupt> {
  	if (signal?.aborted) {
  		return { kind: "aborted" };
-@@ -43,19 +50,49 @@ export async function raceJobSettlement<C>(
- 		return { kind: "steer" };
- 	}
- 
--	// Cancellable threshold: a bare Bun.sleep(thresholdMs) leaves a live, ref'd
--	// timer for the full threshold after the job finishes (or abort/steer) wins
--	// the race first — delaying SDK/headless shutdown and accumulating timers
--	// under fast completion rates. Settle a withResolvers promise from
--	// setTimeout so the finally can clear it regardless of which waiter wins.
+@@ -49,13 +56,48 @@ export async function raceJobSettlement<C>(
+ 	// under fast completion rates. Settle a withResolvers promise from
+ 	// setTimeout so the finally can clear it regardless of which waiter wins.
  	const { promise: thresholdPromise, resolve: resolveThreshold } = Promise.withResolvers<{ kind: "running" }>();
 -	const thresholdTimer = setTimeout(() => resolveThreshold({ kind: "running" }), thresholdMs);
 +	let remainingMs = Math.max(0, thresholdMs);
@@ -80,7 +74,7 @@ index 1ab4760..e429c73 100644
  	if (signal) {
  		signal.addEventListener("abort", onAbort, { once: true });
  		waiters.push(abortedPromise);
-@@ -67,7 +104,8 @@ export async function raceJobSettlement<C>(
+@@ -67,7 +109,8 @@ export async function raceJobSettlement<C>(
  	try {
  		return await Promise.race(waiters);
  	} finally {
@@ -91,15 +85,15 @@ index 1ab4760..e429c73 100644
  		steeringSignal?.removeEventListener("abort", onSteer);
  	}
 diff --git a/packages/coding-agent/src/eval/backend.ts b/packages/coding-agent/src/eval/backend.ts
-index cc75700..dd041bf 100644
+index 9a380092e0..23d7361ba8 100644
 --- a/packages/coding-agent/src/eval/backend.ts
 +++ b/packages/coding-agent/src/eval/backend.ts
 @@ -1,3 +1,4 @@
 +import type { ToolCallContext } from "@oh-my-pi/pi-agent-core";
  import { buildEvalUrlRoots, LocalProtocolHandler } from "../internal-urls";
  import { contextLocalProtocolOptions } from "../internal-urls/context";
- import type { OutputArtifactError } from "@oh-my-pi/pi-tui/tools/streaming-output";
-@@ -43,6 +44,7 @@ export interface ExecutorBackendExecOptions {
+ import type { OutputArtifactError } from "../tools/streaming-output";
+@@ -45,6 +46,7 @@ export interface ExecutorBackendExecOptions {
  	 * `> out://`). Throws to refuse a reply; absent, such calls fail instead of replying unseen.
  	 */
  	onReply?: (text: string) => void;
@@ -108,7 +102,7 @@ index cc75700..dd041bf 100644
  
  /** Result returned by a backend's execute(). */
 diff --git a/packages/coding-agent/src/eval/bridge-timeout.ts b/packages/coding-agent/src/eval/bridge-timeout.ts
-index 471d5ca..9df868b 100644
+index 471d5ca136..9df868bbc6 100644
 --- a/packages/coding-agent/src/eval/bridge-timeout.ts
 +++ b/packages/coding-agent/src/eval/bridge-timeout.ts
 @@ -37,6 +37,8 @@ export interface BridgeTimeoutPauseOptions {
@@ -146,35 +140,35 @@ index 471d5ca..9df868b 100644
  	}
  }
 diff --git a/packages/coding-agent/src/eval/executor-base.ts b/packages/coding-agent/src/eval/executor-base.ts
-index 3774984..a49d1eb 100644
+index e065806f6c..5ae7ffbb22 100644
 --- a/packages/coding-agent/src/eval/executor-base.ts
 +++ b/packages/coding-agent/src/eval/executor-base.ts
 @@ -2,6 +2,7 @@ import { logger, toError } from "@oh-my-pi/pi-utils";
  import { Settings } from "../config/settings";
- import { type OutputArtifactError, OutputSink } from "@oh-my-pi/pi-tui/tools/streaming-output";
- import { statusEventKey } from "@oh-my-pi/pi-tui/tools/eval";
+ import { type ArtifactAllocator, type OutputArtifactError, OutputSink } from "../tools/streaming-output";
+ import { statusEventKey } from "../tools/details/eval";
 +import type { ToolCallContext } from "@oh-my-pi/pi-agent-core";
  import type { ToolSession } from "../tools";
  import { ToolAbortError } from "../tools/tool-errors";
  import {
-@@ -83,6 +84,7 @@ export interface KernelExecutorBaseOptions {
+@@ -82,6 +83,7 @@ export interface KernelExecutorBaseOptions {
  	/** Shows the user `out://` replies of the cell's bridged tool calls; absent, those calls are refused. */
  	onReply?: (text: string) => void;
  	toolSession?: ToolSession;
 +	toolCall?: ToolCallContext;
+ 	parentToolCallId?: string;
  	bridgeSessionId?: string;
- 	artifactId?: string;
- 	artifactPath?: string;
-@@ -547,6 +549,7 @@ export async function executeWithKernelBase<
+ 	allocateArtifact?: ArtifactAllocator;
+@@ -546,6 +548,7 @@ export async function executeWithKernelBase<
  					shieldedSignal: abortShield.signal,
  					emitStatus,
  					onReply: options.onReply,
 +					toolCall: options.toolCall,
- 					shadowCell: getActiveEvalShadowCell(),
  					abortRequested: () => {
  						return abortShield.abortRequested;
+ 					},
 diff --git a/packages/coding-agent/src/eval/js/tool-bridge.ts b/packages/coding-agent/src/eval/js/tool-bridge.ts
-index cba6a80..45de202 100644
+index 750a5959f6..cdf25cdbdf 100644
 --- a/packages/coding-agent/src/eval/js/tool-bridge.ts
 +++ b/packages/coding-agent/src/eval/js/tool-bridge.ts
 @@ -2,9 +2,10 @@ import {
@@ -189,27 +183,27 @@ index cba6a80..45de202 100644
  import { isRecord } from "@oh-my-pi/pi-utils";
  import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
  import { InternalUrlRouter } from "../../internal-urls";
-@@ -43,7 +44,9 @@ import type { RuntimeCallIdentity } from "./shared/runtime";
+@@ -46,6 +47,10 @@ import {
+ } from "../../mcp/eval-namespaces";
  import type { JsStatusEvent } from "./shared/types";
  
- /** These tools await delegated subagents/jobs, not the cell runtime's own work. */
--const DELEGATED_WORK_TOOLS = new Set(["task", "wait"]);
 +const EVAL_TOOLS_LIST_BRIDGE_NAME = "__tools__";
 +const EVAL_TOOL_DOC_BRIDGE_NAME = "__tool_doc__";
 +const INTERACTIVE_USER_TOOLS = new Set(["ask", "secret"]);
- 
++
  const NO_REPLY_SINK =
  	"out:// replies do not reach the user from here; write to out:// from a foreground eval cell or reply in your final message.";
-@@ -58,6 +61,7 @@ export interface ToolBridgeOptions {
+ 
+@@ -58,6 +63,7 @@ export interface ToolBridgeOptions {
+ 	/** The cell's `timeout` in ms, the budget of a prelude call that sets none (`EvalPreludeContext.cellTimeoutMs`). */
+ 	cellTimeoutMs?: number;
  	emitStatus?: (event: JsStatusEvent) => void;
- 	identity?: RuntimeCallIdentity;
- 	shadowCell?: EvalShadowCellSession;
 +	toolCall?: ToolCallContext;
  	/**
  	 * Shows the user what a bridged call sent to a reply URL (`out://`): a `write`'s content, or the
  	 * `details.replies` of a call whose commands wrote there. Throws to refuse a reply. Absent: nothing
-@@ -78,6 +82,8 @@ type ToolValue =
- 	| EvalWorkpoolResult
+@@ -79,6 +85,8 @@ type ToolValue =
+ 	| MCPNamespaceValue
  	| { items: EvalHandleSnapshot[] }
  	| { cancelled: boolean }
 +	| { tools: Array<{ name: string; label?: string; summary: string; description: string; parameters: unknown }> }
@@ -217,7 +211,7 @@ index cba6a80..45de202 100644
  	| {
  			text: string;
  			details?: unknown;
-@@ -107,6 +113,46 @@ function getTool(session: ToolSession, name: string, args?: unknown): AgentTool
+@@ -108,6 +116,46 @@ function getTool(session: ToolSession, name: string, args?: unknown): AgentTool
  	throw new ToolError(`Unknown tool from js runtime: ${name}`);
  }
  
@@ -264,7 +258,7 @@ index cba6a80..45de202 100644
  function parsePreludeRequest(args: unknown): { name: string; parameters: unknown } {
  	if (!isRecord(args)) throw new ToolError("Invalid eval prelude bridge request");
  	const name = args.name;
-@@ -163,6 +209,28 @@ const summarizeToolResult: StatusSummarizer = (name, args, result, text, hasErro
+@@ -164,6 +212,28 @@ const summarizeToolResult: StatusSummarizer = (name, args, result, text, hasErro
  			});
  		case "todo":
  			return withError({ op: "todo", chars: text.length, committed: committedTodoPhases(result) !== undefined });
@@ -293,7 +287,7 @@ index cba6a80..45de202 100644
  		default:
  			return withError({ op: name, chars: text.length });
  	}
-@@ -304,6 +372,25 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
+@@ -283,6 +353,25 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
  	if (name === EVAL_WORKPOOL_BRIDGE_NAME) {
  		return await runEvalWorkpool(args, options);
  	}
@@ -316,10 +310,10 @@ index cba6a80..45de202 100644
 +			docs: renderEvalToolDoc(target),
 +		};
 +	}
- 	const tool = getTool(options.session, name, args);
- 	// Wire aliases share every guard, status and bookkeeping path with the canonical tool.
- 	name = tool.name;
-@@ -327,10 +414,11 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
+ 	if (name === EVAL_MCP_BRIDGE_NAME) {
+ 		return await runEvalMcpCall(args, options);
+ 	}
+@@ -340,10 +429,11 @@ async function runSessionTool(
  			"payload",
  		);
  	} catch (error) {
@@ -335,75 +329,90 @@ index cba6a80..45de202 100644
  		throw error;
  	}
  	// The transcript draws a direct `write out://` from its args; a bridged one only reaches the user through `onReply`.
-@@ -361,10 +449,13 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
- 				}
- 			: undefined;
- 	try {
--		// A delegated-work tool pauses only the cell's runtime-work watchdog; the turn's
--		// signal still reaches it. Without a status sink the pause wrapper is a no-op.
+@@ -370,21 +460,31 @@ async function runSessionTool(
+ 		// runtime-work watchdog instead of letting a slow call kill the VM; an external MCP server may never
+ 		// answer, so its calls stay charged to the cell. The turn's signal reaches both. Without a status
+ 		// sink the pause wrapper is a no-op.
+-		const result = await withBridgeTimeoutPause(isMcpTool ? undefined : options.emitStatus, async () => {
+-			try {
+-				// The script parses the result, so it gets the whole result, not the model's display of it.
+-				const context = options.session.getToolContext?.();
+-				return await tool.execute(
+-					toolCallId,
+-					validatedArgs,
+-					options.signal,
+-					onUpdate,
+-					context && { ...context, programmatic: true, parentToolCallId: options.parentToolCallId },
+-				);
+-			} finally {
+-				settled = true;
+-			}
+-		});
 +		const baseContext = options.session.getToolContext?.();
 +		const toolContext =
-+			baseContext && options.toolCall && !baseContext.toolCall
-+				? { ...baseContext, toolCall: options.toolCall }
-+				: baseContext;
- 		const result = await withBridgeTimeoutPause(
--			DELEGATED_WORK_TOOLS.has(name) ? options.emitStatus : undefined,
++			baseContext && {
++				...baseContext,
++				...(options.toolCall && !baseContext.toolCall ? { toolCall: options.toolCall } : {}),
++				programmatic: true,
++				parentToolCallId: options.parentToolCallId,
++			};
++		const result = await withBridgeTimeoutPause(
 +			options.emitStatus,
- 			async () => {
- 				try {
- 					return await tool.execute(
-@@ -372,12 +463,13 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
- 						validatedArgs,
- 						options.signal,
- 						onUpdate,
--						options.session.getToolContext?.(),
++			async () => {
++				try {
++					return await tool.execute(
++						toolCallId,
++						validatedArgs,
++						options.signal,
++						onUpdate,
 +						toolContext,
- 					);
- 				} finally {
- 					settled = true;
- 				}
- 			},
++					);
++				} finally {
++					settled = true;
++				}
++			},
 +			{ holdForeground: true, blockSteer: INTERACTIVE_USER_TOOLS.has(name) },
- 		);
++		);
  		if (name === "todo") {
  			// A bridged call emits no `todo` toolResult entry, the only thing branch
+ 			// rehydration reads; without this the in-memory update is lost on the
 diff --git a/packages/coding-agent/src/eval/py/executor.ts b/packages/coding-agent/src/eval/py/executor.ts
-index 6a0ef13..4fc192e 100644
+index af4d522574..ed9e96ca68 100644
 --- a/packages/coding-agent/src/eval/py/executor.ts
 +++ b/packages/coding-agent/src/eval/py/executor.ts
 @@ -3,6 +3,7 @@ import * as path from "node:path";
  
  import { getProjectDir, isRecord, logger, Snowflake } from "@oh-my-pi/pi-utils";
- import type { OutputArtifactError } from "@oh-my-pi/pi-tui/tools/streaming-output";
+ import type { ArtifactAllocator, OutputArtifactError } from "../../tools/streaming-output";
 +import type { ToolCallContext } from "@oh-my-pi/pi-agent-core";
  import type { ToolSession } from "../../tools";
+ import { formatTimeoutNotice } from "../../tools/details/bash";
  import {
- 	abortReasonError,
-@@ -117,6 +118,7 @@ export interface PythonExecutorOptions {
+@@ -116,6 +117,7 @@ export interface PythonExecutorOptions {
  	 * not injected and any `tool.foo(...)` raises in Python.
  	 */
  	toolSession?: ToolSession;
 +	toolCall?: ToolCallContext;
+ 	parentToolCallId?: string;
  	/** Callback for status events emitted by tool bridge invocations. */
  	emitStatus?: (event: JsStatusEvent) => void;
- 	/**
 diff --git a/packages/coding-agent/src/eval/py/index.ts b/packages/coding-agent/src/eval/py/index.ts
-index 4a8d413..18f3eb0 100644
+index 62cf471e4e..506a0cf9cd 100644
 --- a/packages/coding-agent/src/eval/py/index.ts
 +++ b/packages/coding-agent/src/eval/py/index.ts
-@@ -67,6 +67,7 @@ export default {
- 			onStatus: opts.onStatus,
+@@ -68,6 +68,7 @@ export default {
  			onReply: opts.onReply,
+ 			parentToolCallId: opts.parentToolCallId,
  			toolSession: opts.session,
 +			toolCall: opts.toolCall,
  		};
  		const result = await executePython(code, executorOptions);
  		return toExecutorBackendResult(result);
 diff --git a/packages/coding-agent/src/eval/py/prelude.py b/packages/coding-agent/src/eval/py/prelude.py
-index 872ba1e..6d4cf06 100644
+index 5eae8badbd..3d92451b65 100644
 --- a/packages/coding-agent/src/eval/py/prelude.py
 +++ b/packages/coding-agent/src/eval/py/prelude.py
-@@ -541,6 +541,20 @@ if "__omp_prelude_loaded__" not in globals():
+@@ -488,6 +488,20 @@ if "__omp_prelude_loaded__" not in globals():
          def __repr__(self) -> str:
              return f"<tool.{self._name}>"
  
@@ -422,9 +431,9 @@ index 872ba1e..6d4cf06 100644
 +            return {"name": self._name, "description": "", "parameters": {}}
 +
          async def __call__(self, args=None, /, **kwargs):
-             if args is None:
-                 merged: dict = {}
-@@ -721,6 +735,31 @@ if "__omp_prelude_loaded__" not in globals():
+             if isinstance(args, str) and not kwargs:
+                 # FREEFORM tools (e.g. `edit`) take their raw text; the host maps it to `{input}`.
+@@ -661,6 +675,31 @@ if "__omp_prelude_loaded__" not in globals():
          def undefine(self, name) -> bool:
              return __omp_tools__.pop(name, None) is not None
  
@@ -457,7 +466,7 @@ index 872ba1e..6d4cf06 100644
              if name.startswith("_"):
                  raise AttributeError(name)
 diff --git a/packages/coding-agent/src/eval/py/tool-bridge.ts b/packages/coding-agent/src/eval/py/tool-bridge.ts
-index 883f1d1..fbe854e 100644
+index 46d9e48016..49692de9be 100644
 --- a/packages/coding-agent/src/eval/py/tool-bridge.ts
 +++ b/packages/coding-agent/src/eval/py/tool-bridge.ts
 @@ -8,6 +8,7 @@
@@ -466,9 +475,9 @@ index 883f1d1..fbe854e 100644
  import { logger, postmortem } from "@oh-my-pi/pi-utils";
 +import type { ToolCallContext } from "@oh-my-pi/pi-agent-core";
  import type { ToolSession } from "../../tools";
- import type { RuntimeCallIdentity } from "../js/shared/runtime";
- import { bridgeValueFromToolResult, callSessionTool, type JsStatusEvent } from "../js/tool-bridge";
-@@ -34,6 +35,7 @@ export interface PyToolBridgeEntry {
+ import { callSessionTool, type JsStatusEvent } from "../js/tool-bridge";
+ 
+@@ -32,6 +33,7 @@ export interface PyToolBridgeEntry {
  	emitStatus?: (event: JsStatusEvent) => void;
  	/** Shows the user `out://` replies of bridged calls (`ToolBridgeOptions.onReply`). */
  	onReply?: (text: string) => void;
@@ -476,15 +485,15 @@ index 883f1d1..fbe854e 100644
  	abortRequested?: () => boolean;
  }
  
-@@ -132,6 +134,7 @@ async function callSessionToolPromptOnAbort(
+@@ -88,6 +90,7 @@ async function callSessionToolPromptOnAbort(name: string, args: unknown, entry:
  		cellTimeoutMs: entry.cellTimeoutMs,
  		emitStatus: entry.emitStatus,
  		onReply: entry.onReply,
 +		toolCall: entry.toolCall,
- 		identity,
  	});
  	const signal = entry.shieldedSignal ?? entry.signal;
-@@ -158,6 +161,7 @@ async function startServer(): Promise<BridgeServer> {
+ 	if (!signal) return await call;
+@@ -113,6 +116,7 @@ async function startServer(): Promise<BridgeServer> {
  	const server = Bun.serve({
  		hostname: "127.0.0.1",
  		port: 0,
@@ -493,7 +502,7 @@ index 883f1d1..fbe854e 100644
  			const url = new URL(req.url);
  			if (req.method !== "POST" || url.pathname !== "/v1/tool") {
 diff --git a/packages/coding-agent/src/eval/tool-bridge-policy.ts b/packages/coding-agent/src/eval/tool-bridge-policy.ts
-index efabcb3..d88973f 100644
+index cbfb2dd5e5..9777202abc 100644
 --- a/packages/coding-agent/src/eval/tool-bridge-policy.ts
 +++ b/packages/coding-agent/src/eval/tool-bridge-policy.ts
 @@ -22,5 +22,5 @@ export function isEvalBridgeToolCall(origin: object): boolean {
@@ -503,58 +512,19 @@ index efabcb3..d88973f 100644
 -	return tool.name !== "checkpoint" && tool.name !== "rewind" && tool.name !== "yield";
 +	return tool.name !== "checkpoint" && tool.name !== "rewind" && tool.name !== "yield" && tool.name !== "eval";
  }
-diff --git a/packages/coding-agent/src/internal-urls/xd-protocol.ts b/packages/coding-agent/src/internal-urls/xd-protocol.ts
-index 8343233..65a3a47 100644
---- a/packages/coding-agent/src/internal-urls/xd-protocol.ts
-+++ b/packages/coding-agent/src/internal-urls/xd-protocol.ts
-@@ -8,6 +8,7 @@ import type { ToolSession } from "../tools";
- import { resolveToolTier } from "../tools/approval";
- import { dispatchReportIssueDevice, reportIssueDeviceUsage } from "../tools/report-tool-issue";
- import { dispatchResolutionDevice, resolutionDeviceUsage } from "../tools/resolve";
-+import { renderEvalToolDoc } from "../eval/js/tool-bridge";
- import { dispatchXdevTool, resolveXdevTool, xdevDocs, xdevListing } from "../tools/xdev";
- import type {
- 	InternalResource,
-@@ -123,8 +124,25 @@ export class XdProtocolHandler implements ProtocolHandler {
- 		if (name === REPORT_ISSUE_DEVICE_NAME) return reportIssueDeviceUsage();
- 		if (name && isResolutionDeviceName(name)) return resolutionDeviceUsage(name);
- 		const xdev = session.xdev;
-+		if (name !== null) {
-+			if (xdev && resolveXdevTool(xdev, name)) return xdevDocs(xdev, name);
-+			const bridged = session.getToolForEvalBridge?.(name);
-+			if (bridged) return renderEvalToolDoc(bridged);
-+			if (!xdev) throw new ToolError(`No such tool: xd://${name}`);
-+			return xdevDocs(xdev, name);
-+		}
-+		if (xdev && xdev.mountedNames.size > 0) return xdevListing(xdev);
-+		const names = session.getEvalBridgeToolNames?.() ?? [];
-+		if (names.length > 0) {
-+			const rows = [...new Set(names)].sort().map(toolName => {
-+				const tool = session.getToolForEvalBridge?.(toolName);
-+				const first = (tool?.summary ?? tool?.description ?? "").split("\n").find(l => l.trim().length > 0)?.trim() ?? "";
-+				return `xd://${toolName.padEnd(14)} ${first}`;
-+			});
-+			return [`xd:// ${rows.length} eval-bridged tools.`, ...rows, "", "Read xd://<tool> for docs + schema; call await tool.<tool>(**kwargs) in eval."].join("\n");
-+		}
- 		if (!xdev) throw new ToolError(NOT_MOUNTED);
--		return name === null ? xdevListing(xdev) : xdevDocs(xdev, name);
-+		return xdevListing(xdev);
- 	}
- 
- 	/** `read xd://<tool>/<topic>`: one named doc topic of a tool. */
 diff --git a/packages/coding-agent/src/sdk.ts b/packages/coding-agent/src/sdk.ts
-index 9f305c2..148acb9 100644
+index 5f9fd90e22..4088f3d3e2 100644
 --- a/packages/coding-agent/src/sdk.ts
 +++ b/packages/coding-agent/src/sdk.ts
-@@ -2736,6 +2736,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
- 			},
+@@ -2798,6 +2798,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
+ 			hasWakeAfterTurn: () => session?.hasWakeAfterTurn() ?? false,
  			getToolByName: name => session?.getToolByName(name),
  			getToolForEvalBridge: name => session?.getToolForEvalBridge(name),
 +			getEvalBridgeToolNames: () => session?.getEvalBridgeToolNames() ?? [],
  			getAdvertisedEvalToolNames: () => session?.getAdvertisedEvalToolNames() ?? [],
  			agentRegistry,
  			// The global lifecycle releases through AgentRegistry.global(); wiring it
-@@ -5445,6 +5446,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
+@@ -5638,6 +5639,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
  			interactivePrompts: options.interactivePrompts,
  			rebindModelAfterDiscovery: options.model === undefined || options.rebindModelAfterDiscovery === true,
  			toolRegistry,
@@ -563,10 +533,10 @@ index 9f305c2..148acb9 100644
  				? async enabled => {
  						await mcpManager.reconcileBrowserFilter(enabled);
 diff --git a/packages/coding-agent/src/session/agent-session-types.ts b/packages/coding-agent/src/session/agent-session-types.ts
-index bc6510a..ead2f10 100644
+index c016f84034..8e60e25d9b 100644
 --- a/packages/coding-agent/src/session/agent-session-types.ts
 +++ b/packages/coding-agent/src/session/agent-session-types.ts
-@@ -304,6 +304,7 @@ export interface AgentSessionConfig {
+@@ -324,6 +324,7 @@ export interface AgentSessionConfig {
  	rebindModelAfterDiscovery?: boolean;
  	/** Tool registry for LSP and settings. */
  	toolRegistry?: Map<string, AgentTool>;
@@ -575,10 +545,10 @@ index bc6510a..ead2f10 100644
  	createVibeTools?: () => AgentTool[];
  	/** Names whose current registry entry is the built-in implementation. */
 diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
-index 6ef3557..e65c650 100644
+index 62022576b0..3fa8dbe4c1 100644
 --- a/packages/coding-agent/src/session/agent-session.ts
 +++ b/packages/coding-agent/src/session/agent-session.ts
-@@ -2701,6 +2701,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -2898,6 +2898,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		this.#tools = new SessionTools(sessionToolsHost, {
  			autoApprove: config.autoApprove,
  			toolRegistry: config.toolRegistry,
@@ -587,9 +557,10 @@ index 6ef3557..e65c650 100644
  			createThinkTool: config.createThinkTool,
  			builtInToolNames: config.builtInToolNames,
 diff --git a/packages/coding-agent/src/session/session-tools.ts b/packages/coding-agent/src/session/session-tools.ts
+index 2a9d96c9e6..42905e3195 100644
 --- a/packages/coding-agent/src/session/session-tools.ts
 +++ b/packages/coding-agent/src/session/session-tools.ts
-@@ -182,6 +182,7 @@
+@@ -193,6 +193,7 @@ export type SystemPromptRebuilder = (
  interface SessionToolsOptions {
  	autoApprove?: boolean;
  	toolRegistry?: Map<string, AgentTool>;
@@ -597,7 +568,7 @@ diff --git a/packages/coding-agent/src/session/session-tools.ts b/packages/codin
  	createVibeTools?: () => AgentTool[];
  	/** Creates the private `think` scratchpad tool for runtime setting changes. */
  	createThinkTool?: () => Promise<AgentTool | null>;
-@@ -421,6 +422,7 @@
+@@ -440,6 +441,7 @@ export class SessionTools {
  	readonly #host: SessionToolsHost;
  	#autoApprove: boolean;
  	#toolRegistry: Map<string, AgentTool>;
@@ -605,7 +576,7 @@ diff --git a/packages/coding-agent/src/session/session-tools.ts b/packages/codin
  	#createVibeTools: (() => AgentTool[]) | undefined;
  	#createThinkTool: SessionToolsOptions["createThinkTool"];
  	#installedVibeToolNames = new Set<string>();
-@@ -575,6 +577,7 @@
+@@ -591,6 +593,7 @@ export class SessionTools {
  		this.#host = host;
  		this.#autoApprove = options.autoApprove === true;
  		this.#toolRegistry = options.toolRegistry ?? new Map();
@@ -613,29 +584,29 @@ diff --git a/packages/coding-agent/src/session/session-tools.ts b/packages/codin
  		this.#createVibeTools = options.createVibeTools;
  		this.#createThinkTool = options.createThinkTool;
  		this.#builtInToolNames = new Set(options.builtInToolNames ?? []);
-@@ -1501,8 +1504,13 @@
- 			(selectedTools.some(({ name }) => name === "write") || this.#deviceOnlyWriteTransportAvailable);
- 		const isPresentationPinned = (name: string): boolean =>
- 			this.#presentationPinnedToolNames?.has(name) === true || this.#runtimeSelectedToolNames?.has(name) === true;
+@@ -1535,8 +1538,13 @@ export class SessionTools {
+ 				? selectedTools.filter(({ tool }) => isEvalNamespaceTool(tool)).map(({ name }) => name)
+ 				: [],
+ 		);
 +		const evalOnlyTopLevel =
 +			!this.#restrictToolNames &&
 +			!this.#host.planModeEnabled() &&
 +			selectedTools.some(({ name }) => name === "eval");
- 		const mountCandidates = selectedTools.filter(
+ 		const mountEligible = selectedTools.filter(
  			({ name, tool }) =>
 +				!evalOnlyTopLevel &&
- 				this.#xdev !== undefined &&
- 				xdevReadAvailable &&
- 				xdevWriteAvailable &&
-@@ -1510,10 +1518,15 @@
- 				isMountableUnderXdev(tool),
+ 				this.#toolCommands !== undefined &&
+ 				!evalBound.has(name) &&
+ 				!isPresentationPinned(name) &&
+@@ -1544,10 +1552,15 @@ export class SessionTools {
  		);
- 		const mountNames = new Set(mountCandidates.map(({ name }) => name));
+ 		const mountNames = new Set(commandTransportActive ? mountEligible.map(({ name }) => name) : []);
+ 		const transportDemotedNames = new Set(commandTransportActive ? [] : mountEligible.map(({ name }) => name));
 +		const evalNestedNames = new Set<string>();
  		const tools: AgentTool[] = [];
  		const validToolNames: string[] = [];
  		for (const { name, tool } of selectedTools) {
- 			if (mountNames.has(name)) continue;
+ 			if (mountNames.has(name) || evalBound.has(name)) continue;
 +			if (evalOnlyTopLevel && isEvalBridgeToolCallable(tool)) {
 +				evalNestedNames.add(name);
 +				continue;
@@ -643,84 +614,97 @@ diff --git a/packages/coding-agent/src/session/session-tools.ts b/packages/codin
  			tools.push(this.#wrapToolForAcpPermission(tool));
  			validToolNames.push(name);
  		}
-@@ -1562,7 +1575,7 @@
- 		const previousMounted = new Set(this.#xdev?.mountedNames ?? []);
- 		const previousActiveToolNames = this.getActiveToolNames();
+@@ -1566,7 +1579,7 @@ export class SessionTools {
  		const previousEnabledToolNames = this.#enabledToolNames;
--		this.#enabledToolNames = new Set([...validToolNames, ...mountNames]);
-+		this.#enabledToolNames = new Set([...validToolNames, ...mountNames, ...evalNestedNames]);
+ 		const previousEvalBoundNames = this.#evalBoundNames;
+ 		const previousTransportDemotedNames = this.#transportDemotedNames;
+-		this.#enabledToolNames = new Set([...validToolNames, ...mountNames, ...evalBound]);
++		this.#enabledToolNames = new Set([...validToolNames, ...mountNames, ...evalBound, ...evalNestedNames]);
+ 		this.#evalBoundNames = evalBound;
+ 		this.#transportDemotedNames = transportDemotedNames;
  		this.#setMountedNames(mountNames);
- 		this.#setActiveToolNames?.(validToolNames);
- 
+diff --git a/packages/coding-agent/src/tools/eval-doc-topics.ts b/packages/coding-agent/src/tools/eval-doc-topics.ts
+index f8a2c44b42..827ad9cd1d 100644
+--- a/packages/coding-agent/src/tools/eval-doc-topics.ts
++++ b/packages/coding-agent/src/tools/eval-doc-topics.ts
+@@ -38,6 +38,7 @@ export interface EvalToolDescriptionOptions {
+ 	perCallModelAdvertisement?: PerCallModelAdvertisement;
+ 	/** Canonical and wire names currently accepted by the session tool bridge. */
+ 	toolNames?: readonly string[];
++	nestedTools?: readonly { name: string; summary: string }[];
+ 	/** Session `tools.maxTimeout`; the advertised default deadline is the one it actually caps to. */
+ 	maxTimeout?: number;
+ }
 diff --git a/packages/coding-agent/src/tools/eval.ts b/packages/coding-agent/src/tools/eval.ts
-index 987a9c1..1a1320e 100644
+index c83535ae2d..df1ea9b3cb 100644
 --- a/packages/coding-agent/src/tools/eval.ts
 +++ b/packages/coding-agent/src/tools/eval.ts
-@@ -4,6 +4,7 @@ import type {
- 	AgentToolContext,
- 	AgentToolResult,
- 	AgentToolUpdateCallback,
+@@ -1,12 +1,18 @@
+ import { type } from "@oh-my-pi/omptype";
+-import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
++import type {
++	AgentTool,
++	AgentToolContext,
++	AgentToolResult,
++	AgentToolUpdateCallback,
 +	ToolCallContext,
- 	ToolSpeculationPolicy,
- } from "@oh-my-pi/pi-agent-core";
++} from "@oh-my-pi/pi-agent-core";
  import type { ImageContent, ToolExample } from "@oh-my-pi/pi-ai";
-@@ -16,7 +17,7 @@ import {
- } from "@oh-my-pi/pi-tui/render/render-utils";
- import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
+ import { formatBackgroundNotice, formatExitCodeNotice, formatTimeoutClampNotice } from "./details/bash";
+ import { replaceTabs, truncateToWidth } from "../utils/text-width";
+ import { shortenEmbeddedPaths, TRUNCATE_LENGTHS } from "../utils/render-utils";
+ import { parseConfiguredThinkingLevel } from "../thinking/levels";
  import { isRecord, prompt, sanitizeText } from "@oh-my-pi/pi-utils";
 -import { raceJobSettlement, resolveAutoBackgroundWaitMs } from "../async";
 +import { type ForegroundHoldHandle, raceJobSettlement, resolveAutoBackgroundWaitMs } from "../async";
  import { jsBackend, pythonBackend } from "../eval";
  import type { ExecutorBackend, ExecutorBackendResult } from "../eval/backend";
  import { EVAL_TIMEOUT_PAUSE_OP, EVAL_TIMEOUT_RESUME_OP } from "../eval/bridge-timeout";
-@@ -216,6 +217,7 @@ export interface EvalToolDescriptionOptions {
- 	perCallModelAdvertisement?: PerCallModelAdvertisement;
- 	/** Canonical and wire names currently accepted by the session tool bridge. */
- 	toolNames?: readonly string[];
-+	nestedTools?: readonly { name: string; summary: string }[];
- }
- 
- function evalTemplateContext(options: EvalToolDescriptionOptions) {
-@@ -280,6 +282,7 @@ export function getEvalToolDescription(options: EvalToolDescriptionOptions = {})
+@@ -133,6 +139,7 @@ export function getEvalToolDescription(options: EvalToolDescriptionOptions = {})
  		preludes,
  		firstCallPreludes: firstCallPreludes.length > 0 ? firstCallPreludes : undefined,
  		toolNames: options.toolNames,
 +		nestedTools: options.nestedTools && options.nestedTools.length > 0 ? options.nestedTools : undefined,
  		inlinePreludes,
- 		inlineTopics: options.inlineTopics ? Object.values(getEvalDocTopics(options)).join("\n\n") : undefined,
+ 		inlineTopics: inlineTopics.length > 0,
  	});
-@@ -425,10 +428,28 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
+@@ -277,10 +284,33 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
  			perCallModel,
  			perCallModelAdvertisement,
  			toolNames: session.getAdvertisedEvalToolNames?.(),
 +			nestedTools: this.#nestedTools(session),
+ 			maxTimeout: cfgToolsMaxTimeout.get(session.settings),
  		};
  	}
  
- 	/** Frozen advertised snapshot; sessions without a snapshot owner advertise the live set. */
 +	#nestedTools(session: ToolSession): readonly { name: string; summary: string }[] {
 +		const advertised = session.getAdvertisedEvalToolNames?.() ?? [];
 +		const seen = new Set<string>();
 +		const items: { name: string; summary: string }[] = [];
 +		for (const candidate of advertised) {
-+			const tool = session.getToolForEvalBridge ? session.getToolForEvalBridge(candidate) : session.getToolByName?.(candidate);
++			const tool = session.getToolForEvalBridge
++				? session.getToolForEvalBridge(candidate)
++				: session.getToolByName?.(candidate);
 +			if (!tool || seen.has(tool.name) || session.isToolActive?.(tool.name) === true) continue;
 +			seen.add(tool.name);
-+			const raw = typeof tool.summary === "string" && tool.summary.trim().length > 0
-+				? tool.summary.trim()
-+				: (tool.description ?? "").split("\n").find(line => line.trim().length > 0)?.trim() || tool.label || tool.name;
++			const raw =
++				typeof tool.summary === "string" && tool.summary.trim().length > 0
++					? tool.summary.trim()
++					: (tool.description ?? "").split("\n").find(line => line.trim().length > 0)?.trim() ||
++						tool.label ||
++						tool.name;
 +			const summary = raw.length > 140 ? `${raw.slice(0, 139).trimEnd()}…` : raw;
 +			items.push({ name: tool.name, summary });
 +		}
 +		return items.sort((a, b) => a.name.localeCompare(b.name));
 +	}
 +
- 	#advertisedPreludes(session: ToolSession): readonly EvalPreludeDefinition[] {
- 		return session.getAdvertisedEvalPreludes?.() ?? getEnabledEvalPreludes(session.getEvalPreludes?.() ?? []);
- 	}
-@@ -597,6 +618,25 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
- 					onUpdate({ content: [{ type: "text", text }], details });
- 				}
+ 	/** Only syntax not obvious from the field schema; filtered by enabled language. */
+ 	static readonly #examples: readonly ToolExample<typeof evalSchema.infer>[] = [];
+ 	get examples(): readonly ToolExample<typeof evalSchema.infer>[] {
+@@ -398,12 +428,39 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
+ 		const emitToolUpdate: EmitUpdate | undefined = onUpdate
+ 			? (text, details) => onUpdate({ content: [{ type: "text", text }], details })
  			: undefined;
 +		let foregroundHold: ForegroundHoldHandle | undefined;
 +		let pendingHoldDepth = 0;
@@ -741,19 +725,25 @@ index 987a9c1..1a1320e 100644
 +				foregroundHold?.setSteerBlocked(pendingSteerBlockDepth > 0);
 +			}
 +		};
- 		const run = async (
+ 		const run = (
  			runSignal: AbortSignal | undefined,
- 			emitUpdate: ((text: string, details: EvalToolDetails) => void) | undefined,
-@@ -631,6 +671,8 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
- 					sessionAbortController,
- 					emitUpdate,
- 					foreground,
-+					toolCall: ctx?.toolCall,
-+					onBridgeTimeoutControl,
- 				}),
- 			);
+ 			emitUpdate: EmitUpdate | undefined,
+ 			foreground: () => boolean,
+ 		): Promise<AgentToolResult<EvalToolDetails | undefined>> => {
+-			const execution = this.#runCell(session, cell, runSignal, emitUpdate, foreground);
++			const execution = this.#runCell(
++				session,
++				cell,
++				runSignal,
++				emitUpdate,
++				foreground,
++				ctx?.toolCall,
++				onBridgeTimeoutControl,
++			);
  			return session.trackEvalExecution?.(execution, sessionAbortController) ?? execution;
-@@ -753,6 +795,11 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
+ 		};
+ 
+@@ -488,6 +545,11 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
  			autoBackgroundWaitMs,
  			signal,
  			ctx?.toolCall?.steeringSignal,
@@ -763,42 +753,45 @@ index 987a9c1..1a1320e 100644
 +				if (pendingSteerBlockDepth > 0) handle.setSteerBlocked(true);
 +			},
  		);
- 		if (waitResult.kind === "completed") {
- 			autoBgManager.releaseForegroundJob(jobId);
-@@ -839,8 +886,10 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
- 		emitUpdate?: (text: string, details: EvalToolDetails) => void;
- 		/** Whether the call still waits on the cells; `out://` replies are drawn only then. */
- 		foreground: () => boolean;
-+		toolCall?: ToolCallContext;
-+		onBridgeTimeoutControl?: (paused: boolean, holdForeground: boolean, blockSteer: boolean) => void;
- 	}): Promise<AgentToolResult<EvalToolDetails | undefined>> {
--		const { session, cells, languages, notice, excludeWebP, signal, sessionAbortController, emitUpdate, foreground } =
-+		const { session, cells, languages, notice, excludeWebP, signal, sessionAbortController, emitUpdate, foreground, toolCall, onBridgeTimeoutControl } =
- 			options;
- 		let outputSink: OutputSink | undefined;
- 		let outputSummary: OutputSummary | undefined;
-@@ -1002,13 +1051,16 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
- 							outputSink!.push(chunk);
- 						},
- 						onReply,
-+						toolCall,
- 						onStatus: event => {
- 							if (event.op === EVAL_TIMEOUT_PAUSE_OP) {
- 								idle?.pause();
-+								onBridgeTimeoutControl?.(true, event.holdForeground === true, event.blockSteer === true);
- 								return;
- 							}
- 							if (event.op === EVAL_TIMEOUT_RESUME_OP) {
- 								idle?.resume();
-+								onBridgeTimeoutControl?.(false, event.holdForeground === true, event.blockSteer === true);
- 								return;
- 							}
- 							recordStatusEvent(cellResult, {
-diff --git a/packages/coding-agent/src/tools/index.ts b/packages/coding-agent/src/tools/index.ts
-index 5bb3126..70a5c8d 100644
---- a/packages/coding-agent/src/tools/index.ts
-+++ b/packages/coding-agent/src/tools/index.ts
-@@ -394,6 +394,7 @@ export interface ToolSession {
+ 		switch (waitResult.kind) {
+ 			case "completed":
+@@ -517,8 +579,9 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
+ 		cell: ResolvedEvalCell,
+ 		signal: AbortSignal | undefined,
+ 		emitUpdate: EmitUpdate | undefined,
+-		/** Whether the call still waits on the cell; `out://` replies are drawn only then. */
+ 		foreground: () => boolean,
++		toolCall?: ToolCallContext,
++		onBridgeTimeoutControl?: (paused: boolean, holdForeground: boolean, blockSteer: boolean) => void,
+ 	): Promise<AgentToolResult<EvalToolDetails | undefined>> {
+ 		const { backend, notice, excludeWebP } = cell;
+ 		if (signal?.aborted) throw new ToolAbortError();
+@@ -624,9 +687,18 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
+ 						pushUpdate();
+ 						flushUpdate();
+ 					},
++					toolCall,
+ 					onStatus: event => {
+-						if (event.op === EVAL_TIMEOUT_PAUSE_OP) return idle?.pause();
+-						if (event.op === EVAL_TIMEOUT_RESUME_OP) return idle?.resume();
++						if (event.op === EVAL_TIMEOUT_PAUSE_OP) {
++							idle?.pause();
++							onBridgeTimeoutControl?.(true, event.holdForeground === true, event.blockSteer === true);
++							return;
++						}
++						if (event.op === EVAL_TIMEOUT_RESUME_OP) {
++							idle?.resume();
++							onBridgeTimeoutControl?.(false, event.holdForeground === true, event.blockSteer === true);
++							return;
++						}
+ 						recordStatusEvent(cellResult, resolveStatusEvent(event));
+ 						pushUpdate();
+ 					},
+diff --git a/packages/coding-agent/src/tools/registry.ts b/packages/coding-agent/src/tools/registry.ts
+index cc7470d8e4..947bce5349 100644
+--- a/packages/coding-agent/src/tools/registry.ts
++++ b/packages/coding-agent/src/tools/registry.ts
+@@ -376,6 +376,7 @@ export interface ToolSession {
  	getToolByName?: (name: string) => AgentTool | undefined;
  	/** Look up an enabled tool through the eval bridge's normal permission pipeline. */
  	getToolForEvalBridge?: (name: string) => AgentTool | undefined;

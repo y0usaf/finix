@@ -1,20 +1,8 @@
-diff --git a/packages/ai/src/providers/antigravity-cli/conversation-store.ts b/packages/ai/src/providers/antigravity-cli/conversation-store.ts
-index ab4a94a..0c2f8ce 100644
---- a/packages/ai/src/providers/antigravity-cli/conversation-store.ts
-+++ b/packages/ai/src/providers/antigravity-cli/conversation-store.ts
-@@ -157,7 +157,6 @@ function prefixFingerprint(db: Database, checkpoint: AntigravityCliCheckpoint):
- 	const tables = [
- 		["steps", checkpoint.steps],
- 		["parent_references", checkpoint.steps],
--		["gen_metadata", checkpoint.generations],
- 		["executor_metadata", checkpoint.executions],
- 	] as const;
- 	for (const [table, end] of tables) {
 diff --git a/packages/ai/src/providers/antigravity-cli/host.ts b/packages/ai/src/providers/antigravity-cli/host.ts
-index bef8c2a..888e8a0 100644
+index e0301e18bb..724ff4d21e 100644
 --- a/packages/ai/src/providers/antigravity-cli/host.ts
 +++ b/packages/ai/src/providers/antigravity-cli/host.ts
-@@ -266,8 +266,10 @@ export class AgyHost implements ProviderSessionState {
+@@ -295,8 +295,10 @@ export class AgyHost implements ProviderSessionState {
  				let forkId: string | undefined;
  				try {
  					forkId = forkConversation(this.#geminiDir, plan.conversationId, plan.checkpoint, plan.digest);
@@ -28,13 +16,14 @@ index bef8c2a..888e8a0 100644
  				if (forkId) {
  					this.#ownedConversations.add(forkId);
 diff --git a/packages/ai/src/providers/antigravity-cli/reconcile.ts b/packages/ai/src/providers/antigravity-cli/reconcile.ts
-index fc9e2e0..e4789a9 100644
+index eb44d9f6ea..1bbc3f73b2 100644
 --- a/packages/ai/src/providers/antigravity-cli/reconcile.ts
 +++ b/packages/ai/src/providers/antigravity-cli/reconcile.ts
-@@ -82,48 +82,92 @@ export function transcriptDigest(messages: readonly Message[]): string {
+@@ -83,48 +83,91 @@ export function transcriptDigest(messages: readonly Message[]): string {
  	return hash.digest("hex");
  }
  
+-/** Replay earlier turns as labelled text and image blocks, then send trailing input directly. */
 +const MAX_REPLAY_BYTES = 120_000;
 +const MAX_HISTORICAL_PART_CHARS = 16_000;
 +
@@ -82,7 +71,6 @@ index fc9e2e0..e4789a9 100644
 +	return { blocks, bytes };
 +}
 +
- /** Replay earlier turns as labelled text and image blocks, then send trailing input directly. */
  export function replayPrompt(replay: readonly Message[]): ContentBlock[] {
  	let split = replay.length;
  	while (split > 0 && isInputMessage(replay[split - 1]!)) split--;

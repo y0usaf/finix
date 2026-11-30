@@ -1,72 +1,10 @@
 import { readdirSync } from "node:fs";
-import { col, Form, getKeybindings, node, Spacer, span, Text, TextFormField } from "@oh-my-pi/pi-tui";
-import { boundKeys, editorKey, interruptKey, OverlayPanel } from "@oh-my-pi/pi-tui/chrome";
-import { formTheme } from "@oh-my-pi/pi-tui/chrome/form-theme";
-import { matchesAppInterrupt } from "@oh-my-pi/pi-tui/keybinding-matchers";
-import { actionBar, actionButton } from "@oh-my-pi/pi-tui/native/overlay";
 import { current, dir, forget, held, label, list, meta, modified, NAME, pending, request, reveal, type Scope, settle, store, ttl } from "./store";
 
 const WAIT_MS = 600_000;
 
 function text(message: string) {
 	return { content: [{ type: "text", text: message }], details: {} };
-}
-
-class SecretEntry extends OverlayPanel {
-	#field;
-	#form;
-	#title: string;
-	#reason: string;
-	#cancel: () => void;
-	#native: { error: boolean; node: unknown } | undefined;
-
-	constructor(title: string, reason: string, submit: (value: string) => Promise<void>, cancel: () => void, requestRender: () => void) {
-		super(title, "omp.overlay.hook-input");
-		this.#title = title;
-		this.#reason = reason;
-		this.#cancel = cancel;
-		this.#field = new TextFormField({ theme: formTheme, secret: true, empty: "reject", emptyError: "Type the value, or cancel.", onSubmit: submit, onCancel: cancel, requestRender });
-		this.#form = new Form({ fields: [this.#field], onCancel: cancel, isCancel: matchesAppInterrupt });
-		this.addChild(new Text(formTheme.hint(reason), 0, 0));
-		this.addChild(this.#form);
-		this.addChild(new Text(formTheme.hint(`${editorKey("tui.input.submit")} store  ${interruptKey()} cancel`), 0, 0));
-		this.addChild(new Spacer(1));
-	}
-
-	handleInput(data: string): void {
-		this.#form.handleInput(data);
-	}
-
-	pasteText(text: string): void {
-		this.#form.pasteText(text);
-	}
-
-	handleNativeEvent(event: { type: string; act?: string }): void {
-		if (event.type !== "action") return;
-		if (event.act === "submit") this.#field.submit();
-		else if (event.act === "cancel") this.#cancel();
-	}
-
-	describe() {
-		const error = this.#field.hasError;
-		if (this.#native?.error === error) return this.#native.node;
-		const submitKey = getKeybindings().getKeys("tui.input.submit")[0];
-		const cancelKey = boundKeys("app.interrupt", ["escape"])[0];
-		const head = [
-			node("text", { spans: [span(this.#title)], role: "omp.hook-input.title", wrap: "word" }, undefined, "title"),
-			node("text", { spans: [span(this.#reason)], role: "omp.hook-input.detail", wrap: "word" }, undefined, "detail"),
-		];
-		const root = col(
-			[
-				node("col", { role: "omp.hook-input.head", gap: "xs" }, head, "head"),
-				node("col", { role: "omp.hook-input.field", ...(error ? { tone: "error" } : {}) }, [this.#form], "field"),
-				actionBar([null, actionButton("Cancel", "cancel", cancelKey ? { keys: cancelKey } : {}), actionButton("Store", "submit", { tone: "accent", ...(submitKey ? { keys: submitKey } : {}) })]),
-			],
-			{ role: this.nativeRole },
-		);
-		this.#native = { error, node: root };
-		return root;
-	}
 }
 
 export default function secrets(pi) {
@@ -138,23 +76,16 @@ export default function secrets(pi) {
 		const watch = setInterval(() => meta(scope, name)?.set !== before && stop.abort(), 1000);
 		const title = `Secret ${name} for ${scope ?? "all bots"} (hidden)`;
 		try {
-			await ctx.ui.custom(
-				(tui, _theme, _keys, done) =>
-					new SecretEntry(
-						title,
-						reason,
-						async value => {
-							await store(scope, name, value, expiry, reason);
-							done(undefined);
-						},
-						() => {
-							settle(scope, name);
-							done(undefined);
-						},
-						() => tui.requestRender(),
-					),
-				{ signal: stop.signal },
-			);
+			while (!stop.signal.aborted) {
+				const value = await ctx.ui.input(`${title}\n${reason}`, undefined, { secret: true, signal: stop.signal });
+				if (value === undefined) {
+					if (!stop.signal.aborted) settle(scope, name);
+					break;
+				}
+				if (value.length === 0) continue;
+				await store(scope, name, value, expiry, reason);
+				break;
+			}
 		} catch {
 		} finally {
 			clearInterval(watch);

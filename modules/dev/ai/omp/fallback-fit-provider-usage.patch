@@ -1,6 +1,8 @@
+diff --git a/packages/coding-agent/src/session/session-maintenance.ts b/packages/coding-agent/src/session/session-maintenance.ts
+index 502b6f3797..cbc1706e8e 100644
 --- a/packages/coding-agent/src/session/session-maintenance.ts
 +++ b/packages/coding-agent/src/session/session-maintenance.ts
-@@ -4532,15 +4532,15 @@
+@@ -4920,13 +4920,13 @@ export class SessionMaintenance {
  			replayedReasoningShift =
  				tokenizer.replayedReasoningTokens(retained) - this.#tokenizer.replayedReasoningTokens(retained);
  		}
@@ -10,15 +12,13 @@
 +		);
 +		if (!this.#compactionSettings.enabled && providerTokens > 0) return providerTokens <= fitBudget;
  		const residualTokens = compactionContextTokens(
-+			providerTokens,
- 			Math.max(
- 				0,
+-			Math.max(
+-				0,
 -				(this.#host.getContextUsage({ contextWindow })?.tokens ?? 0) -
 -					providerExcludedTokens +
 -					replayedReasoningShift,
 -			),
--			Math.max(
--				0,
++			providerTokens,
+ 			Math.max(
+ 				0,
  				this.#estimateStoredContextTokens(
- 					[],
- 					tokenizer,

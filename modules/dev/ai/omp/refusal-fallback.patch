@@ -1,18 +1,12 @@
 diff --git a/packages/coding-agent/src/session/retry-fallback-chains.ts b/packages/coding-agent/src/session/retry-fallback-chains.ts
-index 1a3bf20..44222c6 100644
+index 5b76dbd6e1..4e29b40fda 100644
 --- a/packages/coding-agent/src/session/retry-fallback-chains.ts
 +++ b/packages/coding-agent/src/session/retry-fallback-chains.ts
-@@ -363,8 +363,17 @@ export function getRetryFallbackRevertPolicy(settings: Settings): RetryFallbackR
- 	return cfgRetryFallbackRevertPolicy.get(settings) === "never" ? "never" : "cooldown-expiry";
+@@ -365,7 +365,12 @@ export function getRetryFallbackRevertPolicy(settings: Settings): RetryFallbackR
  }
  
--/** Whether `retry.fallbackOn` lets a failure walk the fallback chain. */
+ /** Whether `retry.fallbackOn` lets a failure walk the fallback chain. */
 -export function retryFallbackAdmits(fallbackOn: RetrySettings["fallbackOn"], usageLimit: boolean): boolean {
-+/**
-+ * Whether `retry.fallbackOn` lets a failure walk the fallback chain. A classifier
-+ * refusal always admits: the same model reproduces the refusal, so the chain is
-+ * the only retry that can answer.
-+ */
 +export function retryFallbackAdmits(
 +	fallbackOn: RetrySettings["fallbackOn"],
 +	usageLimit: boolean,
@@ -23,10 +17,10 @@ index 1a3bf20..44222c6 100644
  		case "any":
  			return true;
 diff --git a/packages/coding-agent/src/session/turn-recovery.ts b/packages/coding-agent/src/session/turn-recovery.ts
-index 197a4be..6b84fbb 100644
+index 167e4f53f6..0d583536be 100644
 --- a/packages/coding-agent/src/session/turn-recovery.ts
 +++ b/packages/coding-agent/src/session/turn-recovery.ts
-@@ -3118,7 +3118,7 @@ export class TurnRecovery {
+@@ -3241,7 +3241,7 @@ export class TurnRecovery {
  			if (
  				allowModelFallback &&
  				retrySettings.modelFallback &&
