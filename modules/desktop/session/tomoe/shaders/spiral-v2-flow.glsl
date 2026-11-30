@@ -6,6 +6,7 @@
 #define VEIL 0.19
 #define CREST_FOCUS 55
 #define CREST_PREV 59
+#define GLYPH_C 13.0
 
 float D(int i) { return iData[i >> 2][i & 3]; }
 
@@ -244,10 +245,26 @@ vec3 kneeCap(vec3 c, float j) {
     return c * mix(1.0, m / peak, clamp(j, 0.0, 1.0));
 }
 
-vec2 crestCenter(vec4 rect, float sideDir, float anchorY) {
+vec2 glyphPivot(vec4 rect, float sideDir) {
     float scale = max(D(17), 0.25);
     float edgeX = (sideDir > 0.0) ? rect.z : rect.x;
-    return vec2(edgeX + sideDir * 18.0 * scale, anchorY);
+    return vec2(edgeX + sideDir * GLYPH_C * scale, crestAnchorY(rect));
+}
+
+float boxClear(vec2 q) {
+    float c = 1e5;
+    if (D(14) > 0.5) c = beadGap(q.y);
+    vec4 cb = vec4(D(25), D(26), D(27), D(28));
+    if (cb.x > -1e4 && cb.z > cb.x) c = min(c, boxSDF(q, cb));
+    return c;
+}
+
+bool glidePathClear(vec2 a, vec2 b) {
+    float need = min(min(boxClear(a), boxClear(b)), crestClearY()) - 0.5;
+    for (int i = 1; i < 16; i++) {
+        if (boxClear(mix(a, b, float(i) / 16.0)) < need) return false;
+    }
+    return true;
 }
 
 float perimDistFromSide(vec2 p, vec4 b, float sideDir, float anchorY) {
@@ -394,14 +411,13 @@ void drawSpiralPlasmaAura(vec2 px, vec4 rect, float dScr, float dOth, float base
     }
 }
 
-void drawSideKaminaCrest(vec2 px, vec4 rect, float sideDir, float anchorY, float baseSurge, float vEnv, float vNow, float vSwell, float ign, float glintPos, float weight, inout vec3 rgb, inout float a) {
-    if (abs(sideDir) < 0.5) return;
-    weight *= crestClearance(anchorY);
+void drawSideKaminaCrest(vec2 px, vec2 gc, float face, float baseSurge, float vEnv, float vNow, float vSwell, float ign, float glintPos, float weight, inout vec3 rgb, inout float a) {
+    if (abs(face) < 0.05) return;
+    weight *= crestClearance(gc.y);
     if (weight <= 0.001) return;
     float scale = max(D(17), 0.25);
-    float edgeX = (sideDir > 0.0) ? rect.z : rect.x;
-    float along = (px.y - anchorY) / scale;
-    float outD = ((px.x - edgeX) * sideDir) / scale;
+    float along = (px.y - gc.y) / scale;
+    float outD = (px.x - gc.x) / (face * scale) + GLYPH_C;
     if (abs(along) >= 78.0 || outD <= -8.0 || outD >= 62.0) return;
 
     vec2 mp = vec2(abs(along), outD);
@@ -561,32 +577,42 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     }
 
     float cScale = max(D(17), 0.25);
-    float cN = switching ? smoothstep(0.03, 0.30, dtSw) : 1.0;
-    vec4 crF = fr;
     vec4 crT = dataRect(CREST_FOCUS);
-    if (switching && rectValid(crT)) crF = crT;
+    vec4 crF = (switching && rectValid(crT)) ? crT : fr;
     vec4 crO = dataRect(CREST_PREV);
-    bool hasCO = switching && rectValid(crO);
     float sdF = hasF ? crestSideDir(crF, orig) : 0.0;
-    float ayF = hasF ? crestAnchorY(crF) : 0.0;
-    float sdO = hasCO ? crestSideDir(crO, orig) : 0.0;
-    float ayO = hasCO ? crestAnchorY(crO) : 0.0;
+    float sdO = (switching && rectValid(crO)) ? crestSideDir(crO, orig) : 0.0;
+    bool onF = abs(sdF) > 0.5;
+    bool onO = abs(sdO) > 0.5;
+    vec2 gF = onF ? glyphPivot(crF, sdF) : vec2(0.0);
+    vec2 gO = onO ? glyphPivot(crO, sdO) : vec2(0.0);
+    vec2 gc = gF;
+    float face = sdF;
+    float cw = onF ? 1.0 : 0.0;
+    if (switching) {
+        if (onO && onF && glidePathClear(gO, gF)) {
+            gc = mix(gO, gF, e);
+            face = (sdO == sdF) ? sdF : ((e < 0.5) ? sdO : sdF) * max(abs(cos(PI * e)), 0.4);
+        } else if (onO) {
+            bool late = e >= 0.5;
+            gc = late ? gF : gO;
+            face = late ? sdF : sdO;
+            cw = late ? (onF ? smoothstep(0.5, 1.0, e) : 0.0) : 1.0 - smoothstep(0.0, 0.5, e);
+        } else {
+            cw = onF ? smoothstep(0.03, 0.30, dtSw) : 0.0;
+        }
+    }
     float jn = 0.0;
     if (D(14) > 0.5) {
         vec2 q = (p - vec2(D(15), D(16))) / (40.0 * cScale);
         jn = exp(-0.5 * dot(q, q));
     }
-    if (hasF && abs(sdF) > 0.5) {
-        vec2 q = (p - crestCenter(crF, sdF, ayF)) / (36.0 * cScale);
-        jn = max(jn, cN * exp(-0.5 * dot(q, q)));
-    }
-    if (hasCO && abs(sdO) > 0.5) {
-        vec2 q = (p - crestCenter(crO, sdO, ayO)) / (36.0 * cScale);
-        jn = max(jn, (1.0 - cN) * exp(-0.5 * dot(q, q)));
+    if (cw > 0.001) {
+        vec2 q = (p - gc - vec2(face * (18.0 - GLYPH_C) * cScale, 0.0)) / (36.0 * cScale);
+        jn = max(jn, cw * exp(-0.5 * dot(q, q)));
     }
     rgb = kneeCap(rgb, jn);
-    if (hasCO) drawSideKaminaCrest(p, crO, sdO, ayO, baseSurge, vEnv, vNow, vSwell, 0.0, glintPos, 1.0 - cN, rgb, a);
-    if (hasF) drawSideKaminaCrest(p, crF, sdF, ayF, baseSurge, vEnv, vNow, vSwell, ign, glintPos, cN, rgb, a);
+    if (cw > 0.001) drawSideKaminaCrest(p, gc, face, baseSurge, vEnv, vNow, vSwell, ign * smoothstep(0.03, 0.30, dtSw), glintPos, cw, rgb, a);
 
     if (D(14) > 0.5) {
         float scale = max(D(17), 0.25);
