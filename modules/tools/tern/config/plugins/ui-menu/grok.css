@@ -4978,3 +4978,64 @@ section.tn-pane > .tn-body > .tn-glow {
 :root:not(#dawn) .sf-message.sf-still {
 	animation: none;
 }
+
+:root:not(#dawn) .sf-chat-reader .sf-row[data-role='omp.ask.waiting'] {
+	display: flex;
+	justify-content: flex-end;
+	width: 100%;
+	max-width: var(--grok-measure);
+	margin: 0 auto 6px;
+	padding: 0;
+	background: transparent;
+	box-shadow: none;
+}
+:root:not(#dawn) .sf-chat-reader .sf-row[data-role='omp.ask.waiting.open'] {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 10px 0 9px;
+	border-radius: 999px;
+	cursor: pointer;
+	color: var(--sand-text-secondary);
+	background: var(--sand-bg-quaternary);
+	box-shadow: inset 0 0 0 0.5px var(--sand-border-secondary), 0 1px 2px var(--sand-shadow-control-color);
+	font-size: 13px;
+	line-height: 1;
+	transition: background-color 140ms ease-out, color 140ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+	animation: grok-ask-waiting-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root:not(#dawn) .sf-chat-reader .sf-row[data-role='omp.ask.waiting.open']:hover {
+	background: var(--sand-bg-hover);
+	color: var(--sand-text-primary);
+	transition-duration: 50ms, 50ms, 180ms;
+}
+:root:not(#dawn) .sf-chat-reader .sf-row[data-role='omp.ask.waiting.open']:active {
+	transform: scale(0.97);
+	transition-duration: 0s, 0s, 70ms;
+}
+:root:not(#dawn) .sf-chat-reader .sf-text[data-role='omp.ask.waiting.dot'] {
+	color: var(--sand-accent);
+	font-size: 9px;
+}
+:root:not(#dawn) .sf-chat-reader .sf-text[data-role='omp.ask.waiting.label'] {
+	color: inherit;
+	font-weight: 500;
+	white-space: nowrap;
+}
+:root:not(#dawn) .sf-chat-reader [data-role='omp.ask.waiting.open'] kbd,
+:root:not(#dawn) .sf-chat-reader [data-role='omp.ask.waiting.open'] .sf-kbd {
+	padding: 1px 5px;
+	border-radius: 5px;
+	color: var(--sand-text-tertiary);
+	background: transparent;
+	box-shadow: inset 0 0 0 0.5px var(--sand-border-secondary);
+	font-size: 11px;
+}
+@keyframes grok-ask-waiting-in {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+	:root:not(#dawn) .sf-chat-reader .sf-row[data-role='omp.ask.waiting.open'] { animation: none; }
+}

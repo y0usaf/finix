@@ -167,7 +167,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 		if (!ctx.invokeTool) return text(`No user is attached; ask ${item.id} waits in the inbox.`);
 		const result = await ctx.invokeTool<Details>(
 			{ html: formHtml(item) },
-			{ signal, onLateAnswer: late => settle(items.get(item.id) ?? item, late as Result, ctx, undefined, true) },
+			{ signal, onLateAnswer: (late, stale) => settle(items.get(item.id) ?? item, late as Result, ctx, undefined, stale) },
 		);
 		if (result.details?.detached) {
 			turnAsks.delete(item.id);
@@ -176,7 +176,8 @@ export default function askInbox(pi: ExtensionAPI): void {
 		return (await settle(item, result, ctx, signal)) ?? text(`No answer from the user; ask ${item.id} waits in the inbox.`);
 	}
 
-	async function settle(item: Item, result: Result, ctx: ExtensionContext, signal: AbortSignal | undefined, late = false) {
+	async function settle(item: Item, result: Result, ctx: ExtensionContext, signal: AbortSignal | undefined, late?: () => boolean) {
+		if (late?.()) return undefined;
 		const body = bodyOf(result);
 		const start = body.indexOf("{");
 		const raw = body.slice(start, body.indexOf("\n}", start) + 2);
@@ -192,6 +193,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 				capped.set(item.question, item.id);
 				return text(`The user asked for more context, but ask ${item.id} already had ${EXPLAIN_CAP} explain rounds. It waits in the inbox; do not ask it again this turn.`);
 			}
+			if (late?.()) return undefined;
 			write({ ...item, status: "explaining", explain_rounds: rounds + 1 });
 			explaining = item.id;
 			return text(`The user wants more context before answering (explain round ${rounds + 1} of ${EXPLAIN_CAP}). Call ask again with the same question and fuller context; it keeps id ${item.id}.`);
@@ -207,6 +209,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 			const label = verdict.choice >= 0 ? item.options[verdict.choice]!.label : undefined;
 			const advice: Answer = { by: "goldfish", choice: verdict.choice >= 0 ? verdict.choice : null, label, reason: verdict.reason, ts: now() };
 			const picked = label === undefined ? "none of the options" : `option ${verdict.choice} "${label}"`;
+			if (late?.()) return undefined;
 			write({ ...item, status: "pending", advice });
 			if (late) return text(`The user asked a Goldfish about ask ${item.id}; its advice is filed in the inbox. Ask ${item.id} stays pending for the user.`);
 			return text(`Goldfish advice for ask ${item.id}: ${picked}. ${verdict.reason}\nAdvice only: it answers nothing, grants no approval and authorizes no action. Ask ${item.id} stays pending for the user.`);
@@ -214,6 +217,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 		const index = choice.startsWith("opt:") ? Number(choice.slice(4)) : -1;
 		const label = item.options[index]?.label;
 		const answer: Answer = label === undefined ? { by: "user", choice: null, text: choice, ts: now() } : { by: "user", choice: index, label, ts: now() };
+		if (late?.()) return undefined;
 		write({ ...item, status: "answered", answer });
 		return text(label === undefined ? `The user answered ask ${item.id} in their own words: ${choice}` : `The user chose option ${index} "${label}" for ask ${item.id}.`);
 	}
