@@ -633,6 +633,7 @@ in {
             mkdir -p /run/omp-natives
             ${lib.concatMapStringsSep "\n" (person: ''
                 mkdir -p /run/omp-natives/upper-${person.name} /run/omp-natives/work-${person.name}
+                chown ${person.name}:users /run/omp-natives/upper-${person.name}
                 # The mount point lives under a home the bot can rename, so the helper opens it a component at a
                 # time without following a link and mounts on the fd; the upper and work folders are root's.
                 if ! ${shareMount}/bin/omp-share-mount overlay ${person.home} .omp/natives /mnt/omp-natives \
