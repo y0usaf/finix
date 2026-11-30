@@ -30,9 +30,11 @@ in {
   in
     if e == null || e.key != key
     then builtins.trace "eval-memo: ${name} is ${if e == null then "not recorded" else "stale"}; evaluating it in full (slower, same result). Refresh: ${refresh}" real
-    else if impure && builtins.all builtins.pathExists (builtins.attrNames e.context)
+    else if !impure
+    then real
+    else if builtins.all builtins.pathExists (builtins.attrNames e.context)
     then builtins.appendContext e.value e.context
-    else real;
+    else builtins.trace "eval-memo: ${name}: recorded .drv files are gone from the store; evaluating it in full (slower, same result)" real;
 
   record = key: real: {
     inherit key;
