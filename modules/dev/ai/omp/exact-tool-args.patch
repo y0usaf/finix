@@ -1,0 +1,67 @@
+diff --git a/packages/agent/src/tool-arguments.ts b/packages/agent/src/tool-arguments.ts
+index d6d0e77..10fbfca 100644
+--- a/packages/agent/src/tool-arguments.ts
++++ b/packages/agent/src/tool-arguments.ts
+@@ -26,7 +26,10 @@ export function validateAgentToolArguments(
+ 	source: ToolArgumentSource = "parsed",
+ ): ToolCall["arguments"] {
+ 	try {
+-		const validated = validateToolArguments(tool, toolCall, { keepUnknownRootKeys: tool.lenientArgValidation });
++		const validated = validateToolArguments(tool, toolCall, {
++			keepUnknownRootKeys: tool.lenientArgValidation,
++			exact: tool.exactArgs,
++		});
+ 		// Kept unknown root keys must not smuggle the internal sentinels past validation.
+ 		return tool.lenientArgValidation ? withoutSentinels(validated) : validated;
+ 	} catch (error) {
+diff --git a/packages/agent/src/types.ts b/packages/agent/src/types.ts
+index 9a63c38..3e85daf 100644
+--- a/packages/agent/src/types.ts
++++ b/packages/agent/src/types.ts
+@@ -1257,6 +1257,7 @@ export interface AgentTool<
+ 	speculation?: ToolSpeculationPolicy;
+ 	/** If true, schema validation errors are non-fatal: raw args are passed to execute() instead of returning an error to the LLM, and unknown root keys a closed schema would drop stay on the args. Malformed argument JSON still returns the parse error. */
+ 	lenientArgValidation?: boolean;
++	exactArgs?: boolean;
+ 	/**
+ 	 * Whether the agent loop may abort this tool mid-execution — or skip it
+ 	 * before it starts — to deliver a queued steering message. A function
+diff --git a/packages/ai/src/utils/validation.ts b/packages/ai/src/utils/validation.ts
+index 9c737bf..b73b06b 100644
+--- a/packages/ai/src/utils/validation.ts
++++ b/packages/ai/src/utils/validation.ts
+@@ -2041,6 +2041,7 @@ export interface ValidateToolArgumentsOptions {
+ 	 * fields the model sent rather than run without them.
+ 	 */
+ 	keepUnknownRootKeys?: boolean;
++	exact?: boolean;
+ }
+ 
+ /**
+@@ -2065,6 +2066,14 @@ export function validateToolArguments(
+ 	const ctx = getValidationContext(tool);
+ 	const { json } = ctx;
+ 
++	if (options.exact) {
++		const exact = validateContext(ctx, normalizeOptionalNullsForSchema(json, originalArgs).value);
++		if (exact.success) return exact.value as ToolCall["arguments"];
++		throw new AIError.ValidationError(
++			`Validation failed for tool "${toolCall.name}":\n${exact.messages.join("\n") || "Unknown validation error"}\n\nReceived arguments:\n${JSON.stringify(truncateArgsForError(originalArgs), null, 2)}`,
++		);
++	}
++
+ 	// Always normalize first — strip null/string "null" from optional fields,
+ 	// strip optional empty strings only when their property schema rejects the
+ 	// explicit value, and substitute defaults. Handles LLM outputting
+diff --git a/packages/coding-agent/src/extensibility/extensions/types.ts b/packages/coding-agent/src/extensibility/extensions/types.ts
+index ff1c2bc..ce57d25 100644
+--- a/packages/coding-agent/src/extensibility/extensions/types.ts
++++ b/packages/coding-agent/src/extensibility/extensions/types.ts
+@@ -1100,6 +1100,7 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
+ 	/** Structured-output strict grammar opt-in/out. `false` is meaningful: OpenAI-family
+ 	 *  serializers preserve an explicit `strict: false` on the wire (#4336/#4340). */
+ 	strict?: boolean;
++	exactArgs?: boolean;
+ 	/** MCP server name for discovery/search metadata when this tool fronts an MCP server. */
+ 	mcpServerName?: string;
+ 	/** Original MCP tool name for discovery/search metadata. */

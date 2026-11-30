@@ -29,6 +29,7 @@ inputs: let
         ./dev/ai/omp/ui-extension-hooks.patch
         ./dev/ai/omp/eval-cellbox-guard.patch
         ./dev/ai/omp/tray-restored-done-only.patch
+        ./dev/ai/omp/exact-tool-args.patch
       ];
     postPatch =
       (old.postPatch or "")
