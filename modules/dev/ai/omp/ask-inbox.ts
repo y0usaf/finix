@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type AgentDefinition, type ExtensionAPI, type ExtensionContext, runSubprocess } from "@oh-my-pi/pi-coding-agent";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 
 type Option = { label: string; detail?: string };
 type AskKind = "decision" | "approval";
@@ -12,23 +13,27 @@ type Item = {
 	bot: string;
 	created: string;
 	ts: string;
-	kind: "question" | "report";
+	kind: "question";
 	ask?: AskKind;
 	question: string;
 	options: Option[];
 	recommended: number | null;
 	context?: string;
-	status: "pending" | "explaining" | "answered" | "unread";
+	status: "pending" | "explaining" | "answered";
 	explain_rounds?: number;
 	answer?: Answer;
 	advice?: Answer;
-	ref?: string[];
 };
 type Params = { kind: AskKind; question: string; options: Option[]; recommended: number; context?: string };
 
 const GOLDFISH = "Ask a Goldfish instead";
 const EXPLAIN = "Explain with more context";
 const EXPLAIN_CAP = 2;
+const QUESTION_MAX = 500;
+const HARNESS = [{ label: "Continue", detail: "keep working; approves no push, switch or external action" }, { label: "Redirect", detail: "send the instructions below instead" }, { label: "Stop" }];
+const NUDGE = "You ended this turn without asking the user anything. End it now with exactly one ask call (kind decision or approval) that puts the next decision to the user; text alone does not end the turn.";
+const CONTINUE_NOTE = "The user picked Continue on the harness form. It approves no push, switch or external action; ask for those with an approval ask first.";
+const EXPLAIN_PROMPT = "Explain your last message with more context, then end with exactly one ask.";
 
 const SCHEMA = {
 	type: "object",
@@ -72,7 +77,12 @@ type Details = { answers?: unknown; timedOut?: boolean; detached?: boolean };
 type Result = { content: { type: string; text?: string }[]; details?: Details };
 const bodyOf = (result: Result) => result.content.find(c => c.type === "text")?.text ?? "";
 
-function formHtml(item: Item): string {
+const said = (message: AgentMessage | undefined): string => {
+	const content = (message as { content?: unknown } | undefined)?.content;
+	return Array.isArray(content) ? content.flatMap(c => (c?.type === "text" && typeof c.text === "string" ? [c.text] : [])).join("\n").trim() : "";
+};
+
+function formHtml(item: Item, extra = ""): string {
 	const radios = [
 		...item.options.map((o, i) => [`opt:${i}`, `${o.label}${i === item.recommended ? " (recommended)" : ""}${o.detail ? ` — ${o.detail}` : ""}`, i === item.recommended && item.ask !== "approval"]),
 		["ask:goldfish", GOLDFISH, false],
@@ -80,7 +90,7 @@ function formHtml(item: Item): string {
 	] as [string, string, boolean][];
 	const intro = [item.ask === "approval" ? "Approval needed." : "", item.context ?? ""].filter(Boolean).map(p => `<p>${escape(p)}</p>`).join("");
 	const inputs = radios.map(([v, l, c]) => `<label><input type="radio" name="choice" value="${v}"${c ? " checked" : ""}> ${escape(l)}</label>`).join("");
-	return `<form>${intro}<fieldset><legend>${escape(item.question)}</legend>${inputs}</fieldset></form>`;
+	return `<form>${intro}<fieldset><legend>${escape(item.question)}</legend>${inputs}</fieldset>${extra}</form>`;
 }
 
 export default function askInbox(pi: ExtensionAPI): void {
@@ -89,11 +99,17 @@ export default function askInbox(pi: ExtensionAPI): void {
 	if (!bot || !state) return;
 	const file = join(state, "bots", bot, "inbox.jsonl");
 	const items = new Map<string, Item>();
-	const turnAsks = new Set<string>();
 	const capped = new Map<string, string>();
 	let explaining: string | undefined;
-	let lastCaptured = "";
 	let queue: Promise<unknown> = Promise.resolve();
+	type Turn = { origin: "user" | "note" | "mail"; asked: boolean; nudged: boolean };
+	let turn: Turn = { origin: "note", asked: false, nudged: false };
+	const begin = (origin: Turn["origin"]) => {
+		turn = { origin, asked: false, nudged: false };
+	};
+	let stranded: string | undefined;
+	let form: AbortController | undefined;
+	let continuing = false;
 
 	const write = (item: Item) => {
 		item.ts = new Date().toISOString();
@@ -163,16 +179,17 @@ export default function askInbox(pi: ExtensionAPI): void {
 		if (explained && !prior) write({ ...explained, status: "pending" });
 		const item = prior ? { ...prior, context: params.context, status: "pending" as const } : create({ kind: "question", status: "pending", explain_rounds: 0, ...fields });
 		if (prior) write(item);
-		turnAsks.add(item.id);
-		if (!ctx.invokeTool) return text(`No user is attached; ask ${item.id} waits in the inbox.`);
+		const presented = turn;
+		if (!ctx.invokeTool) {
+			presented.asked = true;
+			return text(`No user is attached; ask ${item.id} waits in the inbox.`);
+		}
 		const result = await ctx.invokeTool<Details>(
 			{ html: formHtml(item) },
 			{ signal, onLateAnswer: (late, stale) => settle(items.get(item.id) ?? item, late as Result, ctx, undefined, stale) },
 		);
-		if (result.details?.detached) {
-			turnAsks.delete(item.id);
-			return text(`${bodyOf(result)} Ask ${item.id} stays pending in the inbox meanwhile.`);
-		}
+		presented.asked = true;
+		if (result.details?.detached) return text(`${bodyOf(result)} Ask ${item.id} stays pending in the inbox meanwhile.`);
 		const chat = ctx.sessionManager?.getSessionId?.();
 		const left = () => signal?.aborted === true || ctx.sessionManager?.getSessionId?.() !== chat;
 		return (await settle(item, result, ctx, signal, undefined, left)) ?? text(`No answer from the user; ask ${item.id} waits in the inbox.`);
@@ -244,9 +261,102 @@ export default function askInbox(pi: ExtensionAPI): void {
 		});
 	});
 
+	async function harness(question: string, ctx: ExtensionContext) {
+		form?.abort();
+		const controller = new AbortController();
+		form = controller;
+		let item = create({ kind: "question", status: "pending", ask: "decision", question, options: HARNESS, recommended: null });
+		const extra = `<p><label>Redirect instructions <input type="text" name="redirect"></label></p>`;
+		const now = () => new Date().toISOString();
+		const answer = (choice: number | null, label: string, more?: string) => write({ ...item, status: "answered", answer: { by: "user", choice, label, ...(more ? { text: more } : {}), ts: now() } });
+		let note: string | undefined;
+		while (!controller.signal.aborted) {
+			const shown = note ? { ...item, context: note } : item;
+			const result = await ctx.ui.formDialog!(formHtml(shown, extra), { signal: controller.signal }).catch(() => undefined);
+			if (!result || result.timedOut || controller.signal.aborted) break;
+			const choice = typeof result.data.choice === "string" ? result.data.choice : "";
+			const redirect = typeof result.data.redirect === "string" ? result.data.redirect.trim() : "";
+			if (choice === "ask:goldfish") {
+				try {
+					const verdict = await goldfish(item, ctx, controller.signal);
+					const label = verdict.choice >= 0 ? item.options[verdict.choice]!.label : undefined;
+					item = { ...item, advice: { by: "goldfish", choice: label === undefined ? null : verdict.choice, label, reason: verdict.reason, ts: now() } };
+					write(item);
+					note = `Goldfish (advice only): ${label ?? "none of the options"}. ${verdict.reason}`;
+				} catch (error) {
+					note = `Goldfish failed: ${error instanceof Error ? error.message : String(error)}`;
+				}
+				continue;
+			}
+			if (choice === "ask:explain") {
+				answer(null, EXPLAIN);
+				await pi.sendUserMessage(EXPLAIN_PROMPT, { deliverAs: "followUp" });
+				break;
+			}
+			const index = choice.startsWith("opt:") ? Number(choice.slice(4)) : -1;
+			const typed = index === 1 ? redirect : index === -1 ? choice.trim() : "";
+			if (index === 0) {
+				answer(0, HARNESS[0]!.label);
+				continuing = true;
+				await pi.sendUserMessage("continue", { deliverAs: "followUp" }).catch(error => {
+					continuing = false;
+					throw error;
+				});
+			} else if (index === 2) {
+				answer(2, HARNESS[2]!.label);
+			} else if (typed) {
+				answer(1, HARNESS[1]!.label, typed);
+				await pi.sendUserMessage(typed, { deliverAs: "followUp" });
+			} else {
+				note = "Redirect needs instructions.";
+				continue;
+			}
+			break;
+		}
+		if (form === controller) form = undefined;
+	}
+
 	pi.on("agent_start", () => {
-		turnAsks.clear();
 		capped.clear();
+	});
+
+	pi.on("message_end", (event, ctx) => {
+		if (ctx.agent?.kind !== "main") return;
+		const message = event.message as { role: string; customType?: string; details?: { from?: unknown } };
+		if (message.role === "custom" && message.customType === "bot-message" && message.details?.from !== bot) begin("mail");
+		if (message.role !== "user") return;
+		begin("user");
+		stranded = undefined;
+	});
+
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (ctx.agent?.kind !== "main" || !continuing) return;
+		continuing = false;
+		return { message: { customType: "ask-gate", content: CONTINUE_NOTE, display: false } };
+	});
+
+	pi.on("input", () => {
+		form?.abort();
+	});
+
+	pi.on("session_shutdown", () => {
+		form?.abort();
+	});
+
+	pi.on("session_stop", (event, ctx) => {
+		if (ctx.agent?.kind !== "main" || !ctx.hasUI) return;
+		const last = event.last_assistant_message as (AgentMessage & { stopReason?: string }) | undefined;
+		const body = said(last);
+		if (last?.stopReason === "error" || last?.stopReason === "aborted" || turn.asked || turn.origin === "mail" || (turn.origin === "note" && !body)) {
+			begin("note");
+			return;
+		}
+		if (!turn.nudged) {
+			turn.nudged = true;
+			return { continue: true, additionalContext: NUDGE };
+		}
+		begin("note");
+		stranded = body.length > QUESTION_MAX ? `${body.slice(0, QUESTION_MAX)}…` : body || "The turn ended without a message.";
 	});
 
 	pi.on("agent_end", (event, ctx) => {
@@ -256,13 +366,10 @@ export default function askInbox(pi: ExtensionAPI): void {
 			explaining = undefined;
 			if (item) write({ ...item, status: "pending" });
 		}
-		const last = [...event.messages].reverse().find(m => m.role === "assistant") as { content?: unknown; timestamp?: number } | undefined;
-		if (!last || !Array.isArray(last.content)) return;
-		const body = last.content.flatMap(c => (c?.type === "text" && typeof c.text === "string" ? [c.text] : [])).join("\n").trim();
-		const key = `${last.timestamp}:${body}`;
-		if (!body || key === lastCaptured) return;
-		lastCaptured = key;
-		const open = [...turnAsks].filter(id => items.get(id)?.status !== "answered");
-		create({ kind: open.length > 0 ? "question" : "report", question: body, options: [], recommended: null, status: open.length > 0 ? "pending" : "unread", ...(open.length > 0 ? { ref: open } : {}) });
+		if (event.willContinue) return;
+		begin("note");
+		const question = stranded;
+		stranded = undefined;
+		if (question && ctx.hasUI && ctx.ui.formDialog) void harness(question, ctx).catch(error => ctx.ui.notify(`ask gate: ${error instanceof Error ? error.message : String(error)}`, "error"));
 	});
 }
