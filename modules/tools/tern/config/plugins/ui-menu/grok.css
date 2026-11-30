@@ -1055,6 +1055,16 @@ html.tn-themed {
 :root:not(#dawn) .sf-chat-reader .capped.sf-editor .sf-ed-scroll {
 	overflow-y: auto;
 }
+:root:not(#dawn) .sf-chat-reader .sf-ed-thumb {
+	position: absolute;
+	display: none;
+	border-radius: 999px;
+	background: rgb(from var(--sand-text-primary) r g b / 16%);
+	pointer-events: none;
+}
+:root:not(#dawn) .sf-chat-reader .sf-ed-thumb.on {
+	display: block;
+}
 :root:not(#dawn) .sf-chat-reader .sf-ed-text {
 	position: relative;
 	display: block;
