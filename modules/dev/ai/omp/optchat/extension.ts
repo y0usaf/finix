@@ -4,6 +4,7 @@ import * as path from "node:path";
 import {
 	type Entry,
 	type ImageRef,
+	type Message,
 	Messages,
 	PLACEHOLDER,
 	STORE,
@@ -31,6 +32,22 @@ const BOTS = process.env.OPTCHAT_BOTS;
 const RAW = 128_000;
 const IMAGE = 4_800;
 
+const SECRETS: [RegExp, string][] = [
+	[/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[redacted private key]"],
+	[/\b((?:set-)?cookie|(?:proxy-)?authorization)(\\?["']?\s*[:=]\s*\\?["']?)[^"'\\\r\n]+/gi, "$1$2[redacted]"],
+	[/\bBearer\s+[\w.~+/=-]{8,}/g, "Bearer [redacted]"],
+	[
+		/\b([\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|credential|cookie|csrf|jwt|auth|hmac|steamLogin)[\w.-]*)(\\?["']?\s*(?:[:=,]|value\s*=)\s*\\?["']?)(?!\d+\b)[\w.~+/=%|-]{12,}/gi,
+		"$1$2[redacted]",
+	],
+	[/(\w+:\/\/)[^\s/:@"'\\]+:[^\s/@"'\\]+@/g, "$1[redacted]@"],
+	[
+		/\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|AGE-SECRET-KEY-1[0-9A-Z]{58}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})/g,
+		"[redacted]",
+	],
+];
+const NAME = /^[\w-][\w.-]*$/;
+
 const LIFECYCLE = "task:subagent:lifecycle";
 const RESULT = 2_000;
 const PRIME = 20_000;
@@ -54,6 +71,7 @@ interface Block {
 	data?: string;
 	mimeType?: string;
 	name?: string;
+	id?: string;
 	arguments?: unknown;
 }
 
@@ -73,6 +91,7 @@ interface Logged {
 	attribution?: string;
 	stopReason?: string;
 	toolName?: string;
+	isError?: boolean;
 	details?: { question?: unknown };
 	usage?: { totalTokens?: number };
 	timestamp?: number;
@@ -85,6 +104,10 @@ function joinText(content: unknown): string {
 		.map((block: Block) => (block?.type === "text" ? (block.text ?? "") : block?.type === "image" ? "[image]" : ""))
 		.filter(Boolean)
 		.join("\n");
+}
+
+function redact(text: string): string {
+	return SECRETS.reduce((out, [pattern, to]) => out.replace(pattern, to), text);
 }
 
 function capText(text: string): string {
@@ -154,42 +177,131 @@ function take(): Pin {
 	return { view: readView(STORE), upto: readState(STORE)?.messages ?? 0, time: Date.now() };
 }
 
+interface Turn {
+	file: string;
+	from: number;
+	to?: number;
+}
+
 function said(message: Logged): string {
 	const content = Array.isArray(message.content) ? (message.content as Block[]) : [];
+	const tool = (name: unknown) => (typeof name === "string" && NAME.test(name) ? name : "tool");
 	if (message.role === "assistant") {
 		return `talk: ${content
-			.map((block) => (block.type === "text" ? block.text : block.type === "toolCall" ? `${block.name} ${JSON.stringify(block.arguments)}` : ""))
+			.map((block) =>
+				block.type === "text" ? (block.text ?? "") : block.type === "toolCall" ? `[call ${tool(block.name)}: ${JSON.stringify(block.arguments ?? null).length} characters of arguments omitted]` : "",
+			)
 			.filter(Boolean)
 			.join("\n")}`;
 	}
 	const text = joinText(message.content);
-	if (message.role === "toolResult") return `${message.toolName}: ${text.length > RESULT ? `${text.slice(0, RESULT / 2)} [${text.length - RESULT} characters cut] ${text.slice(-RESULT / 2)}` : text}`;
-	return `${message.role === "user" ? "user" : (message.customType ?? message.role)}: ${text}`;
+	if (message.role === "toolResult") {
+		const images = content.filter((block) => block?.type === "image").length;
+		return `${tool(message.toolName)}: [${message.isError ? "error" : "ok"}, ${text.length} characters in ${text ? text.split("\n").length : 0} lines${images ? `, ${images} images` : ""}; output omitted, raw stays on disk]`;
+	}
+	if (message.role === "user") return `user: ${text}`;
+	return `${tool(message.customType ?? message.role)}: [${text.length} characters omitted, raw stays on disk]`;
 }
 
-function transcript(file: string, from: number): string {
-	let data = "";
-	try {
-		if (file.endsWith(".jsonl")) data = fs.readFileSync(file, "utf8");
-	} catch {}
-	if (!data) return `No transcript ${file}.`;
-	const lines: string[] = [];
+function messagesIn(data: string): Logged[] {
+	const out: Logged[] = [];
 	for (const row of data.split("\n")) {
 		try {
 			const entry = JSON.parse(row) as { type?: string; message?: Logged };
-			if (entry.type === "message" && entry.message) lines.push(flat(capText(said(entry.message))));
+			if (entry.type === "message" && entry.message) out.push(entry.message);
 		} catch {}
 	}
-	if (!Number.isSafeInteger(from) || from < 0 || from >= lines.length) return `The transcript holds messages 0-${lines.length - 1}.`;
+	return out;
+}
+
+function transcript(turn: Turn, step: number, more: (step: number) => string): string {
+	let messages: Logged[] = [];
+	try {
+		messages = messagesIn(fs.readFileSync(turn.file, "utf8"));
+	} catch {}
+	const end = Math.min(turn.to ?? messages.length, messages.length);
+	const steps = end - turn.from;
+	if (steps <= 0) return "The raw turn is gone from disk.";
+	if (!Number.isSafeInteger(step) || step < 0 || step >= steps) return `The raw turn holds steps 0-${steps - 1}.`;
+	let at = turn.from + step;
 	const out: string[] = [];
 	let size = 0;
-	let at = from;
-	for (; at < lines.length && (out.length === 0 || size + bytes(lines[at]) < RECENT); at++) {
-		out.push(`${at}|${lines[at]}`);
-		size += bytes(lines[at]) + 1;
+	for (; at < end; at++) {
+		const text = flat(capText(redact(said(messages[at]))));
+		if (out.length > 0 && size + bytes(text) >= RECENT) break;
+		out.push(`${at - turn.from}|${text}`);
+		size += bytes(text) + 1;
 	}
-	if (at < lines.length) out.push(`zoom(${JSON.stringify(file)}, ${at}) shows the rest.`);
+	if (at < end) out.push(`${more(at - turn.from)} shows the rest.`);
 	return out.join("\n");
+}
+
+function lstat(file: string): fs.Stats | undefined {
+	try {
+		return fs.lstatSync(file);
+	} catch {
+		return undefined;
+	}
+}
+
+function names(dir: string): string[] {
+	try {
+		return fs.readdirSync(dir);
+	} catch {
+		return [];
+	}
+}
+
+function sources(sessions: string, session: string, time: number): string[] {
+	const found: { file: string; own: boolean; late: boolean; mtime: number }[] = [];
+	for (const at of [path.join(sessions, "archive"), sessions]) {
+		for (const name of names(at)) {
+			const stat = name.endsWith(".jsonl") ? lstat(path.join(at, name)) : undefined;
+			if (!stat?.isFile()) continue;
+			const own = name.includes(`_${session}.`);
+			const late = stat.mtimeMs >= time;
+			if (own || late) found.push({ file: path.join(at, name), own, late, mtime: stat.mtimeMs });
+		}
+	}
+	return found.sort((a, b) => Number(b.own) - Number(a.own) || Number(b.late) - Number(a.late) || a.mtime - b.mtime).map((f) => f.file);
+}
+
+function located(sessions: string, message: Message): Turn | undefined {
+	const dot = message.session.indexOf(".");
+	if (dot >= 0) {
+		const session = message.session.slice(0, dot);
+		const run = message.session.slice(dot + 1);
+		if (!NAME.test(session) || !NAME.test(run)) return undefined;
+		for (const name of names(sessions)) {
+			if (!name.endsWith(`_${session}`) || !lstat(path.join(sessions, name))?.isDirectory()) continue;
+			const file = path.join(sessions, name, `${run}.jsonl`);
+			if (lstat(file)?.isFile()) return { file, from: 0 };
+		}
+		return undefined;
+	}
+	const mark = `"timestamp":${message.time}`;
+	for (const file of sources(sessions, message.session, message.time)) {
+		let data: Buffer;
+		try {
+			data = fs.readFileSync(file);
+		} catch {
+			continue;
+		}
+		if (data.indexOf(mark) < 0) continue;
+		let from = 0;
+		const messages = messagesIn(data.toString("utf8"));
+		const talks = (k: number) => entriesOf(messages[k]).some((entry) => entry.kind === "talk");
+		for (let k = 0; k < messages.length; k++) {
+			if (!entriesOf(messages[k]).length) continue;
+			if (messages[k].timestamp === message.time) {
+				let to = k + 1;
+				while (!talks(to - 1) && to < messages.length) to++;
+				return { file, from, to: talks(to - 1) ? to : undefined };
+			}
+			from = k + 1;
+		}
+	}
+	return undefined;
 }
 
 function rowsOf(message: Logged, name: string): string[] {
@@ -252,9 +364,21 @@ class Reader {
 	readonly tree: Tail;
 	readonly nodes = new Map<string, string>();
 
-	constructor(readonly store: Store) {
+	constructor(
+		readonly store: Store,
+		readonly bot?: string,
+		readonly sessions?: string,
+	) {
 		this.messages = new Messages(store);
 		this.tree = new Tail(store.tree);
+	}
+
+	call(id: number, step: number): string {
+		return `zoom(${JSON.stringify({ id, n: 1, step, ...(this.bot ? { bot: this.bot } : {}) })})`;
+	}
+
+	turn(message: Message): Turn | undefined {
+		return this.sessions === undefined ? undefined : located(this.sessions, message);
 	}
 
 	node(l: number, i: number): string | undefined {
@@ -268,7 +392,7 @@ class Reader {
 		return this.nodes.get(key(l, i));
 	}
 
-	zoom(id: number, n: number): ToolBlock[] {
+	zoom(id: number, n: number, step?: number): ToolBlock[] {
 		const total = readState(this.store)?.messages ?? 0;
 		if (
 			!Number.isSafeInteger(id) ||
@@ -282,10 +406,16 @@ class Reader {
 		) {
 			return [{ type: "text", text: `No line ${id}+${n}.` }];
 		}
+		if (step !== undefined && n !== 1) return [{ type: "text", text: "A raw turn opens from one line: n=1." }];
 		if (n === 1) {
 			const message = this.messages.get(id);
 			if (!message) return [{ type: "text", text: `No message ${id}.` }];
-			const out: ToolBlock[] = [{ type: "text", text: `${id}+1|${line(message)}` }];
+			const turn = this.turn(message);
+			if (step !== undefined) {
+				return [{ type: "text", text: turn ? transcript(turn, step, (at) => this.call(id, at)) : `Line ${id} has no raw turn in this bot's sessions.` }];
+			}
+			const link = turn ? `\nRaw turn: ${this.call(id, 0)}` : "";
+			const out: ToolBlock[] = [{ type: "text", text: `${redact(`${id}+1|${line(message)}`)}${link}` }];
 			for (const ref of message.images ?? []) {
 				const image = readImage(this.store, ref);
 				if (image) out.push(image);
@@ -297,7 +427,7 @@ class Reader {
 		return [
 			{
 				type: "text",
-				text: [id, id + half].map((at) => `${at}+${half}|${flat(this.node(l, at / half) ?? PLACEHOLDER)}`).join("\n"),
+				text: redact([id, id + half].map((at) => `${at}+${half}|${flat(this.node(l, at / half) ?? PLACEHOLDER)}`).join("\n")),
 			},
 		];
 	}
@@ -310,7 +440,7 @@ class Reader {
 
 export default function optchat(pi: ExtensionAPI): void {
 	const z = pi.zod;
-	const own = new Reader(STORE);
+	const own = new Reader(STORE, undefined, BOT ? path.join(path.dirname(STORE.dir), "sessions") : undefined);
 	const readers = new Map<string, Reader>();
 	let enabled = false;
 	let snap: Snapshot | undefined;
@@ -331,7 +461,7 @@ export default function optchat(pi: ExtensionAPI): void {
 		if (dir === undefined || !fs.existsSync(path.join(dir, "view.json"))) return `No bot named ${bot} keeps a memory.`;
 		let found = readers.get(dir);
 		if (found === undefined) {
-			found = new Reader(open(dir));
+			found = new Reader(open(dir), bot, path.join(BOTS as string, bot, "sessions"));
 			readers.set(dir, found);
 		}
 		return found;
@@ -340,14 +470,12 @@ export default function optchat(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "zoom",
 		label: "Zoom memory",
-		description: `Split memory line id+n in half (n=1: full message)${whose}. String id opens helper transcript from message n.`,
-		parameters: z.object({ id: z.union([z.number(), z.string()]), n: z.number(), ...which }),
+		description: `Split memory line id+n in half (n=1: full message)${whose}. With n=1 and step, that line's raw turn in the bot's own sessions from that step; tool calls and results show only name, status and size.`,
+		parameters: z.object({ id: z.number(), n: z.number(), step: z.number().optional(), ...which }),
 		async execute(_toolCallId, params) {
-			const id = params.id;
-			if (typeof id === "string") return result(transcript(id, params.n));
 			const memory = reader((params as { bot?: string }).bot);
 			if (typeof memory === "string") return result(memory);
-			return { content: memory.zoom(id, params.n) };
+			return { content: memory.zoom(params.id, params.n, params.step) };
 		},
 	});
 
@@ -549,7 +677,7 @@ export default function optchat(pi: ExtensionAPI): void {
 		const text = run.status === "completed" ? `${head} reported:\n${report}` : `${head} ${run.status} before reporting.`;
 		const row: Entry = {
 			kind: "work",
-			text: capText(`${text}\n\nFull transcript: zoom(${JSON.stringify(run.sessionFile)}, 0)`),
+			text: capText(text),
 			time: Date.now(),
 			name: BOT ?? chatName(pi.getSessionName(), home.session),
 		};

@@ -149,6 +149,10 @@ inputs: let
         doInstallCheck = false;
         disallowedReferences = [];
       };
+  optchatZoomE2e = pkgs.runCommand "optchat-zoom-e2e" {nativeBuildInputs = [pkgs.bun];} ''
+    HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
+    touch $out
+  '';
   omp = pkgs.symlinkJoin {
     name = "omp-${ompBuild.version}";
     inherit (ompBuild) version;
@@ -499,6 +503,7 @@ in {
         (pkgs.runCommand "eval-memo-check" {} "touch $out");
       strictix = lint.check;
       omp-message-helper-e2e = ompMessageHelperE2e;
+      optchat-zoom-e2e = optchatZoomE2e;
     };
 
   formatter.${system} = inputPackages.alejandra.default;
