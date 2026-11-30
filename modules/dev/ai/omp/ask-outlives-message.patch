@@ -195,7 +195,7 @@ index d8df31d..d30f463 100644
  			methods.set(property, { value: value as Method, method });
  			return method;
 diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-index e955af1..b26b2e7 100644
+index e955af1..050f637 100644
 --- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 @@ -1,5 +1,19 @@
@@ -417,7 +417,7 @@ index e955af1..b26b2e7 100644
  	/** Gives the keys to the composer (Tab past an ask's last stop, the ask closing). */
  	#focusComposer(): void {
  		this.#ask.peek()?.setFocused?.(false);
-@@ -862,50 +952,82 @@ export class ExtensionUiController {
+@@ -862,50 +952,84 @@ export class ExtensionUiController {
  		return this.ctx.shell.focused() === this.ctx.composer.field;
  	}
  
@@ -498,6 +498,7 @@ index e955af1..b26b2e7 100644
  		this.#ask.set(ask);
 -		this.ctx.statusLine.setAwaitingAnswer(true);
 -		if (this.ctx.composer.text().trim()) setFocused?.(false);
+-		else this.focusAsk();
 +		const detach = (): void => {
 +			if (this.#ask.peek() !== ask) return;
 +			ask.detached.set(true);
@@ -507,8 +508,10 @@ index e955af1..b26b2e7 100644
 +		if (detachSignal?.aborted) detach();
 +		else detachSignal?.addEventListener("abort", detach, { once: true });
 +		this.#syncAwaitingAnswer();
-+		if (!this.#openingWaiting && (detachSignal?.aborted || this.ctx.composer.text().trim())) setFocused?.(false);
- 		else this.focusAsk();
++		// Only an explicit open (the marker or its key) moves the keys; an arriving card stays where it lands and the
++		// keys stay where the user left them, until a click, Shift+Tab or Alt+W.
++		if (this.#openingWaiting) this.focusAsk();
++		else setFocused?.(false);
  		return {
  			restore: () => {
  				this.focusAsk();
@@ -528,7 +531,7 @@ index e955af1..b26b2e7 100644
  			},
  		};
  	}
-@@ -930,7 +1052,8 @@ export class ExtensionUiController {
+@@ -930,7 +1054,8 @@ export class ExtensionUiController {
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const first = form.fields.find(field => field.name);
  		const prompt = { kind: "question", msg: first && fieldQuestions(form).get(first) } as const;
@@ -538,7 +541,7 @@ index e955af1..b26b2e7 100644
  			const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({ data, ...(notes.length ? { notes } : {}) });
  			const model = new HtmlFormModel(
  				form,
-@@ -957,17 +1080,23 @@ export class ExtensionUiController {
+@@ -957,17 +1082,23 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -566,7 +569,7 @@ index e955af1..b26b2e7 100644
  			);
  			// Option notes take pasted images while one is being written.
  			const askNode = this.#ask.peek()?.node;
-@@ -991,11 +1120,6 @@ export class ExtensionUiController {
+@@ -991,11 +1122,6 @@ export class ExtensionUiController {
  					: undefined;
  			return () => {
  				stopNotePaste?.();
@@ -578,7 +581,7 @@ index e955af1..b26b2e7 100644
  				slot.unmount();
  			};
  		});
-@@ -1007,7 +1131,8 @@ export class ExtensionUiController {
+@@ -1007,7 +1133,8 @@ export class ExtensionUiController {
  		dialogOptions: ExtensionUIDialogOptions | undefined,
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const prompt = { kind: "question", msg: cardQuestion(form.cards[0]!) } as const;
@@ -588,7 +591,7 @@ index e955af1..b26b2e7 100644
  			const model = new SwipeDeckModel(
  				form,
  				{
-@@ -1025,26 +1150,25 @@ export class ExtensionUiController {
+@@ -1025,26 +1152,25 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -626,7 +629,7 @@ index e955af1..b26b2e7 100644
  		});
  	}
  
-@@ -1229,7 +1353,7 @@ export class ExtensionUiController {
+@@ -1229,7 +1355,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<ExtensionAskDialogResult | undefined> {
  		const prompt = { kind: "question", msg: questions[0]?.question } as const;
@@ -635,7 +638,7 @@ index e955af1..b26b2e7 100644
  			let promptEditor: OverlayHandle | undefined;
  			let promptResolve: ((value: AskDialogPromptValue | AskDialogPromptDraft | undefined) => void) | undefined;
  			let closed = false;
-@@ -1333,13 +1457,12 @@ export class ExtensionUiController {
+@@ -1333,13 +1459,12 @@ export class ExtensionUiController {
  				{
  					timeout: dialogOptions?.timeout,
  					onTimeout: dialogOptions?.onTimeout,
@@ -650,7 +653,7 @@ index e955af1..b26b2e7 100644
  
  			return () => {
  				closed = true;
-@@ -1543,7 +1666,7 @@ export class ExtensionUiController {
+@@ -1543,7 +1668,7 @@ export class ExtensionUiController {
  		dialogOptions?: InteractiveSelectorDialogOptions,
  		extra?: { slider?: HookSelectorSlider; kind?: BlockedKind },
  	): Promise<string | undefined> {
@@ -659,7 +662,7 @@ index e955af1..b26b2e7 100644
  			const maxVisible = Math.max(4, Math.min(15, this.ctx.shell.size().rows - 12));
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookSelector = this.ctx.showEditorAreaDialog(
-@@ -1616,7 +1739,7 @@ export class ExtensionUiController {
+@@ -1616,7 +1741,7 @@ export class ExtensionUiController {
  		placeholder?: string,
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<string | undefined> {
@@ -668,7 +671,7 @@ index e955af1..b26b2e7 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookInput = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1659,7 +1782,7 @@ export class ExtensionUiController {
+@@ -1659,7 +1784,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  		editorOptions?: { promptStyle?: boolean },
  	): Promise<string | undefined> {
@@ -677,7 +680,7 @@ index e955af1..b26b2e7 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookEditor = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1945,11 +2068,22 @@ export class ExtensionUiController {
+@@ -1945,11 +2070,22 @@ export class ExtensionUiController {
  	#presentDialog<T = string>(
  		prompt: Omit<BlockedStatus, "state">,
  		signal: AbortSignal | undefined,
@@ -700,7 +703,7 @@ index e955af1..b26b2e7 100644
  		let hide: (() => void) | undefined;
  		let release: (() => void) | undefined;
  
-@@ -1957,27 +2091,48 @@ export class ExtensionUiController {
+@@ -1957,27 +2093,48 @@ export class ExtensionUiController {
  			settle(undefined);
  		}
  
@@ -755,7 +758,7 @@ index e955af1..b26b2e7 100644
  			this.#dialogActive = true;
  			// Held before `present` so a synchronous settle still releases it.
  			release = holdBlockedStatus({ state: "blocked", ...prompt });
-@@ -1986,11 +2141,12 @@ export class ExtensionUiController {
+@@ -1986,11 +2143,12 @@ export class ExtensionUiController {
  			} catch (error) {
  				settled = true;
  				signal?.removeEventListener("abort", onAbort);
@@ -771,7 +774,7 @@ index e955af1..b26b2e7 100644
  		};
  
  		if (signal?.aborted) {
-@@ -1998,16 +2154,23 @@ export class ExtensionUiController {
+@@ -1998,16 +2156,23 @@ export class ExtensionUiController {
  			return promise;
  		}
  		signal?.addEventListener("abort", onAbort, { once: true });
@@ -1948,10 +1951,33 @@ index 8aa558f..f10338d 100644
  	return { rows: boxRows(theme, title(model), content, cx.width) };
  });
 diff --git a/packages/coding-agent/test/modes/controllers/extension-ui-controller.test.ts b/packages/coding-agent/test/modes/controllers/extension-ui-controller.test.ts
-index a3714a9..995aa82 100644
+index a3714a9..ac035e7 100644
 --- a/packages/coding-agent/test/modes/controllers/extension-ui-controller.test.ts
 +++ b/packages/coding-agent/test/modes/controllers/extension-ui-controller.test.ts
-@@ -155,25 +155,23 @@ describe("ExtensionUiController form dialog", () => {
+@@ -103,10 +103,13 @@ const confirmQuestion: ExtensionAskDialogQuestion[] = [
+ ];
+ 
+ describe("ExtensionUiController form dialog", () => {
+-	it("shows the form above the composer with the keys and resolves the submitted data", async () => {
++	it("shows the form above the composer, leaving the keys there until the user moves them; resolves the submitted data", async () => {
+ 		const h = makeHarness();
+ 		const pending = h.controller.showFormDialog(formHtml);
+ 		expect(h.askSlot()).toBe(true);
++		// An arriving form never takes the keys: the user may be typing or reading scrollback.
++		expect(h.composerFocused()).toBe(true);
++		expect(h.controller.focusAsk()).toBe(true);
+ 		expect(h.composerFocused()).toBe(false);
+ 		expect(h.screen()).toContain("Postgres");
+ 		h.press("down", "space", "tab", "enter");
+@@ -119,6 +122,7 @@ describe("ExtensionUiController form dialog", () => {
+ 		const h = makeHarness();
+ 		Object.assign(h.ctx, { dialogVim: () => ({}) });
+ 		const pending = h.controller.showFormDialog(`<form><label>Name <input name="name"></label></form>`);
++		h.controller.focusAsk();
+ 		h.term.type("hello world");
+ 		h.press("escape");
+ 		expect(h.controller.askHoldsKeys()).toBe(true);
+@@ -155,25 +159,23 @@ describe("ExtensionUiController form dialog", () => {
  		expect(h.askSlot()).toBe(false);
  	});
  
@@ -1981,6 +2007,30 @@ index a3714a9..995aa82 100644
  		expect(h.controller.askHoldsKeys()).toBe(false);
  		h.composer.setText("/model");
  		expect(h.controller.composerAsk()).toBe("pending");
+@@ -205,6 +207,7 @@ describe("ExtensionUiController ask dialog", () => {
+ 	it("gives the composer its place back and the ask the keys when a nested prompt closes", async () => {
+ 		const h = makeHarness();
+ 		void h.controller.showAskDialog(confirmQuestion);
++		h.controller.focusAsk();
+ 		const ask = h.ctx.shell.focused();
+ 		expect(ask).not.toBe(h.composer.field);
+ 		// The note prompt takes the composer's place, the ask staying above it.
+@@ -266,6 +269,7 @@ describe("ExtensionUiController image paste into prompts", () => {
+ 	it("attaches a pasted image to an ask note", async () => {
+ 		const h = imageHarness();
+ 		const pending = h.controller.showAskDialog(confirmQuestion, { acceptImages: true });
++		h.controller.focusAsk();
+ 		await pasteImage(h);
+ 		h.term.type(" see");
+ 		h.press("enter");
+@@ -281,6 +285,7 @@ describe("ExtensionUiController image paste into prompts", () => {
+ 	it("attaches a pasted image to a form option's note", async () => {
+ 		const h = imageHarness();
+ 		const pending = h.controller.showFormDialog(formHtml, { acceptImages: true });
++		h.controller.focusAsk();
+ 		await pasteImage(h);
+ 		h.press("enter");
+ 		expect(h.ctx.promptPasteTarget).toBeUndefined();
 diff --git a/packages/coding-agent/test/tools/ask.test.ts b/packages/coding-agent/test/tools/ask.test.ts
 index f5173dc..475a026 100644
 --- a/packages/coding-agent/test/tools/ask.test.ts
