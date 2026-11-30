@@ -903,7 +903,7 @@
         setupWizard: false
         checkUpdate: false
       defaultThinkingLevel: ${catalog.ompThinkingLevel}
-      busySubmit: followUp
+      busySubmit: steer
       modelRoles:
         advisor: ${catalog.advisorModel}
         default: ${catalog.defaultProvider}/${catalog.defaultModel}

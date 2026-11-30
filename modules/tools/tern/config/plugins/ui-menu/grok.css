@@ -4207,7 +4207,7 @@ section.tn-pane > .tn-body > .tn-glow {
 	display: none;
 }
 :root:not(#dawn) .sf-chat-reader.sf-dock {
-	padding: 0 0 6px;
+	padding: 0 0 16px;
 	background: transparent;
 }
 :root:not(#dawn) .sf-chat-reader .sf-col[data-role^='omp.editor'] {

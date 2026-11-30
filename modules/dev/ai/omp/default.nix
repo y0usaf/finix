@@ -574,7 +574,7 @@ in {
           debug.enabled = false;
           exa.enabled = false;
           hideThinkingBlock = true;
-          busySubmit = "followUp";
+          busySubmit = "steer";
           lsp.enabled = false;
           edit.mode = "none";
           todo.enabled = false;
