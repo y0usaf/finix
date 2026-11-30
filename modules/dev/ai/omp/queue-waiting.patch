@@ -22,6 +22,22 @@ index e9d9b6d..338eb9a 100644
  	"app.retry": {
  		// F5 leads: it is delivered verbatim by every terminal, unlike modified
  		// Enter chords (Ctrl/Alt/Cmd+Enter), which various terminals swallow or
+diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
+index d38a072..707fbeb 100644
+--- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
+@@ -880,6 +880,11 @@ export class ExtensionUiController {
+ 		return this.#waitingAsks();
+ 	}
+ 
++	/** Whether an ask the turn still waits on is held behind the marker (a detached card put back there is not). */
++	askHeldWaiting(): boolean {
++		return this.#dialogQueue.some(entry => entry.ask && !entry.parked);
++	}
++
+ 	/**
+ 	 * The marker's click and `app.ask.waiting`: the ask on screen takes the keys if one is open and
+ 	 * unanswered; otherwise the oldest waiting ask opens with the keys. The composer's draft stays as it is.
 diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
 index eba77c7..25f3012 100644
 --- a/packages/coding-agent/src/modes/controllers/input-controller.ts
@@ -156,7 +172,7 @@ index eba77c7..25f3012 100644
  					);
  					// An inline `/loop` body arms the loop only after dispatch
 diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
-index 38223ec..66a78f1 100644
+index 38223ec..aba83de 100644
 --- a/packages/coding-agent/src/modes/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive-mode.ts
 @@ -1509,6 +1509,9 @@ export class InteractiveMode implements InteractiveModeContext {
@@ -192,7 +208,7 @@ index 38223ec..66a78f1 100644
 +	editQueuedOne = (text: string): void => this.#inputController.editQueuedOne(text);
 +	askAwaitsAnswer = (): boolean => {
 +		const ui = this.#extensionUiController;
-+		return ui.composerAsk() === "pending" || ui.waitingAskCount() > 0;
++		return ui.composerAsk() === "pending" || ui.askHeldWaiting();
 +	};
  	restoreCompactionQueueToEditor = (status?: string): void =>
  		this.#inputController.restoreCompactionQueueToEditor(status);
