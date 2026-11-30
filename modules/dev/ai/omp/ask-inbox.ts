@@ -108,6 +108,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 	let turn: Turn = { origin: "note", asked: false, nudged: false };
 	const begin = (origin: Turn["origin"]) => {
 		turn = { origin, asked: false, nudged: false };
+		stranded = undefined;
 	};
 	let stranded: string | undefined;
 	let form: AbortController | undefined;
@@ -317,7 +318,7 @@ export default function askInbox(pi: ExtensionAPI): void {
 		}
 		if (items.get(item.id)?.status === "pending") {
 			const typed = controller.signal.reason;
-			if (typeof typed === "string") answer(null, undefined, typed);
+			if (typeof typed === "string" && typed.trim()) answer(null, undefined, typed);
 			else write({ ...item, status: "closed" });
 		}
 		if (form === controller) form = undefined;
@@ -333,7 +334,6 @@ export default function askInbox(pi: ExtensionAPI): void {
 		if (message.role === "custom" && message.customType === "bot-message" && message.details?.from !== bot && turn.origin !== "user") begin("mail");
 		if (message.role !== "user") return;
 		begin("user");
-		stranded = undefined;
 		continuing = false;
 	});
 
@@ -380,9 +380,8 @@ export default function askInbox(pi: ExtensionAPI): void {
 			if (item) write({ ...item, status: "pending" });
 		}
 		if (event.willContinue) return;
-		begin("note");
 		const question = stranded;
-		stranded = undefined;
+		begin("note");
 		if (question && ctx.hasUI && ctx.ui.formDialog) void harness(question, ctx).catch(error => ctx.ui.notify(`ask gate: ${error instanceof Error ? error.message : String(error)}`, "error"));
 	});
 }
