@@ -195,7 +195,7 @@ index d8df31d..d30f463 100644
  			methods.set(property, { value: value as Method, method });
  			return method;
 diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-index e955af1..baf6492 100644
+index e955af1..d38a072 100644
 --- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 @@ -1,5 +1,19 @@
@@ -234,7 +234,7 @@ index e955af1..baf6492 100644
  	fieldError,
  	fieldQuestions,
  	type HtmlFormData,
-@@ -98,8 +112,15 @@ const ASK_CHAT_OPTION = "Chat about this";
+@@ -98,8 +112,16 @@ const ASK_CHAT_OPTION = "Chat about this";
  const ASK_NEXT_OPTION = "Next →";
  /** The guest's row leaving a `<booldeck>` card unanswered. */
  const ASK_SKIP_CARD_OPTION = "Skip";
@@ -245,14 +245,15 @@ index e955af1..baf6492 100644
 +interface DialogEntry {
 +	readonly start: () => void;
 +	readonly ask: boolean;
-+	readonly parked?: boolean;
-+	/** An ask with a timeout: first in line, it shows over a draft so its countdown (from display) can run. */
++	/** A detached card put back behind the marker, or an ask detached before it was shown: no turn waits on it. */
++	parked?: boolean;
++	/** An ask with a timeout: while it waits, the first waiting ask shows over a draft, so its countdown (from display) gets to run. */
 +	readonly timed?: boolean;
 +}
  
  /** The local ask shown above the composer (`#mountAsk`). */
  interface MountedAsk {
-@@ -108,6 +129,11 @@ interface MountedAsk {
+@@ -108,6 +130,11 @@ interface MountedAsk {
  	setFocused?(focused: boolean): void;
  	/** Its keys on one line, for the composer under it to show while the ask holds them. */
  	keyHints?(): string;
@@ -264,7 +265,7 @@ index e955af1..baf6492 100644
  }
  
  /** Where a local ask shows; see `#mountAsk`. */
-@@ -116,6 +142,8 @@ interface AskSlot {
+@@ -116,6 +143,8 @@ interface AskSlot {
  	restore(): void;
  	/** Takes the ask down and gives the composer its place and the keys back. */
  	unmount(): void;
@@ -273,7 +274,7 @@ index e955af1..baf6492 100644
  }
  
  function withTerminalLauncher(uiContext: ExtensionUIContext, hasUI: boolean): ExtensionUIContext {
-@@ -183,24 +211,6 @@ function askClock(timeout: number | undefined): () => number {
+@@ -183,24 +212,6 @@ function askClock(timeout: number | undefined): () => number {
  	return now;
  }
  
@@ -298,7 +299,7 @@ index e955af1..baf6492 100644
  export class ExtensionUiController {
  	#extensionTerminalInputUnsubscribers = new Set<() => void>();
  	#composerShapeDisposers: Array<() => void> = [];
-@@ -208,7 +218,18 @@ export class ExtensionUiController {
+@@ -208,7 +219,18 @@ export class ExtensionUiController {
  	// editor / approval / ask / form dialogs, so only one may be presented at a time; the rest
  	// queue. See `#presentDialog`.
  	#dialogActive = false;
@@ -318,7 +319,7 @@ index e955af1..baf6492 100644
  	/** The local ask shown above the composer (`#mountAsk`). */
  	readonly #ask = signal<MountedAsk | undefined>(undefined);
  	/**
-@@ -684,7 +705,7 @@ export class ExtensionUiController {
+@@ -684,7 +706,7 @@ export class ExtensionUiController {
  		const signal = dialogOptions?.signal ? AbortSignal.any([dialogOptions.signal, steered.signal]) : steered.signal;
  		try {
  			const choice = await this.#raceCollabDialog(request, signal, localSignal =>
@@ -327,7 +328,7 @@ index e955af1..baf6492 100644
  					const composer = this.ctx.composer;
  					const grants = prompt.grants ?? [];
  					const answer = (choice: ApprovalChoice): void => {
-@@ -824,13 +845,10 @@ export class ExtensionUiController {
+@@ -824,13 +846,10 @@ export class ExtensionUiController {
  		return winner.value;
  	}
  
@@ -345,7 +346,7 @@ index e955af1..baf6492 100644
  	}
  
  	/** Whether an ask waits above the composer while the keys are away from the composer (it draws faint). */
-@@ -852,6 +870,112 @@ export class ExtensionUiController {
+@@ -852,6 +871,112 @@ export class ExtensionUiController {
  		return true;
  	}
  
@@ -458,7 +459,7 @@ index e955af1..baf6492 100644
  	/** Gives the keys to the composer (Tab past an ask's last stop, the ask closing). */
  	#focusComposer(): void {
  		this.#ask.peek()?.setFocused?.(false);
-@@ -862,51 +986,118 @@ export class ExtensionUiController {
+@@ -862,51 +987,118 @@ export class ExtensionUiController {
  		return this.ctx.shell.focused() === this.ctx.composer.field;
  	}
  
@@ -610,7 +611,7 @@ index e955af1..baf6492 100644
  		};
  	}
  
-@@ -930,7 +1121,8 @@ export class ExtensionUiController {
+@@ -930,7 +1122,8 @@ export class ExtensionUiController {
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const first = form.fields.find(field => field.name);
  		const prompt = { kind: "question", msg: first && fieldQuestions(form).get(first) } as const;
@@ -620,7 +621,7 @@ index e955af1..baf6492 100644
  			const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({ data, ...(notes.length ? { notes } : {}) });
  			const model = new HtmlFormModel(
  				form,
-@@ -957,48 +1149,49 @@ export class ExtensionUiController {
+@@ -957,48 +1150,49 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -700,7 +701,7 @@ index e955af1..baf6492 100644
  	}
  
  	/** A `<booldeck>` deck in the composer's place ({@link SwipeDeckDialog}). */
-@@ -1007,7 +1200,8 @@ export class ExtensionUiController {
+@@ -1007,7 +1201,8 @@ export class ExtensionUiController {
  		dialogOptions: ExtensionUIDialogOptions | undefined,
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const prompt = { kind: "question", msg: cardQuestion(form.cards[0]!) } as const;
@@ -710,7 +711,7 @@ index e955af1..baf6492 100644
  			const model = new SwipeDeckModel(
  				form,
  				{
-@@ -1025,27 +1219,25 @@ export class ExtensionUiController {
+@@ -1025,27 +1220,25 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -749,7 +750,7 @@ index e955af1..baf6492 100644
  	}
  
  	/**
-@@ -1229,7 +1421,7 @@ export class ExtensionUiController {
+@@ -1229,7 +1422,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<ExtensionAskDialogResult | undefined> {
  		const prompt = { kind: "question", msg: questions[0]?.question } as const;
@@ -758,7 +759,7 @@ index e955af1..baf6492 100644
  			let promptEditor: OverlayHandle | undefined;
  			let promptResolve: ((value: AskDialogPromptValue | AskDialogPromptDraft | undefined) => void) | undefined;
  			let closed = false;
-@@ -1333,13 +1525,12 @@ export class ExtensionUiController {
+@@ -1333,13 +1526,12 @@ export class ExtensionUiController {
  				{
  					timeout: dialogOptions?.timeout,
  					onTimeout: dialogOptions?.onTimeout,
@@ -773,7 +774,7 @@ index e955af1..baf6492 100644
  
  			return () => {
  				closed = true;
-@@ -1543,7 +1734,7 @@ export class ExtensionUiController {
+@@ -1543,7 +1735,7 @@ export class ExtensionUiController {
  		dialogOptions?: InteractiveSelectorDialogOptions,
  		extra?: { slider?: HookSelectorSlider; kind?: BlockedKind },
  	): Promise<string | undefined> {
@@ -782,7 +783,7 @@ index e955af1..baf6492 100644
  			const maxVisible = Math.max(4, Math.min(15, this.ctx.shell.size().rows - 12));
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookSelector = this.ctx.showEditorAreaDialog(
-@@ -1616,7 +1807,7 @@ export class ExtensionUiController {
+@@ -1616,7 +1808,7 @@ export class ExtensionUiController {
  		placeholder?: string,
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<string | undefined> {
@@ -791,7 +792,7 @@ index e955af1..baf6492 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookInput = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1659,7 +1850,7 @@ export class ExtensionUiController {
+@@ -1659,7 +1851,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  		editorOptions?: { promptStyle?: boolean },
  	): Promise<string | undefined> {
@@ -800,7 +801,7 @@ index e955af1..baf6492 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookEditor = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1945,11 +2136,23 @@ export class ExtensionUiController {
+@@ -1945,11 +2137,26 @@ export class ExtensionUiController {
  	#presentDialog<T = string>(
  		prompt: Omit<BlockedStatus, "state">,
  		signal: AbortSignal | undefined,
@@ -816,15 +817,18 @@ index e955af1..baf6492 100644
 +		const ask = detachSignal !== undefined;
 +		// Bound to the transcript it was asked in: once `/new`, `/resume`, a branch or a tree move is accepted,
 +		// it neither shows nor answers.
-+		const session = this.ctx.session as Partial<Pick<AgentSession, "navigationGeneration" | "navigationSignal">> | undefined;
++		const session = this.ctx.session as
++			| Partial<Pick<AgentSession, "navigationGeneration" | "navigationSignal" | "askSignal">>
++			| undefined;
 +		const generation = session?.navigationGeneration;
-+		const navigation = session?.navigationSignal;
-+		const stale = (): boolean => session?.navigationGeneration !== generation;
++		// An ask is also closed by a rewind of the checkpoint it was asked in (`askSignal`); other dialogs only by navigation.
++		const navigation = (ask ? session?.askSignal : undefined) ?? session?.navigationSignal;
++		const stale = (): boolean => navigation?.aborted === true || session?.navigationGeneration !== generation;
 +		const entry: DialogEntry = { start: () => startPresentation(), ask, timed };
  		let hide: (() => void) | undefined;
  		let release: (() => void) | undefined;
  
-@@ -1957,27 +2160,51 @@ export class ExtensionUiController {
+@@ -1957,27 +2164,58 @@ export class ExtensionUiController {
  			settle(undefined);
  		}
  
@@ -840,12 +844,19 @@ index e955af1..baf6492 100644
 +		const onDetach = (): void => {
 +			if (started && !settled) letGo();
 +		};
++		// Detached while still queued, no turn waits on it any more: it waits on like a parked card, in call order.
++		const onQueuedDetach = (): void => {
++			if (started || settled) return;
++			entry.parked = true;
++			this.#syncWaitingAsks();
++		};
 +
  		const settle = (value: T | undefined): void => {
  			if (settled) return;
  			settled = true;
  			signal?.removeEventListener("abort", onAbort);
 +			detachSignal?.removeEventListener("abort", onDetach);
++			detachSignal?.removeEventListener("abort", onQueuedDetach);
 +			navigation?.removeEventListener("abort", onNavigated);
  			if (started) {
 +				const held = holding;
@@ -882,38 +893,44 @@ index e955af1..baf6492 100644
  			this.#dialogActive = true;
  			// Held before `present` so a synchronous settle still releases it.
  			release = holdBlockedStatus({ state: "blocked", ...prompt });
-@@ -1986,11 +2213,15 @@ export class ExtensionUiController {
+@@ -1986,11 +2224,17 @@ export class ExtensionUiController {
  			} catch (error) {
  				settled = true;
  				signal?.removeEventListener("abort", onAbort);
 -				this.#dialogActive = false;
 -				this.#advanceDialogQueue();
 -				release();
-+				detachSignal?.removeEventListener("abort", onDetach);
++				detachSignal?.removeEventListener("abort", onQueuedDetach);
++				navigation?.removeEventListener("abort", onNavigated);
 +				letGo();
  				reject(error);
 +				return;
  			}
++			detachSignal?.removeEventListener("abort", onQueuedDetach);
 +			// After `present`, whose card marks itself detached first: the next dialog then finds it detached and
 +			// parks it behind the marker rather than covering it.
 +			if (detachSignal?.aborted) onDetach();
-+			else detachSignal?.addEventListener("abort", onDetach, { once: true });
++			else if (!settled) detachSignal?.addEventListener("abort", onDetach, { once: true });
  		};
  
  		if (signal?.aborted) {
-@@ -1998,16 +2229,33 @@ export class ExtensionUiController {
+@@ -1998,16 +2242,39 @@ export class ExtensionUiController {
  			return promise;
  		}
  		signal?.addEventListener("abort", onAbort, { once: true });
-+		navigation?.addEventListener("abort", onNavigated, { once: true });
- 
+-
 -		if (this.#dialogActive) {
 -			this.#dialogQueue.push(startPresentation);
++		navigation?.addEventListener("abort", onNavigated, { once: true });
++
 +		// A timed ask first in line shows over a draft (without the keys), so its countdown can run; others wait.
 +		const front = timed && !this.#dialogQueue.some(other => other.ask && !other.parked);
 +		if (this.#dialogActive || (ask && !front && this.#draftHeld())) {
 +			this.#dialogQueue.push(entry);
++			if (detachSignal?.aborted) entry.parked = true;
++			else detachSignal?.addEventListener("abort", onQueuedDetach, { once: true });
 +			this.#syncWaitingAsks();
++			if (ask && timed) this.#advanceDialogQueue();
  		} else {
  			startPresentation();
  		}
@@ -921,15 +938,18 @@ index e955af1..baf6492 100644
  	}
  
 +	/**
-+	 * Presents the oldest queued dialog that may show now: an ask waits on while the composer holds a draft, a parked
-+	 * card until nothing else waits and no card is shown.
++	 * Presents the oldest queued dialog that may show now: an ask waits on while the composer holds a draft (unless a
++	 * timed ask waits), a parked card until nothing else waits and no card is shown.
 +	 */
  	#advanceDialogQueue(): void {
 -		this.#dialogQueue.shift()?.();
 +		if (!this.#dialogActive) {
 +			const draft = this.#dialogQueue.some(entry => entry.ask) && this.#draftHeld();
++			// While a timed ask waits, the first waiting ask shows over the draft (in call order), so the timed one is
++			// never stranded behind the draft and its countdown, which starts on display, gets its turn.
 +			const front = this.#dialogQueue.find(entry => entry.ask && !entry.parked);
-+			const ready = (entry: DialogEntry): boolean => !entry.ask || !draft || (entry === front && entry.timed === true);
++			const timedWaits = this.#dialogQueue.some(entry => entry.ask && entry.timed && !entry.parked);
++			const ready = (entry: DialogEntry): boolean => !entry.ask || !draft || (entry === front && timedWaits);
 +			let index = this.#dialogQueue.findIndex(entry => !entry.parked && ready(entry));
 +			// A parked card comes back on its own only into an empty place.
 +			if (index < 0 && !this.#ask.peek()) index = this.#dialogQueue.findIndex(entry => entry.parked && ready(entry));
@@ -1051,32 +1071,43 @@ index c0f0c80..a31fb76 100644
  {% if notes %}
  Option notes:
 diff --git a/packages/coding-agent/src/session/agent-session-handle.ts b/packages/coding-agent/src/session/agent-session-handle.ts
-index ffe671e..1a157f5 100644
+index ffe671e..a6eaccf 100644
 --- a/packages/coding-agent/src/session/agent-session-handle.ts
 +++ b/packages/coding-agent/src/session/agent-session-handle.ts
-@@ -143,6 +143,8 @@ export interface AgentSessionHandle {
+@@ -143,6 +143,9 @@ export interface AgentSessionHandle {
  	readonly effectiveExtensionRoots: EffectiveExtensionRoots;
  	/** Whether the hindsight memory backend is active for the session. */
  	readonly hindsightActive: boolean;
 +	readonly navigationSignal?: AbortSignal;
 +	readonly navigationGeneration?: number;
++	readonly askSignal?: AbortSignal;
  	/** Subscribe to every session event; returns the unsubscribe function. */
  	subscribe(listener: AgentSessionEventListener): () => void;
  	/** Subscribe to authoritative running/idle transitions; returns the unsubscribe function. */
 diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
-index 3fa8dbe..6cea85d 100644
+index 3fa8dbe..ff3422e 100644
 --- a/packages/coding-agent/src/session/agent-session.ts
 +++ b/packages/coding-agent/src/session/agent-session.ts
-@@ -1532,6 +1532,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -1532,6 +1532,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  	 *  existing session keeps it: that conversation may still have a warm provider cache, so
  	 *  prompt content snapshotted from disk (the workspace tree) must stay byte-stable for it. */
  	#transcriptEpoch = 0;
 +	#navigation = new AbortController();
 +	#navigationGeneration = 0;
++	/** Set while a checkpoint is active: asks opened since close with a rewind, which cuts the branch they were asked in. */
++	#exploration: { readonly controller: AbortController; readonly signal: AbortSignal } | undefined;
  	/** Latest `session_init` of the transcript the model calls ran on; `init` is null when it has none. */
  	#sessionInit: { sessionFile: string | undefined; init: PersistedSessionInit | null } | undefined;
  	/** Settles when switchSession commits or restores its previous generation on rollback.
-@@ -7643,6 +7645,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -5169,6 +5173,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 			// backfilled post-await (see the toolResult handler) once the checkpoint
+ 			// toolResult entry is persisted; #applyRewind runs on a later rewind turn,
+ 			// never before that backfill.
++			this.#beginExploration();
+ 			this.#checkpointState = {
+ 				checkpointMessageCount: this.agent.state.messages.length,
+ 				checkpointEntryId: null,
+@@ -7643,6 +7648,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		// sibling boundary op (branchFromBtw) guards on the same predicates.
  		if (this.isStreaming || this.isBashRunning || this.isEvalRunning) return undefined;
  		const droppedCount = this.agent.state.messages.length;
@@ -1084,12 +1115,26 @@ index 3fa8dbe..6cea85d 100644
  
  		// Tear down the same per-turn runtime state that newSession() resets across
  		// a conversation boundary, so work scheduled from the pre-reset turn cannot
-@@ -7900,6 +7903,26 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -7900,6 +7906,41 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		return this.#transcriptEpoch;
  	}
  
 +	get navigationSignal(): AbortSignal {
 +		return this.#navigation.signal;
++	}
++
++	/**
++	 * What an ask is bound to: {@link navigationSignal}, and while a checkpoint is active also its rewind, which cuts
++	 * the exploration branch (an ask from before the checkpoint stays in the kept history and stays open).
++	 */
++	get askSignal(): AbortSignal {
++		return this.#exploration?.signal ?? this.#navigation.signal;
++	}
++
++	#beginExploration(): void {
++		if (this.#exploration) return;
++		const controller = new AbortController();
++		this.#exploration = { controller, signal: AbortSignal.any([this.#navigation.signal, controller.signal]) };
 +	}
 +
 +	/** Bumped with {@link navigationSignal} each time a transition to another transcript is accepted. */
@@ -1104,6 +1149,7 @@ index 3fa8dbe..6cea85d 100644
 +	 */
 +	#navigated(): void {
 +		this.#navigationGeneration++;
++		this.#exploration = undefined;
 +		this.#navigation.abort();
 +		this.#navigation = new AbortController();
 +	}
@@ -1111,7 +1157,23 @@ index 3fa8dbe..6cea85d 100644
  	/**
  	 * Warms the active model's API connection while idle, so the next turn
  	 * skips connection setup. Throttled and best effort; no-op mid-turn, where
-@@ -13103,6 +13126,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -8883,6 +8924,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 	}
+ 
+ 	#clearCheckpointRuntimeState(): void {
++		this.#exploration = undefined;
+ 		this.#checkpointState = undefined;
+ 		this.#pendingRewindReport = undefined;
+ 		this.#lastCompletedRewind = undefined;
+@@ -8937,6 +8979,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 			}
+ 		}
+ 		if (pending) {
++			this.#beginExploration();
+ 			this.#checkpointState = {
+ 				checkpointEntryId: pending.entryId,
+ 				startedAt: pending.startedAt,
+@@ -13103,6 +13146,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			}
  		}
  
@@ -1119,17 +1181,17 @@ index 3fa8dbe..6cea85d 100644
  		this.#disconnectFromAgent();
  		let advisorRecordersDetached = false;
  		await this.abort();
-@@ -13915,6 +13939,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -13915,6 +13959,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		if (!checkpointState) {
  			return;
  		}
-+		// A branch move like any other: an ask left open since may have been cut with the branch, so none answers into
-+		// the turn that follows.
-+		this.#navigated();
++		// The exploration branch is cut: an ask opened since closes, so none answers into the turn that follows.
++		this.#exploration?.controller.abort();
++		this.#exploration = undefined;
  		// The rewound turn's reply is the exploration branch's newest, so this records its prompt.
  		const explorationPromptDigest = this.#tools.recordedPromptDigest();
  		this.#bash.withBranchTransition(() => {
-@@ -14937,6 +14964,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -14937,6 +14984,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			}
  		}
  
@@ -1137,7 +1199,7 @@ index 3fa8dbe..6cea85d 100644
  		this.#disconnectFromAgent();
  		await this.abort({ goalReason: "internal" });
  		await this.#sessionBeforeSwitchReconciler?.();
-@@ -15095,6 +15123,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15095,6 +15143,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			if (switchingToDifferentSession) this.#cancelOwnAsyncJobs();
  
  			this.#reseedCostGate();
@@ -1146,7 +1208,7 @@ index 3fa8dbe..6cea85d 100644
  			// Emit session_switch event to hooks
  			if (this.#extensionRunner) {
  				await this.#extensionRunner.emit({
-@@ -15433,6 +15463,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15433,6 +15483,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		// idle-only snapshot refuses here, after the flush awaits but before any state of the
  		// old session (pending messages, async jobs, auto-learn capture) is discarded.
  		if (requireIdleFor) this.#assertIdleForSnapshot(requireIdleFor);
@@ -1154,7 +1216,7 @@ index 3fa8dbe..6cea85d 100644
  
  		// Clear pending messages (bound to old session state)
  		this.#pendingNextTurnMessages = [];
-@@ -15560,6 +15591,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15560,6 +15611,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			"Timed out draining post-prompt tasks before /btw branch",
  		);
  		this.#assertIdleForSnapshot("branch /btw");
@@ -1162,7 +1224,7 @@ index 3fa8dbe..6cea85d 100644
  
  		this.#pendingNextTurnMessages = [];
  		this.#pendingExcludedRows = [];
-@@ -15614,6 +15646,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15614,6 +15666,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  			await this.#memory.resetContextForNewTranscript();
  
  			const sessionContext = this.buildDisplaySessionContext();
@@ -1170,7 +1232,7 @@ index 3fa8dbe..6cea85d 100644
  
  			if (this.#extensionRunner) {
  				await this.#extensionRunner.emit({
-@@ -15960,6 +15993,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -15960,6 +16013,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  		} finally {
  			this.#bash.finishSessionTransition(bashTransition, branchTransitioned);
  		}
@@ -1179,7 +1241,7 @@ index 3fa8dbe..6cea85d 100644
  		// Update agent state — build display context to populate agent messages.
  		const stateContext = this.sessionManager.buildSessionContext({
 diff --git a/packages/coding-agent/src/tools/ask.ts b/packages/coding-agent/src/tools/ask.ts
-index 9645bda..c595498 100644
+index 9645bda..c1075f7 100644
 --- a/packages/coding-agent/src/tools/ask.ts
 +++ b/packages/coding-agent/src/tools/ask.ts
 @@ -71,6 +71,11 @@ const NO_NAMED_CONTROLS_ERROR =
@@ -1221,7 +1283,7 @@ index 9645bda..c595498 100644
 +	): void {
 +		this.#detached = live;
 +		const agentSession = this.session.getAgentSession?.();
-+		const navigation = agentSession?.navigationSignal;
++		const navigation = agentSession?.askSignal ?? agentSession?.navigationSignal;
 +		const generation = agentSession?.navigationGeneration;
 +		// Asked in a transcript since left (`/new`, `/resume`, a branch, a tree move): the answer goes nowhere.
 +		const stale = () => navigation?.aborted === true || agentSession?.navigationGeneration !== generation;
