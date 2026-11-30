@@ -50,20 +50,25 @@
 (defun sv--zeros (n)
   (make-list n :initial-element 0.0d0))
 
+(defparameter +sv--fresh+
+  (list :focus-id nil :focus-rect nil :prev-id nil :prev-rect nil :switch-at nil
+        :sw-dir-x 0.0d0 :sw-dir-y 0.0d0
+        :voice-on nil :voice-since nil :voice-fade nil
+        :voice-ref nil :voice-sample-at nil :voice-sample-dt 0.036d0
+        :voice-prev 0.0d0 :voice-curr 0.0d0
+        :voice-swell-prev 0.0d0 :voice-swell 0.0d0
+        :voice-hist (sv--zeros +sv--hist-len+)
+        :day nil :day-from 0.0d0 :day-at nil
+        :clock-hm nil :clock-at nil))
+
 (defun sv--store (state)
-  (let ((box (getf (getf state :rail-memo) :sv-box)))
-    (if (and box (member :sw-dir-x box))
-        box
-        (setf (getf (getf state :rail-memo) :sv-box)
-              (list :focus-id nil :focus-rect nil :prev-id nil :prev-rect nil :switch-at nil
-                    :sw-dir-x 0.0d0 :sw-dir-y 0.0d0
-                    :voice-on nil :voice-since nil :voice-fade nil
-                    :voice-ref nil :voice-sample-at nil :voice-sample-dt 0.036d0
-                    :voice-prev 0.0d0 :voice-curr 0.0d0
-                    :voice-swell-prev 0.0d0 :voice-swell 0.0d0
-                    :voice-hist (sv--zeros +sv--hist-len+)
-                    :day nil :day-from 0.0d0 :day-at nil
-                    :clock-hm nil :clock-at nil)))))
+  (let* ((box (getf (getf state :rail-memo) :sv-box))
+         (missing (loop for (key val) on +sv--fresh+ by #'cddr
+                        unless (loop for k in box by #'cddr thereis (eq k key))
+                          append (list key (copy-tree val)))))
+    (if missing
+        (setf (getf (getf state :rail-memo) :sv-box) (append box missing))
+        box)))
 
 (defun sv--rect (box)
   (when (and box (realp (getf box :x)) (realp (getf box :y))
