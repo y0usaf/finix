@@ -10,12 +10,17 @@
 
   tomoePkg = inputPackages.tomoe.default;
 
+  evalMemo = import ../eval-memo.nix;
   stableConfig = flakeInputs.tomoe-stable.nixosConfigurations.${config.networking.hostName}.config;
+  stableKey = "${flakeInputs.tomoe-stable.narHash} ${flakeInputs.tomoe-stable.inputs.tomoe.narHash}";
+  stableMemo = "tomoe-stable/${config.networking.hostName}/${userName}";
+  stableCommand = "${inputPackages.tomoe-stable.tomoe}/bin/tomoe --config ${stableConfig.manzil.users.${userName}.files.".config/tomoe/init.lisp".source}";
   tomoeStable = pkgs.writeShellScriptBin "tomoe-stable" ''
-    exec ${inputPackages.tomoe-stable.tomoe}/bin/tomoe --config ${stableConfig.manzil.users.${userName}.files.".config/tomoe/init.lisp".source} "$@"
+    exec ${evalMemo.get stableMemo stableKey stableCommand} "$@"
   '';
 in {
   system.build.tomoeStable = tomoeStable;
+  system.build.evalMemo.${stableMemo} = evalMemo.record stableKey stableCommand;
 
   finit.services.seatd.runlevels = lib.mkForce "234";
 

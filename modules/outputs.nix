@@ -443,8 +443,12 @@ inputs: let
     modules = [./hosts/android-phone/nix-on-droid.nix];
   };
 
+  evalMemo = lib.foldl' (acc: host: acc // host.config.system.build.evalMemo or {}) {} (lib.attrValues hosts);
+
   lint = import ./lint.nix {inherit inputs inputPackages lib pkgs hosts droid;};
 in {
+  inherit evalMemo;
+
   nixosConfigurations = hosts;
 
   nixOnDroidConfigurations.default = droid;
@@ -480,6 +484,15 @@ in {
   checks.${system} =
     lib.mapAttrs' (name: host: lib.nameValuePair name host.config.system.build.toplevel) hosts
     // {
+      eval-memo = let
+        recorded = builtins.fromJSON (builtins.readFile ../locks/eval-memo.json);
+        fresh = builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.toJSON evalMemo));
+      in
+        pkgs.runCommand "eval-memo-check" {} (
+          if recorded == fresh
+          then "touch $out"
+          else "echo 'locks/eval-memo.json is stale; see modules/finix/eval-memo.nix' >&2; exit 1"
+        );
       strictix = lint.check;
       omp-message-helper-e2e = ompMessageHelperE2e;
     };
