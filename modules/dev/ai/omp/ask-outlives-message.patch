@@ -195,7 +195,7 @@ index d8df31d..d30f463 100644
  			methods.set(property, { value: value as Method, method });
  			return method;
 diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-index e955af1..784f564 100644
+index e955af1..17c9fdd 100644
 --- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
 @@ -1,5 +1,19 @@
@@ -328,7 +328,7 @@ index e955af1..784f564 100644
  					const composer = this.ctx.composer;
  					const grants = prompt.grants ?? [];
  					const answer = (choice: ApprovalChoice): void => {
-@@ -824,13 +846,10 @@ export class ExtensionUiController {
+@@ -824,18 +846,20 @@ export class ExtensionUiController {
  		return winner.value;
  	}
  
@@ -345,8 +345,20 @@ index e955af1..784f564 100644
 +		return ask.detached() ? "detached" : "pending";
  	}
  
- 	/** Whether an ask waits above the composer while the keys are away from the composer (it draws faint). */
-@@ -852,6 +871,112 @@ export class ExtensionUiController {
+-	/** Whether an ask waits above the composer while the keys are away from the composer (it draws faint). */
++	/**
++	 * Whether the ask on screen holds the keys (the composer draws faint; Tern puts the card in its place). Keys
++	 * anywhere else, a menu say, leave the composer as it is: only moving them into the card folds it.
++	 */
+ 	askHoldsKeys(): boolean {
+-		return this.#ask() !== undefined && !this.#composerFocused();
++		const ask = this.#ask();
++		const holder = this.ctx.shell.focused();
++		return ask !== undefined && holder !== null && (holder === ask.node || within(holder, ask.node));
+ 	}
+ 
+ 	/** In rows, the keys of the ask holding them, which the faint composer under it shows. */
+@@ -852,6 +876,112 @@ export class ExtensionUiController {
  		return true;
  	}
  
@@ -459,7 +471,7 @@ index e955af1..784f564 100644
  	/** Gives the keys to the composer (Tab past an ask's last stop, the ask closing). */
  	#focusComposer(): void {
  		this.#ask.peek()?.setFocused?.(false);
-@@ -862,51 +987,118 @@ export class ExtensionUiController {
+@@ -862,51 +992,118 @@ export class ExtensionUiController {
  		return this.ctx.shell.focused() === this.ctx.composer.field;
  	}
  
@@ -611,7 +623,7 @@ index e955af1..784f564 100644
  		};
  	}
  
-@@ -930,7 +1122,8 @@ export class ExtensionUiController {
+@@ -930,7 +1127,8 @@ export class ExtensionUiController {
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const first = form.fields.find(field => field.name);
  		const prompt = { kind: "question", msg: first && fieldQuestions(form).get(first) } as const;
@@ -621,7 +633,7 @@ index e955af1..784f564 100644
  			const withNotes = (data: HtmlFormData, notes: OptionNote[]) => ({ data, ...(notes.length ? { notes } : {}) });
  			const model = new HtmlFormModel(
  				form,
-@@ -957,48 +1150,49 @@ export class ExtensionUiController {
+@@ -957,48 +1155,49 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -701,7 +713,7 @@ index e955af1..784f564 100644
  	}
  
  	/** A `<booldeck>` deck in the composer's place ({@link SwipeDeckDialog}). */
-@@ -1007,7 +1201,8 @@ export class ExtensionUiController {
+@@ -1007,7 +1206,8 @@ export class ExtensionUiController {
  		dialogOptions: ExtensionUIDialogOptions | undefined,
  	): Promise<ExtensionFormDialogResult | undefined> {
  		const prompt = { kind: "question", msg: cardQuestion(form.cards[0]!) } as const;
@@ -711,7 +723,7 @@ index e955af1..784f564 100644
  			const model = new SwipeDeckModel(
  				form,
  				{
-@@ -1025,27 +1220,25 @@ export class ExtensionUiController {
+@@ -1025,27 +1225,25 @@ export class ExtensionUiController {
  			const media = formMedia(form, this.ctx.sessionManager.getCwd());
  			const timeout = dialogOptions?.timeout;
  			const slot = this.#mountAsk(
@@ -750,7 +762,7 @@ index e955af1..784f564 100644
  	}
  
  	/**
-@@ -1229,7 +1422,7 @@ export class ExtensionUiController {
+@@ -1229,7 +1427,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<ExtensionAskDialogResult | undefined> {
  		const prompt = { kind: "question", msg: questions[0]?.question } as const;
@@ -759,7 +771,7 @@ index e955af1..784f564 100644
  			let promptEditor: OverlayHandle | undefined;
  			let promptResolve: ((value: AskDialogPromptValue | AskDialogPromptDraft | undefined) => void) | undefined;
  			let closed = false;
-@@ -1333,13 +1526,12 @@ export class ExtensionUiController {
+@@ -1333,13 +1531,12 @@ export class ExtensionUiController {
  				{
  					timeout: dialogOptions?.timeout,
  					onTimeout: dialogOptions?.onTimeout,
@@ -774,7 +786,7 @@ index e955af1..784f564 100644
  
  			return () => {
  				closed = true;
-@@ -1543,7 +1735,7 @@ export class ExtensionUiController {
+@@ -1543,7 +1740,7 @@ export class ExtensionUiController {
  		dialogOptions?: InteractiveSelectorDialogOptions,
  		extra?: { slider?: HookSelectorSlider; kind?: BlockedKind },
  	): Promise<string | undefined> {
@@ -783,7 +795,7 @@ index e955af1..784f564 100644
  			const maxVisible = Math.max(4, Math.min(15, this.ctx.shell.size().rows - 12));
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookSelector = this.ctx.showEditorAreaDialog(
-@@ -1616,7 +1808,7 @@ export class ExtensionUiController {
+@@ -1616,7 +1813,7 @@ export class ExtensionUiController {
  		placeholder?: string,
  		dialogOptions?: ExtensionUIDialogOptions,
  	): Promise<string | undefined> {
@@ -792,7 +804,7 @@ index e955af1..784f564 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookInput = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1659,7 +1851,7 @@ export class ExtensionUiController {
+@@ -1659,7 +1856,7 @@ export class ExtensionUiController {
  		dialogOptions?: ExtensionUIDialogOptions,
  		editorOptions?: { promptStyle?: boolean },
  	): Promise<string | undefined> {
@@ -801,7 +813,7 @@ index e955af1..784f564 100644
  			this.ctx.closeLinkBrowser();
  			this.ctx.hookEditor = this.ctx.showEditorAreaDialog(
  				() =>
-@@ -1945,11 +2137,26 @@ export class ExtensionUiController {
+@@ -1945,11 +2142,26 @@ export class ExtensionUiController {
  	#presentDialog<T = string>(
  		prompt: Omit<BlockedStatus, "state">,
  		signal: AbortSignal | undefined,
@@ -828,7 +840,7 @@ index e955af1..784f564 100644
  		let hide: (() => void) | undefined;
  		let release: (() => void) | undefined;
  
-@@ -1957,27 +2164,58 @@ export class ExtensionUiController {
+@@ -1957,27 +2169,58 @@ export class ExtensionUiController {
  			settle(undefined);
  		}
  
@@ -893,7 +905,7 @@ index e955af1..784f564 100644
  			this.#dialogActive = true;
  			// Held before `present` so a synchronous settle still releases it.
  			release = holdBlockedStatus({ state: "blocked", ...prompt });
-@@ -1986,11 +2224,17 @@ export class ExtensionUiController {
+@@ -1986,11 +2229,17 @@ export class ExtensionUiController {
  			} catch (error) {
  				settled = true;
  				signal?.removeEventListener("abort", onAbort);
@@ -914,7 +926,7 @@ index e955af1..784f564 100644
  		};
  
  		if (signal?.aborted) {
-@@ -1998,16 +2242,41 @@ export class ExtensionUiController {
+@@ -1998,16 +2247,41 @@ export class ExtensionUiController {
  			return promise;
  		}
  		signal?.addEventListener("abort", onAbort, { once: true });
