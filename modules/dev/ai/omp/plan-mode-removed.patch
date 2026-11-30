@@ -90,6 +90,18 @@ index 85eec93..3548e05 100644
  				mcpManager,
  				deadline: sessionOptions.deadline,
  			});
+diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
+index f6e1ade..67df0fe 100644
+--- a/packages/coding-agent/src/modes/controllers/input-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
+@@ -178,7 +178,6 @@ const FOCUSED_VIEW_COMMAND_LIST = Object.keys(FOCUSED_VIEW_COMMANDS)
+ 
+ /** Commands whose handler owns the submitted draft, images included: Enter takes it out of the editor first. */
+ const DETACHED_DRAFT_COMMANDS = new Set([
+-	"plan",
+ 	"vibe",
+ 	"goal",
+ 	"guided-goal",
 diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
 index aba83de..bb2db6f 100644
 --- a/packages/coding-agent/src/modes/interactive-mode.ts
@@ -155,15 +167,44 @@ index 0206e3e..5fb5628 100644
  			const messages: AgentMessage[] = [];
  			const planReferenceMessage = await this.#buildPlanReferenceMessage?.();
 diff --git a/packages/coding-agent/src/slash-commands/builtin-modes.ts b/packages/coding-agent/src/slash-commands/builtin-modes.ts
-index 52e8ad6..d172b15 100644
+index 52e8ad6..edd228f 100644
 --- a/packages/coding-agent/src/slash-commands/builtin-modes.ts
 +++ b/packages/coding-agent/src/slash-commands/builtin-modes.ts
-@@ -242,7 +242,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
- 		inlineHint: "[prompt]",
- 		allowArgs: true,
- 		getTuiAutocompleteDescription: runtime => {
+@@ -1,5 +1,4 @@
+ import { clearSubmittedText, runWithDetachedDraft } from "./helpers/draft";
+-import * as path from "node:path";
+ import type { Api, Model } from "@oh-my-pi/pi-ai";
+ import { AgentBusyError } from "@oh-my-pi/pi-agent-core";
+ import { errorMessage, prompt } from "@oh-my-pi/pi-utils";
+@@ -39,7 +38,6 @@ import { cfgPrewalkFrom, cfgPrewalkInto, cfgSkillful } from "../session/settings
+ import { formatSlowModeResetClock } from "../session/anthropic-slow-mode";
+ import { cfgExtendedContext } from "../session/context-settings";
+ import { cfgGoalEnabled } from "../goals/settings";
+-import { cfgPlanEnabled } from "../plan-mode/settings";
+ import { formatKeyHint } from "../ui/keys/hints";
+ 
+ /**
+@@ -235,23 +233,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
+ 			else ctx.showWarning(`Usage: /${command.name} [providers]`);
+ 		}),
+ 	},
+-	{
+-		name: "plan",
+-		icon: "plan",
+-		description: "Toggle plan mode (agent plans before executing)",
+-		inlineHint: "[prompt]",
+-		allowArgs: true,
+-		getTuiAutocompleteDescription: runtime => {
 -			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return "Plan: disabled in settings";
-+			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return "Plan: removed";
- 			if (runtime.ctx.planModeEnabled) {
- 				const planFile = runtime.ctx.planModePlanFilePath;
- 				return `Plan: on${planFile ? ` (${path.basename(planFile)})` : ""}`;
+-			if (runtime.ctx.planModeEnabled) {
+-				const planFile = runtime.ctx.planModePlanFilePath;
+-				return `Plan: on${planFile ? ` (${path.basename(planFile)})` : ""}`;
+-			}
+-			if (runtime.ctx.goalModeEnabled) return "Plan: blocked by goal mode";
+-			return "Plan: off";
+-		},
+-		handleTui: draftModeHandler((ctx, prompt, input) => ctx.handlePlanModeCommand(prompt, input)),
+-	},
+ 	{
+ 		name: "plan-review",
+ 		icon: "plan",
