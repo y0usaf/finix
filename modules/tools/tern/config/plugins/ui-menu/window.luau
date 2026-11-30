@@ -43,6 +43,13 @@ local TWEAKS = {
 		layer = true,
 	},
 	{
+		id = "carly",
+		label = "Carly",
+		group = "Look layers",
+		default = false,
+		layer = true,
+	},
+	{
 		id = "theme-fonts",
 		label = "Use theme fonts",
 		group = "Look layers",
@@ -520,6 +527,7 @@ local LOOKS = {
 	{ label = "Ozette", layers = { "ozette", "ozette-motion", "ozette-cmus" } },
 	{ label = "YoRHa", layers = { "yorha" } },
 	{ label = "Grok", layers = { "grok" } },
+	{ label = "Carly", layers = { "carly" } },
 	{ label = "None", layers = {} },
 }
 

@@ -4454,6 +4454,7 @@
       "plugins/ui-menu/snippets/yorha-answer-bubbles.css" = "${flakeInputs.tern-ozette}/yorha-answer-bubbles.css";
       "plugins/ui-menu/snippets/yorha.css" = "${flakeInputs.tern-ozette}/yorha.css";
       "plugins/ui-menu/snippets/grok.css" = ./config/plugins/ui-menu/grok.css;
+      "plugins/ui-menu/snippets/carly.css" = ./config/plugins/ui-menu/carly.css;
       "plugins/ui-menu/window.luau" = ./config/plugins/ui-menu/window.luau;
       "settings.json" = ./config/settings.json;
     }
