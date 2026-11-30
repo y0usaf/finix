@@ -189,7 +189,7 @@ let
         followInLock = nodeKey: steps:
           if steps == [] then
             if nodeKey == rootKey then self
-            else evalFlakeNode nodeKey
+            else nodeVals.${nodeKey}
           else
             let
               k = head steps;
@@ -215,11 +215,13 @@ let
 
         resolveRef = ref:
           if isString ref then
-            evalFlakeNode ref
+            nodeVals.${ref}
           else if isList ref then
             followPathFromRoot ref
           else
             throw "luin-pin: invalid flake.lock ref";
+
+        nodeVals = mapAttrs (nodeName: _: evalFlakeNode nodeName) fnodes;
 
         evalFlakeNode = nodeName:
           let
