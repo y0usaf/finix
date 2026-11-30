@@ -702,6 +702,7 @@
     "heartbeat.ts" = "${./heartbeat.ts}";
     optchat = "${./optchat}";
     secrets = "${./secrets}";
+    pi-donsetch = "${inputPackages.pi-donsetch.default}";
   };
   inBox = name: "${seedMount}/current/ext/${name}";
   mkAblitBin = {
@@ -764,6 +765,7 @@
     "${inBox "crest-reroute.ts"}"
     "${inBox "tools.ts"}"
     "${inBox "heartbeat.ts"}"
+    "${inBox "pi-donsetch"}"
     optchatExtension
   ];
   files = {
