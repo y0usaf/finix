@@ -1,0 +1,17 @@
+{
+  "default": "poke",
+  "bots": {
+    "Lloyd": "master",
+    "CU-Bot": "great",
+    "CU-Security-Bot": "ultra",
+    "baobot": "love",
+    "Regal": "luxury",
+    "Wren": "friend",
+    "RandoBot": "moon",
+    "Sweep": "net",
+    "Dash": "quick",
+    "Foundry": "level",
+    "Mint": "heal",
+    "Raine": "dive"
+  }
+}

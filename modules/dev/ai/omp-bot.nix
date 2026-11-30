@@ -19,6 +19,12 @@
     exec ${omp}/bin/omp "$@"
   '';
   src = flakeInputs.omp-bot;
+  looks = lib.importJSON ./omp-bot/looks.json;
+  pokeballs = ./omp-bot/pokeballs;
+  ball = name:
+    if builtins.pathExists (pokeballs + "/${name}.svg")
+    then "${pokeballs}/${name}.svg"
+    else throw "omp-bot/looks.json: no ${name}.svg in omp-bot/pokeballs";
   tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash];
   botGuards = pkgs.runCommand "omp-bot-guards" {} ''
     mkdir -p $out/bin
@@ -125,6 +131,10 @@ in {
       : "''${OMP_BOT_PERSIST:=${persist}}"
       : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
     '';
+    ".config/omp-bot/looks.json".text = builtins.toJSON {
+      default = ball looks.default;
+      bots = lib.mapAttrs (_: ball) looks.bots;
+    };
     ".config/tern/plugins/omp-bot.path".text = "${src}/tern\n";
   };
 }
