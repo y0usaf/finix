@@ -1,43 +1,47 @@
 (in-package #:tomoe-user)
 
 (defparameter +sv--ink+
-  (list :ink "#ECF4FFF0"
-        :label "#76B2CED8"
-        :date "#A8C6E0E0"
-        :cyan "#36EEDEEB"
-        :cyan-dim "#2E768669"
-        :hairline "#36EEDE78"
-        :crimson "#FF3A5CF5"
-        :emerald "#44F4B2F5"
-        :deck "#8AACCE9B"
-        :clear "#00000000"
-        :dim "#05060C30"))
+  (list :ink "#F6FBFFFF"
+        :label "#9CE0FAFF"
+        :date "#DCF0FFFF"
+        :cyan "#3CF5E8FF"
+        :cyan-dim "#162C3EFF"
+        :hairline "#3CF5E888"
+        :crimson "#FF4A6EFF"
+        :emerald "#48F8BCFF"
+        :deck "#CBE6F8F5"
+        :plate "#050915DE"
+        :plate-hot "#071524E4"
+        :plate-border "#34E8DE88"
+        :plate-border-hot "#4CFCE2DC"
+        :clear "#00000000"))
 
 (defparameter +sv--mono+ "IBM Plex Mono")
 (defparameter +sv--mono-medium+ "IBM Plex Mono Medium")
 (defparameter +sv--sans+ "IBM Plex Sans SemiBold")
 
 (defparameter +sv--hist-len+ 24)
-(defparameter +sv--bead-w+ 44)
-(defparameter +sv--bead-h+ 50)
-(defparameter +sv--bead-gap+ 32)
-(defparameter +sv--core-gap+ 176)
+(defparameter +sv--bead-w+ 48)
+(defparameter +sv--bead-h+ 52)
+(defparameter +sv--bead-gap+ 28)
+(defparameter +sv--core-gap+ 172)
 
 (defun sv--c (key)
   (getf +sv--ink+ key))
 
 (defun sv--text (text color size font)
-  (ui :text :text text :color color :size size :line-height (round (* size 1.2d0)) :font font))
+  (ui :text :text text :color color :size size :line-height (round (* size 1.18d0)) :font font))
 
 (defun sv--zeros (n)
   (make-list n :initial-element 0.0d0))
 
 (defun sv--store (state)
   (let ((box (getf (getf state :rail-memo) :sv-box)))
-    (if (and box (member :voice-hist box))
+    (if (and box (member :sw-dir-x box))
         box
         (setf (getf (getf state :rail-memo) :sv-box)
               (list :focus-id nil :focus-rect nil :prev-id nil :prev-rect nil :switch-at nil
+                    :sw-dir-x 0.0d0 :sw-dir-y 0.0d0
                     :voice-on nil :voice-since nil :voice-fade nil
                     :voice-ref nil :voice-sample-at nil :voice-sample-dt 0.036d0
                     :voice-prev 0.0d0 :voice-curr 0.0d0
@@ -53,17 +57,65 @@
             (+ x (coerce (getf box :width) 'double-float))
             (+ y (coerce (getf box :height) 'double-float))))))
 
-(defun sv--track-focus (sv snapshot key-id now)
+(defun sv--rect-on-output-p (rect output)
+  (when (and rect output (= (length rect) 4))
+    (let ((ox (coerce (getf output :x) 'double-float))
+          (oy (coerce (getf output :y) 'double-float))
+          (ow (coerce (getf output :width) 'double-float))
+          (oh (coerce (getf output :height) 'double-float)))
+      (and (< (first rect) (+ ox ow))
+           (> (third rect) ox)
+           (< (second rect) (+ oy oh))
+           (> (fourth rect) oy)))))
+
+(defun sv--column-dir (snapshot old-id new-id)
+  (let ((cols (state-value snapshot :deck-columns)))
+    (when cols
+      (loop for side in '(:left :right)
+            for col = (getf cols side)
+            for p-old = (and col (position old-id col))
+            for p-new = (and col (position new-id col))
+            when (and p-old p-new (/= p-old p-new))
+              return (if (> p-new p-old) 1.0d0 -1.0d0)))))
+
+(defun sv--track-focus (sv snapshot output key-id now)
   (let ((cur (getf sv :focus-id))
         (rect (sv--rect (rail--layout-entry snapshot key-id))))
     (cond ((and key-id (not (eql key-id cur)))
-           (setf (getf sv :prev-id) cur
-                 (getf sv :prev-rect) (or (sv--rect (rail--layout-entry snapshot cur))
-                                          (getf sv :focus-rect))
-                 (getf sv :focus-id) key-id
-                 (getf sv :focus-rect) rect
-                 (getf sv :switch-at) (and cur now)))
-          (rect (setf (getf sv :focus-rect) rect)))))
+           (let* ((old-now (and cur (sv--rect (rail--layout-entry snapshot cur))))
+                  (saved (getf sv :focus-rect))
+                  (ref-old (if (and old-now (sv--rect-on-output-p old-now output))
+                               old-now
+                               (or saved old-now)))
+                  (dir-x 0.0d0)
+                  (dir-y 0.0d0))
+             (when (and ref-old rect)
+               (let* ((ocx (* 0.5d0 (+ (first ref-old) (third ref-old))))
+                      (ocy (* 0.5d0 (+ (second ref-old) (fourth ref-old))))
+                      (ncx (* 0.5d0 (+ (first rect) (third rect))))
+                      (ncy (* 0.5d0 (+ (second rect) (fourth rect))))
+                      (dx (- ncx ocx))
+                      (dy (- ncy ocy))
+                      (dist (sqrt (+ (* dx dx) (* dy dy)))))
+                 (cond ((> dist 8.0d0)
+                        (setf dir-x (/ dx dist)
+                              dir-y (/ dy dist)))
+                       (t
+                        (let* ((o-now-cy (and old-now (* 0.5d0 (+ (second old-now) (fourth old-now)))))
+                               (shift-y (and o-now-cy (- ncy o-now-cy))))
+                          (setf dir-x 0.0d0
+                                dir-y (cond ((and shift-y (> (abs shift-y) 8.0d0))
+                                             (if (> shift-y 0.0d0) 1.0d0 -1.0d0))
+                                            (t (or (sv--column-dir snapshot cur key-id) 1.0d0)))))))))
+             (setf (getf sv :prev-id) cur
+                   (getf sv :prev-rect) ref-old
+                   (getf sv :focus-id) key-id
+                   (getf sv :focus-rect) (or rect saved)
+                   (getf sv :switch-at) (and cur now)
+                   (getf sv :sw-dir-x) dir-x
+                   (getf sv :sw-dir-y) dir-y)))
+          ((and rect (sv--rect-on-output-p rect output))
+           (setf (getf sv :focus-rect) rect)))))
 
 (defun sv--shape-level (raw)
   (let* ((x (if (realp raw) (max 0.0d0 (min 1.0d0 (coerce raw 'double-float))) 0.0d0))
@@ -157,7 +209,9 @@
         (since (getf sv :voice-since))
         (sample-at (getf sv :voice-sample-at))
         (on (getf sv :voice-on)))
-    (list :switch (sv--since switch-at now 0.40d0 epoch)
+    (list :switch (sv--since switch-at now 2.0d0 epoch)
+          :sw-dir-x (coerce (or (getf sv :sw-dir-x) 0.0d0) 'double-float)
+          :sw-dir-y (coerce (or (getf sv :sw-dir-y) 0.0d0) 'double-float)
           :on (if on 1.0d0 0.0d0)
           :since (if since (coerce (- since epoch) 'double-float) -1.0d5)
           :fade (sv--since fade now 0.65d0 epoch)
@@ -213,37 +267,44 @@
   (ui :rect :width width :height 1))
 
 (defun sv--sliver (percent accent width)
-  (ui :row :width width :height 2 :background (sv--c :cyan-dim) :align :center :justify :start
-      :children (list (ui :rect :width (max 3 (round (* width (max 0.04d0 (/ percent 100.0d0)))))
-                          :height 2 :background (sv--c accent)))))
+  (ui :row :width width :height 3 :radius 1.5d0 :background (sv--c :cyan-dim) :align :center :justify :start
+      :children (list (ui :rect :width (max 4 (round (* width (max 0.06d0 (/ percent 100.0d0)))))
+                          :height 3 :radius 1.5d0 :background (sv--c accent)))))
 
 (defun sv--metric (reading)
   (if reading
       (destructuring-bind (label percent value accent) reading
-        (ui :column :width 84 :height 30 :align :center :justify :center :gap 4
+        (ui :column :width 88 :height 30 :align :center :justify :center :gap 4
             :children (list (ui :row :align :center :justify :center :gap 6
                                 :children (list (sv--text label (sv--c :label) 10 +sv--sans+)
                                                 (sv--text value (sv--c :ink) 12 +sv--mono-medium+)))
-                            (sv--sliver percent accent 72))))
-      (sv--gap 84)))
+                            (sv--sliver percent accent 74))))
+      (sv--gap 88)))
 
-(defun sv--bead-clock ()
-  (ui :column :width +sv--bead-w+ :height +sv--bead-h+ :align :center :justify :center :gap 2
-      :children (list (sv--text (clock-text "%H") (sv--c :ink) 14 +sv--mono-medium+)
-                      (ui :rect :width 16 :height 1 :background (sv--c :hairline))
-                      (sv--text (clock-text "%M") (sv--c :ink) 14 +sv--mono-medium+))))
+(defun sv--bead-box (hot gap children)
+  (ui :column :width +sv--bead-w+ :height +sv--bead-h+ :radius 8
+      :border 1.0d0 :border-color (sv--c (if hot :plate-border-hot :plate-border))
+      :background (sv--c (if hot :plate-hot :plate))
+      :align :center :justify :center :gap gap
+      :children children))
 
-(defun sv--bead-metric (reading)
+(defun sv--bead-clock (hot)
+  (sv--bead-box hot 2
+                (list (sv--text (clock-text "%H") (sv--c :ink) 15 +sv--mono-medium+)
+                      (ui :rect :width 20 :height 1 :background (sv--c :hairline))
+                      (sv--text (clock-text "%M") (sv--c :ink) 15 +sv--mono-medium+))))
+
+(defun sv--bead-metric (reading hot)
   (destructuring-bind (label percent value accent) reading
-    (ui :column :width +sv--bead-w+ :height +sv--bead-h+ :align :center :justify :center :gap 3
-        :children (list (sv--text label (sv--c :label) 9 +sv--sans+)
-                        (sv--text value (sv--c :ink) 11 +sv--mono-medium+)
-                        (sv--sliver percent accent 28)))))
+    (sv--bead-box hot 3
+                  (list (sv--text label (sv--c :label) 10 +sv--sans+)
+                        (sv--text value (sv--c :ink) 12 +sv--mono-medium+)
+                        (sv--sliver percent accent 32)))))
 
-(defun sv--bead-date ()
-  (ui :column :width +sv--bead-w+ :height +sv--bead-h+ :align :center :justify :center :gap 3
-      :children (list (sv--text (string-upcase (clock-text "%a")) (sv--c :label) 9 +sv--sans+)
-                      (sv--text (string-upcase (clock-text "%d %b")) (sv--c :date) 10 +sv--mono+))))
+(defun sv--bead-date (hot)
+  (sv--bead-box hot 3
+                (list (sv--text (string-upcase (clock-text "%a")) (sv--c :label) 10 +sv--sans+)
+                      (sv--text (string-upcase (clock-text "%d %b")) (sv--c :date) 10 +sv--mono-medium+))))
 
 (defun sv--chevron ()
   (ui :shape :width 14 :height 6 :points '(0 0 7 6 14 0 7 3) :background (sv--c :crimson)))
@@ -252,13 +313,13 @@
   (ui :shape :width 8 :height 8 :points '(4 0 8 4 4 8 0 4) :background (sv--c :emerald)))
 
 (defun sv--clock ()
-  (ui :column :width 236 :height 30 :align :center :justify :center :gap 5
+  (ui :column :width 244 :height 30 :align :center :justify :center :gap 4
       :children (list (ui :row :align :center :justify :center :gap 11
                           :children (list (sv--text (clock-text "%H:%M") (sv--c :ink) 14 +sv--mono-medium+)
                                           (sv--chevron)
                                           (sv--text (string-upcase (clock-text "%a %d %b"))
-                                                    (sv--c :date) 12 +sv--mono+)))
-                      (ui :rect :width 196 :height 1 :background (sv--c :hairline)))))
+                                                    (sv--c :date) 12 +sv--mono-medium+)))
+                      (ui :rect :width 200 :height 1 :background (sv--c :hairline)))))
 
 (defun sv--bolo (hot)
   (ui :row :width 64 :height 30 :align :center :justify :start :gap 6
@@ -266,17 +327,20 @@
                     (list (sv--diamond) (sv--text "BOLO" (sv--c :emerald) 10 +sv--sans+))
                     (list (sv--gap 1)))))
 
-(defparameter +sv--hud-width+ 920)
+(defparameter +sv--hud-width+ 944)
 
 (defun sv--hud (state hot)
   (let ((readings (sv--readings state)))
-    (ui :row :width +sv--hud-width+ :height 34 :align :center :justify :center :gap 10
+    (ui :row :width +sv--hud-width+ :height 34 :radius 9
+        :border 1.0d0 :border-color (sv--c (if hot :plate-border-hot :plate-border))
+        :background (sv--c (if hot :plate-hot :plate))
+        :align :center :justify :center :gap 10
         :children (list (sv--gap 64)
                         (sv--metric (nth 0 readings))
                         (sv--metric (nth 1 readings))
-                        (sv--gap 18)
+                        (sv--gap 16)
                         (sv--clock)
-                        (sv--gap 18)
+                        (sv--gap 16)
                         (sv--metric (nth 2 readings))
                         (sv--metric (nth 3 readings))
                         (sv--bolo hot)))))
@@ -284,9 +348,9 @@
 (defun sv--hud-column (state hot)
   (let ((readings (remove nil (sv--readings state))))
     (ui :column :align :center :justify :center :gap 12
-        :children (append (list (sv--bead-clock))
-                          (mapcar #'sv--bead-metric readings)
-                          (list (sv--bead-date))
+        :children (append (list (sv--bead-clock hot))
+                          (mapcar (lambda (r) (sv--bead-metric r hot)) readings)
+                          (list (sv--bead-date hot))
                           (when hot (list (sv--diamond)))))))
 
 (defun sv--bead-offsets (has-gpu)
@@ -309,7 +373,7 @@
                       (coerce (+ mid (* off *rail--scale*)) 'double-float)
                       -1.0d5))))
 
-(defun sv--seam-surface (context snapshot seam)
+(defun sv--seam-surface (context snapshot seam hot)
   (let* ((output (getf context :output))
          (state (getf context :state))
          (readings (sv--readings state))
@@ -323,25 +387,31 @@
          (cx (+ (getf seam :x) (floor (getf seam :width) 2)))
          (x0 (- cx (round (* w *rail--scale*) 2)))
          (above (if has-gpu
-                    (list (sv--bead-clock)
-                          (sv--bead-metric (nth 0 readings))
-                          (sv--bead-metric (nth 1 readings)))
-                    (list (sv--bead-clock)
-                          (sv--bead-metric (nth 0 readings)))))
+                    (list (sv--bead-clock hot)
+                          (sv--bead-metric (nth 0 readings) hot)
+                          (sv--bead-metric (nth 1 readings) hot))
+                    (list (sv--bead-clock hot)
+                          (sv--bead-metric (nth 0 readings) hot))))
          (below (if has-gpu
-                    (list (sv--bead-metric (nth 2 readings))
-                          (sv--bead-metric (nth 3 readings))
-                          (sv--bead-date))
-                    (list (sv--bead-metric (nth 1 readings))
-                          (sv--bead-date))))
+                    (list (sv--bead-metric (nth 2 readings) hot)
+                          (sv--bead-metric (nth 3 readings) hot)
+                          (sv--bead-date hot))
+                    (list (sv--bead-metric (nth 1 readings) hot)
+                          (sv--bead-date hot))))
          (center-col
            (ui :column :width w :height h :align :center :justify :center :gap +sv--bead-gap+
                :children (append above
                                  (list (ui :rect :width 1 :height +sv--core-gap+))
                                  below)))
+         (deck-pill
+           (ui :row :radius 6 :border 1.0d0
+               :border-color (sv--c (if hot :plate-border-hot :plate-border))
+               :background (sv--c :plate)
+               :padding '(2 6 2 6) :align :center :justify :center
+               :children (list (sv--text deck-label (sv--c :deck) 10 +sv--mono-medium+))))
          (deck-row
            (ui :column :width w :height h :align :center :justify :end :padding '(0 0 6 0)
-               :children (list (sv--text deck-label (sv--c :deck) 10 +sv--mono+)))))
+               :children (list deck-pill))))
     (shell-surface
      :spiral-v2-seam
      (ui :stack :width w :height h :children (list center-col deck-row))
@@ -382,6 +452,11 @@
      :margin (if (getf strip :edge) 0 (rail--surface-margin output (getf strip :x) (getf strip :y)))
      :exclusive-zone (getf strip :zone 0)
      :layer (or (getf context :layer) :top) :background (sv--c :clear) :click-through t)))
+
+(defun sv--crest-rect (rect output)
+  (if (sv--rect-on-output-p rect output)
+      rect
+      (list -1.0d5 -1.0d5 -1.0d5 -1.0d5)))
 
 (defun sv--local-rect (rect output)
   (if (and rect (= (length rect) 4))
@@ -427,19 +502,21 @@
                                            bead-count)
                                      (sv--bead-ys seam has-gpu oy)
                                      (sv--local-rect (getf sv :prev-rect) output)
+                                     (list (getf motion :sw-dir-x)
+                                           (getf motion :sw-dir-y))
                                      (getf motion :hist))
                        :windows (when key-id (list key-id))
                        :clock (getf context :epoch)
                        :opaque t))))
 
-(defun sv--flow-surface (look sv motion context key-id seam-active clear)
+(defun sv--flow-surface (look sv motion context carried key-id seam-active clear)
   (let* ((output (getf context :output))
          (state (getf context :state))
          (snapshot (getf context :snapshot))
          (seam (and seam-active (getf context :seam)))
          (has-gpu (sv--has-gpu-p state))
          (prev-id (getf sv :prev-id))
-         (shown (loop for entry in (getf context :carried)
+         (shown (loop for entry in carried
                       for id = (getf entry :id)
                       for box = (rail--layout-entry snapshot id)
                       when (and box (getf box :visible)) collect id))
@@ -469,44 +546,52 @@
                                            bead-count)
                                      (sv--bead-ys seam has-gpu 0)
                                      (sv--clear-box clear 0 0)
-                                     (getf motion :hist))
+                                     (list (getf motion :sw-dir-x)
+                                           (getf motion :sw-dir-y))
+                                     (getf motion :hist)
+                                     (sv--crest-rect (sv--rect (rail--layout-entry snapshot key-id)) output)
+                                     (sv--crest-rect (getf sv :prev-rect) output))
                        :windows win-ids
                        :clock (getf context :epoch)
-                       :reach 200))))
+                       :reach 260))))
 
 (defun rail-spiral-v2-refined--draw (look context)
   (destructuring-bind (&key output snapshot state carried key seam strips now epoch voice levels &allow-other-keys)
       context
-    (declare (ignore output))
     (let* ((sv (sv--store state))
-           (key-id (and key (getf key :id)))
+           (eff-carried (or carried (rail--windows-on snapshot output)))
+           (focus-id (context snapshot :focus))
+           (key-id (or (and key (getf key :id))
+                       (and focus-id
+                            (find focus-id eff-carried :key (lambda (entry) (getf entry :id)))
+                            focus-id)))
            (bars (remove seam strips))
            (seam-active (and seam (null bars)))
            (hot (and voice t)))
-      (sv--track-focus sv snapshot key-id now)
+      (sv--track-focus sv snapshot output key-id now)
       (sv--track-voice sv voice levels now)
       (let* ((motion (sv--motion sv now epoch))
              (bar (find :x bars :key (lambda (strip) (getf strip :axis))))
              (clear (and bar (sv--strip-box bar))))
         (append
          (list (sv--bg-surface look sv motion context key-id seam-active))
-         (loop for entry in carried
+         (loop for entry in eff-carried
                for id = (getf entry :id)
                collect (window-properties id
                                           :radius 0
                                           :blur nil
-                                          :tint (if (eql id key-id) (sv--c :clear) (sv--c :dim))
+                                          :tint (sv--c :clear)
                                           :border (list :focused (sv--c :clear) :unfocused (sv--c :clear))))
-         (list (sv--flow-surface look sv motion context key-id seam-active clear))
+         (list (sv--flow-surface look sv motion context eff-carried key-id seam-active clear))
          (when seam-active
-           (list (sv--seam-surface context snapshot seam)))
+           (list (sv--seam-surface context snapshot seam hot)))
          (loop for strip in bars
                collect (sv--bar-surface context strip hot)))))))
 
 (defparameter +rail-spiral-v2-refined+
   (list :draw #'rail-spiral-v2-refined--draw
         :backdrop t
-        :settle 0.24d0
+        :settle 0.36d0
         :strip-height 40
         :radius 0
         :notification-mode :dark
