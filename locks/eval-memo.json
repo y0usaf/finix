@@ -12,7 +12,7 @@
         ]
       }
     },
-    "key": "sha256-CI3wiX6n+ah+JQ1vb/4QxyRL3roy2uZuzXna8fA4iHU= sha256-BNUihNbjGFZgSnKytRbXiWub/x9mDUHYuiRCMcaPxNY=",
+    "key": "061e3f29d33ac756c866674c9bb44312728070f3efc2cf5f9fe28a15508d7d03",
     "value": "/nix/store/ybxk9jh1xqrklwkfrm26blfsvlfx040z-tomoe-0.1.0/bin/tomoe --config /nix/store/z4byrhawanac146iyhdmgp3sf7y337lw-manzil-.config-tomoe-init.lisp"
   },
   "tomoe-stable/y0usaf-framework/y0usaf": {
@@ -28,7 +28,7 @@
         ]
       }
     },
-    "key": "sha256-CI3wiX6n+ah+JQ1vb/4QxyRL3roy2uZuzXna8fA4iHU= sha256-BNUihNbjGFZgSnKytRbXiWub/x9mDUHYuiRCMcaPxNY=",
+    "key": "061e3f29d33ac756c866674c9bb44312728070f3efc2cf5f9fe28a15508d7d03",
     "value": "/nix/store/ybxk9jh1xqrklwkfrm26blfsvlfx040z-tomoe-0.1.0/bin/tomoe --config /nix/store/gw3lw2znw8apq7jqvnlcxh1ps8n2s2r9-manzil-.config-tomoe-init.lisp"
   }
 }

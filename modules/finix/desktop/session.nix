@@ -12,7 +12,7 @@
 
   evalMemo = import ../eval-memo.nix;
   stableConfig = flakeInputs.tomoe-stable.nixosConfigurations.${config.networking.hostName}.config;
-  stableKey = "${flakeInputs.tomoe-stable.narHash} ${flakeInputs.tomoe-stable.inputs.tomoe.narHash}";
+  stableKey = evalMemo.lockKey ["tomoe-stable"];
   stableMemo = "tomoe-stable/${config.networking.hostName}/${userName}";
   stableCommand = "${inputPackages.tomoe-stable.tomoe}/bin/tomoe --config ${stableConfig.manzil.users.${userName}.files.".config/tomoe/init.lisp".source}";
   tomoeStable = pkgs.writeShellScriptBin "tomoe-stable" ''
