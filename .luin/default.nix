@@ -132,6 +132,17 @@ let
       in
       mkSrcInfo locked (fetchTree args);
 
+  reuseNixpkgs = p:
+    if isAttrs p && p ? outPath && p ? legacyPackages && pathExists (p.outPath + "/pkgs/top-level/impure.nix") then
+      args:
+        if isAttrs args && attrNames args == [ "system" ] && p.legacyPackages ? ${args.system}
+        then p.legacyPackages.${args.system}
+        else import p args
+    else
+      import p;
+
+  importFlakeNix = file: builtins.scopedImport { import = reuseNixpkgs; } file;
+
   evalTree = { srcInfo, dir ? null, overrides ? {} }:
     let
       flakeDir = if dir != null && dir != "" then srcInfo.outPath + "/${dir}" else srcInfo.outPath;
@@ -164,7 +175,7 @@ let
       }
     else if hasFlake then
       let
-        flake = import (flakeDir + "/flake.nix");
+        flake = importFlakeNix (flakeDir + "/flake.nix");
         lockPath = flakeDir + "/flake.lock";
         hasLock = pathExists lockPath;
         flock =
@@ -248,7 +259,7 @@ let
               }
             else if nodeHasFlake then
               let
-                nf = import (ndir + "/flake.nix");
+                nf = importFlakeNix (ndir + "/flake.nix");
                 nout = nf.outputs (nodeInputs // { self = nself; });
                 nself = nout // nodeSrc // {
                   inherit (nodeSrc) outPath;
