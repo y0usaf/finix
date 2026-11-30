@@ -155,9 +155,10 @@ export default function askInbox(pi: ExtensionAPI): void {
 		const fields = { ask: params.kind, question: params.question, options: params.options, recommended: params.recommended, context: params.context };
 		const explained = explaining ? items.get(explaining) : undefined;
 		explaining = undefined;
-		const prior = explained && explained.question === params.question && explained.ask === params.kind ? explained : undefined;
+		const sameChoices = (o: Item) => JSON.stringify([o.ask, o.question, o.recommended, o.options.map(x => [x.label, x.detail ?? ""])]) === JSON.stringify([params.kind, params.question, params.recommended, params.options.map(x => [x.label, x.detail ?? ""])]);
+		const prior = explained && sameChoices(explained) ? explained : undefined;
 		if (explained && !prior) write({ ...explained, status: "pending" });
-		const item = prior ? { ...prior, ...fields, status: "pending" as const } : create({ kind: "question", status: "pending", explain_rounds: 0, ...fields });
+		const item = prior ? { ...prior, context: params.context, status: "pending" as const } : create({ kind: "question", status: "pending", explain_rounds: 0, ...fields });
 		if (prior) write(item);
 		turnAsks.add(item.id);
 		if (!ctx.invokeTool) return text(`No user is attached; ask ${item.id} waits in the inbox.`);
