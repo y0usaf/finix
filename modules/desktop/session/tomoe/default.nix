@@ -3393,6 +3393,13 @@ in {
                   curve = keyword "ease-out-cubic";
                 }
               ];
+              window-tint = [
+                (keyword "ease")
+                {
+                  duration-ms = 220;
+                  curve = keyword "ease-out-cubic";
+                }
+              ];
             }
             // lib.optionalAttrs (bar.style == "rail") {focus-outline = false;};
         })}))
