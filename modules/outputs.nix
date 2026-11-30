@@ -91,6 +91,8 @@ inputs: let
         {% if py %}Builtins: `print`, `log`, `phase`, `env`, `read(path, offset?, limit?)`, `write(path, content)`, `output(*ids, format?, query?, offset?, limit?)`, `wait(handles, timeout?, raise_errors?)`, `sh(cmd, timeout?)` (raises `ShellError`).{% endif %}
         {% if js %}Builtins: `print`, `log`, `phase`, `env`, `read`, `write`, `output`, `wait`, `sh`.{% endif %}
         {% if nestedTools %}Tools (`await tool.<name>(**kwargs)`; `tool.help(name?)`, `tool.schema(name)`): {% for nestedTool in nestedTools sep ", " %}`{{ nestedTool.name }}`{% endfor %}.{% else %}{% if toolNames %}Tools (`await tool.<name>(**kwargs)`): {% for toolName in toolNames sep ", " %}`{{ toolName }}`{% endfor %}.{% endif %}{% endif %}
+        {% if firstCallPreludes %}{% for firstCallPrelude in firstCallPreludes %}Global `{{ firstCallPrelude.name }}`{% if firstCallPrelude.summary %}: {{ firstCallPrelude.summary }}{% endif %} (guide follows its first call).
+        {% endfor %}{% endif %}
         {% if autoBackgroundEnabled %}Long cells move to background and deliver later.{% endif %}
         EOF
         cat > "$prompts/tools/task-async-contract.md" <<'EOF'
