@@ -61,6 +61,7 @@ in {
       memo = builtins.hashFile "sha256" ./eval-memo.nix;
       expr = map (builtins.hashFile "sha256") exprFiles;
       nix = builtins.nixVersion;
+      inherit envClean;
     });
 
   get = name: key: real: let
