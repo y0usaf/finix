@@ -13,7 +13,7 @@
     (url "github:y0usaf/auth-router")
   )
   (input autolith
-    (url "github:y0usaf/autolith/fix-clinedi-pin")
+    (url "github:lambda-symbolics/autolith")
     (exclude-follow nixpkgs)
   )
   (input boar-rs
