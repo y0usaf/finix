@@ -278,7 +278,6 @@ in {
           packages = [
             "${flakeInputs.pi-chronobreak}"
             "${flakeInputs.pi-rlm}"
-            "${flakeInputs.pi-recap}"
             "${flakeInputs.pi-ampersand}"
             "${inputPackages.pi-donsetch.default}"
           ];
@@ -638,10 +637,6 @@ in {
           symbols = {
             preset = "ascii";
             overrides = {};
-          };
-          recap = {
-            placement = "above";
-            model = lib.head catalog.enabledModels;
           };
         };
       };

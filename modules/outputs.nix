@@ -30,9 +30,7 @@ inputs: let
         ./dev/ai/omp/eval-cellbox-guard.patch
         ./dev/ai/omp/tray-restored-done-only.patch
         ./dev/ai/omp/exact-tool-args.patch
-        ./dev/ai/omp/queue-waiting.patch
         ./dev/ai/omp/eval-read-images.patch
-        ./dev/ai/omp/plan-mode-removed.patch
       ];
     postPatch =
       (old.postPatch or "")
@@ -152,6 +150,46 @@ inputs: let
     HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
     touch $out
   '';
+  ompExtensionsSmoke = let
+    marker = ''echo "Compiling OMP"'';
+    parts = lib.splitString marker ompBuild.buildPhase;
+    userFiles = hosts.y0usaf-desktop.config.manzil.users.y0usaf.files;
+    extEntries = lib.filterAttrs (k: _: lib.hasPrefix ".omp/agent/ext/" k) userFiles;
+    configYml = userFiles.".omp/agent/config.yml".source;
+    crestStub = pkgs.writeShellScriptBin "crest-auth" ''
+      printf '{"logins":[]}\n'
+    '';
+    stageExtCmds = lib.concatStringsSep "\n" (lib.mapAttrsToList (rel: entry: ''
+        mkdir -p "$HOME/$(dirname ${lib.escapeShellArg rel})"
+        ln -s ${lib.escapeShellArg "${entry.source}"} "$HOME/${rel}"
+      '')
+      extEntries);
+  in
+    assert lib.length parts == 2;
+      ompBuild.overrideAttrs {
+        pname = "omp-extensions-smoke";
+        buildPhase =
+          lib.head parts
+          + ''
+            cp ${./dev/ai/omp/extensions-smoke.e2e.ts} packages/coding-agent/test/finix-extensions-smoke.e2e.test.ts
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME"
+            export PATH="${crestStub}/bin:$PATH"
+            ${stageExtCmds}
+            export FINIX_OMP_CONFIG_YML=${configYml}
+            export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
+            export OMP_BOT_NAME=SmokeTest
+            export OMP_BOT_STATE="$TMPDIR/omp-bot-state"
+            bun --cwd="$PWD/packages/coding-agent" test test/finix-extensions-smoke.e2e.test.ts
+            runHook postBuild
+          '';
+        installPhase = ''
+          touch $out
+        '';
+        dontFixup = true;
+        doInstallCheck = false;
+        disallowedReferences = [];
+      };
   omp = pkgs.symlinkJoin {
     name = "omp-${ompBuild.version}";
     inherit (ompBuild) version;
@@ -503,6 +541,7 @@ in {
       strictix = lint.check;
       omp-message-helper-e2e = ompMessageHelperE2e;
       optchat-zoom-e2e = optchatZoomE2e;
+      omp-extensions-smoke = ompExtensionsSmoke;
     };
 
   formatter.${system} = inputPackages.alejandra.default;

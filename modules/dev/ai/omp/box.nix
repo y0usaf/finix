@@ -903,7 +903,8 @@
         setupWizard: false
         checkUpdate: false
       defaultThinkingLevel: ${catalog.ompThinkingLevel}
-      busySubmit: steer
+      plan:
+        enabled: false
       modelRoles:
         advisor: ${catalog.advisorModel}
         default: ${catalog.defaultProvider}/${catalog.defaultModel}

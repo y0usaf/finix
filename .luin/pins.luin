@@ -162,10 +162,6 @@
     (url "git+ssh://git@github.com/y0usaf/amux.git?ref=main")
     (follows (pi "pi"))
   )
-  (input pi-recap
-    (url "github:y0usaf/pi-recap")
-    (type fetch)
-  )
   (input pi-rlm
     (url "github:y0usaf/pi-rlm")
     (type fetch)

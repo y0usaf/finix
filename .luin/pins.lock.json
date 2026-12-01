@@ -188,10 +188,6 @@
       "type": "flake",
       "url": "git+ssh://git@github.com/y0usaf/amux.git?ref=main"
     },
-    "pi-recap": {
-      "type": "fetch",
-      "url": "github:y0usaf/pi-recap"
-    },
     "pi-rlm": {
       "type": "fetch",
       "url": "github:y0usaf/pi-rlm"
@@ -688,13 +684,13 @@
       "type": "github"
     },
     "omp-bot": {
-      "narHash": "sha256-gBwiodOwmMco0KdsorQPz21nPY3AdDfn5QdON1YsVjo=",
-      "pinType": "fetch",
-      "type": "github",
-      "rev": "d1e3b5a3ac5b6ba34b3c12ec4205e1f58fb7fb37",
-      "repo": "omp-bot",
+      "lastModified": 1796168030,
       "owner": "y0usaf",
-      "lastModified": 1796089720
+      "repo": "omp-bot",
+      "rev": "2e82e80fc99031f4e06ca052a22fa19106a93f8d",
+      "type": "github",
+      "pinType": "fetch",
+      "narHash": "sha256-1LvitJOKF2bPns7tJNfXzwOzBF/nHosCrygDWPpoIHY="
     },
     "paseo": {
       "follows": {
@@ -777,15 +773,6 @@
       "revCount": 104,
       "type": "git",
       "url": "ssh://git@github.com/y0usaf/amux.git"
-    },
-    "pi-recap": {
-      "lastModified": 1793416174,
-      "narHash": "sha256-jlvr9ASVltoUc42e25CgnuKyWeSfq3Bjcx+Usw6VFvE=",
-      "owner": "y0usaf",
-      "pinType": "fetch",
-      "repo": "pi-recap",
-      "rev": "ff78cb220dc77b84aee274e34dbcc3cf56b7362a",
-      "type": "github"
     },
     "pi-rlm": {
       "lastModified": 1791217002,
