@@ -4496,7 +4496,7 @@
     y0usaf-framework = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK9Vm7VOl8yfl6Yk0PhItA6rXOq62te+K1P4GHFw4fjM y0usaf@y0usaf-framework";
     tern-framework = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINE00yNFJPR2AJxn/5dQ5a+1/GQmdf/k+YcJYqEIiCJW tern@y0usaf-framework";
     android-phone = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIInIo3JhZHnt9L/JFYBy6R8Ig059z/ueGUMuR9/HUefI y0usaf@android-phone";
-    tern-mobile = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA56BywjcA6RTTj5ywm8aUI2+wPbaE0UuB+EXrlkWld4 tern-paired 2026-10-31";
+    tern-mobile = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB699WffLJx+/ZG1t4FRAJUhtkyG4eIQr2yL/8Z/ePIG tern@localhost";
   };
 
   ternMeshHosts = {
