@@ -1279,19 +1279,15 @@ html.tn-themed {
 	box-sizing: border-box;
 	width: 100%;
 	margin-left: max(0px, calc((100% - var(--grok-measure)) / 2));
-	max-width: var(--grok-bubble);
+	max-width: var(--grok-measure);
 	gap: 12px;
 	padding: 14px;
-	border-radius: 18px;
+	border-radius: 20px;
 	background: linear-gradient(var(--grok-agent-sheen), transparent), var(--sand-fill-bubble-agent);
 	box-shadow: inset 0 0.5px 0 var(--grok-edge), inset 0 -0.5px 0 var(--grok-edge), inset 0 0 0 0.5px var(--sand-border-quaternary);
 	color: var(--sand-text-primary);
 	font: 400 15px/22px var(--sans);
 	letter-spacing: 0.01em;
-}
-:root:not(#dawn) .sf-chat-reader.sf-folded [data-role='omp.ask.card'] {
-	max-width: var(--grok-measure);
-	border-radius: 20px;
 }
 :root:not(#dawn) .sf-chat-reader [data-role='omp.ask.card'] > [data-role='omp.ask.card.head']:not(:has([data-role='omp.ask.card.progress'])),
 :root:not(#dawn) .sf-chat-reader [data-role='omp.ask.card'] [data-role='omp.ask.card.tag'],
