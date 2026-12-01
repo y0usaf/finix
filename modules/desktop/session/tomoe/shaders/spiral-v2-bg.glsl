@@ -187,41 +187,6 @@ vec3 renderGalaxySea(vec2 px, float voiceSwell) {
     return g * (1.0 + 0.10 * voiceSwell);
 }
 
-vec3 renderHeroGalaxy(vec2 px, vec4 rect, float surge, float voiceSwell) {
-    vec2 hs = (rect.zw - rect.xy) * 0.5;
-    vec2 gCenter = vec2(mix(rect.x, rect.z, 0.46), min(rect.w + 88.0, iResolution.y - 14.0));
-
-    vec2 rel = px - gCenter;
-    vec2 rp = rot2(-0.042) * rel;
-
-    float rx = max(hs.x * 1.48, 490.0) * (1.0 + 0.08 * surge + 0.05 * voiceSwell);
-    float ry = mix(42.0, 54.0, surge) + 6.0 * voiceSwell;
-
-    vec2 dp = vec2(rp.x / rx, rp.y / ry);
-    float r = length(dp);
-    if (r > 2.15) return vec3(0.0);
-
-    float theta = atan(dp.y, dp.x);
-    float spin = iTime * 0.45;
-    float arm2 = 0.5 + 0.5 * cos(2.0 * theta - log(r + 0.03) * 4.5 + spin);
-    float arm4 = 0.5 + 0.5 * cos(4.0 * theta - log(r + 0.04) * 6.5 + spin * 1.2);
-    float dust = 0.55 + 0.45 * fbm(dp * 4.4 + vec2(iTime * 0.10, -iTime * 0.07));
-
-    float disc = exp(-r * 2.45) * (0.30 + 0.70 * pow(arm2, 1.4) * dust + 0.22 * arm4);
-    float outerHalo = exp(-r * 1.35) * 0.16;
-    float core = exp(-r * r * 24.0) * (2.25 + 0.75 * surge + 0.42 * voiceSwell) + exp(-r * 6.0) * (0.72 + 0.28 * surge);
-
-    float eqPlane = exp(-abs(rp.y) / (5.5 + 2.2 * surge)) * exp(-abs(rp.x) / (rx * 0.82)) * (1.30 + 0.38 * surge);
-    float upMist = exp(-max(-rp.y, 0.0) / 72.0) * step(rp.y, 10.0) * exp(-abs(rp.x) / (rx * 0.55)) * (0.11 + 0.10 * surge);
-
-    vec3 coreCol = mix(vec3(1.12, 0.96, 1.32), vec3(0.88, 1.18, 1.34), voiceSwell * 0.40);
-    vec3 armCol = mix(vec3(0.32, 0.36, 0.96), vec3(0.20, 0.68, 1.05), surge * 0.25 + voiceSwell * 0.30);
-    vec3 haloCol = vec3(0.14, 0.10, 0.44);
-    vec3 mistCol = mix(vec3(0.16, 0.22, 0.62), vec3(0.10, 0.62, 0.68), surge * 0.35 + voiceSwell * 0.35);
-
-    return coreCol * core + armCol * (disc * (0.85 + 0.24 * surge) + eqPlane * 0.72) + haloCol * outerHalo + mistCol * upMist;
-}
-
 float switchPacket(float py, float seamMidY, float halfLen, float scale, float dtSw, bool started, vec2 sdir) {
     if (!started || dtSw > 0.8) return 0.0;
     float pu = clamp(dtSw / 0.62, 0.0, 1.0);
@@ -382,28 +347,6 @@ vec3 renderDaySky(vec2 px, float voiceSwell) {
     return sky;
 }
 
-vec3 renderDayHero(vec2 px, vec4 rect, float surge, float voiceSwell) {
-    vec2 hs = (rect.zw - rect.xy) * 0.5;
-    vec2 gCenter = vec2(mix(rect.x, rect.z, 0.46), min(rect.w + 88.0, iResolution.y - 14.0));
-    vec2 rel = px - gCenter;
-    vec2 rp = rot2(-0.042) * rel;
-
-    float rx = max(hs.x * 1.48, 490.0) * (1.0 + 0.08 * surge + 0.05 * voiceSwell);
-    float ry = mix(46.0, 60.0, surge) + 6.0 * voiceSwell;
-
-    vec2 dp = vec2(rp.x / rx, rp.y / ry);
-    float r = length(dp);
-    if (r > 2.2) return vec3(0.0);
-
-    float theta = atan(dp.y, dp.x);
-    float spin = iTime * 0.40;
-    float arm = 0.5 + 0.5 * cos(2.0 * theta - log(r + 0.04) * 4.2 + spin);
-    float ribbon = exp(-r * 2.2) * pow(arm, 1.6) * (0.28 + 0.22 * surge + 0.16 * voiceSwell);
-    float core = exp(-r * r * 14.0) * (0.42 + 0.22 * surge + 0.18 * voiceSwell);
-    float streak = exp(-abs(rp.y) / (7.0 + 2.5 * surge)) * exp(-abs(rp.x) / (rx * 0.85)) * (0.26 + 0.14 * surge);
-    return vec3(0.24, 0.86, 0.84) * ribbon + vec3(0.82, 0.98, 0.99) * (core + streak * 0.65);
-}
-
 void applySeamThreadDay(vec2 px, float vEnv, float vNow, float vSwell, float sampleAt, float sampleDt, float dtSw, bool started, vec2 sdir, inout vec3 col) {
     if (D(10) < 0.5) return;
     float scale = max(D(15), 0.25);
@@ -502,10 +445,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 px = vec2(fragCoord.x, iResolution.y - fragCoord.y);
     float dtSw = iTime - D(0);
     bool started = D(0) > -1e4 && dtSw >= 0.0;
-    bool switching = started && dtSw < 0.55;
-    float swU = switching ? clamp(dtSw / 0.55, 0.0, 1.0) : 1.0;
-    float swEase = swU * swU * (3.0 - 2.0 * swU);
-    float swEnv = switching ? smoothstep(0.0, 0.2, swU) * pow(1.0 - swU, 2.0) : 0.0;
     vec2 sdir = vec2(D(27), D(28));
 
     float vEnv = voiceEnvelope();
@@ -513,21 +452,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float sampleDt = D(9);
     float vNow = vEnv * voiceSmooth(D(4), D(5), sampleAt, sampleDt, 2.8);
     float vSwell = vEnv * voiceSmooth(D(6), D(7), sampleAt, sampleDt, 1.6);
-    float g = clamp(0.18 + 0.14 * swEnv + 0.06 * vEnv + 0.70 * vSwell, 0.0, 1.0);
-    float surge = 1.0 - pow(1.0 - g, 2.0);
 
     float day = svDayMix(53);
-    bool hasRect = iWindowCount > 0 && iWindow[0].z > 1.0 && iWindow[0].w > 1.0;
-    vec4 rect = vec4(0.0);
-    if (hasRect) {
-        vec4 w = iWindow[0];
-        float top = iResolution.y - (w.y + w.w);
-        rect = vec4(w.x, top, w.x + w.z, top + w.w);
-        vec4 prevRect = vec4(D(23), D(24), D(25), D(26));
-        if (switching && prevRect.x > -1e4 && prevRect.z > prevRect.x + 1.0) {
-            rect = mix(prevRect, rect, swEase);
-        }
-    }
 
     vec2 uv = fragCoord / max(iResolution.xy, vec2(1.0));
     vec2 vp = (uv - 0.5) * vec2(1.0, 1.08);
@@ -535,7 +461,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec3 nightSrgb = vec3(0.0);
     if (day < 0.999) {
         vec3 col = renderCosmicVoid(px) + renderGalaxySea(px, vSwell);
-        if (hasRect) col += renderHeroGalaxy(px, rect, surge, vSwell);
         vec3 lit = col;
         float orbCore = 0.0;
         applySeamThread(px, vEnv, vNow, vSwell, sampleAt, sampleDt, dtSw, started, sdir, col, orbCore);
@@ -558,7 +483,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec3 daySrgb = vec3(0.0);
     if (day > 0.001) {
         vec3 dCol = renderDaySky(px, vSwell);
-        if (hasRect) dCol = clamp(dCol + renderDayHero(px, rect, surge, vSwell), 0.0, 1.0);
         applySeamThreadDay(px, vEnv, vNow, vSwell, sampleAt, sampleDt, dtSw, started, sdir, dCol);
         dCol *= clamp(1.0 - dot(vp, vp) * 0.06, 0.94, 1.0);
         daySrgb = clamp(dCol, 0.0, 1.0);
