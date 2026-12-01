@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/config/keybindings/app-keybindings.ts b/packages/coding-agent/src/config/keybindings/app-keybindings.ts
-index e9d9b6d..338eb9a 100644
+index ca37833..0d48f93 100644
 --- a/packages/coding-agent/src/config/keybindings/app-keybindings.ts
 +++ b/packages/coding-agent/src/config/keybindings/app-keybindings.ts
-@@ -26,6 +26,7 @@ interface AppKeybindings {
+@@ -25,6 +25,7 @@ interface AppKeybindings {
  	"app.editor.external": true;
  	"app.local.open": true;
  	"app.message.followUp": true;
@@ -10,7 +10,7 @@ index e9d9b6d..338eb9a 100644
  	"app.retry": true;
  	"app.message.dequeue": true;
  	"app.btw.inject": true;
-@@ -179,6 +180,11 @@ export const KEYBINDINGS = {
+@@ -173,6 +174,11 @@ export const KEYBINDINGS = {
  		defaultKeys: ["ctrl+q", "ctrl+enter"],
  		description: "Send follow-up message",
  	},
@@ -22,24 +22,8 @@ index e9d9b6d..338eb9a 100644
  	"app.retry": {
  		// F5 leads: it is delivered verbatim by every terminal, unlike modified
  		// Enter chords (Ctrl/Alt/Cmd+Enter), which various terminals swallow or
-diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-index 784f564..314ce6d 100644
---- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-+++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
-@@ -880,6 +880,11 @@ export class ExtensionUiController {
- 		return this.#waitingAsks();
- 	}
- 
-+	/** Whether an ask the turn still waits on is held behind the marker (a detached card put back there is not). */
-+	askHeldWaiting(): boolean {
-+		return this.#dialogQueue.some(entry => entry.ask && !entry.parked);
-+	}
-+
- 	/**
- 	 * The marker's click and `app.ask.waiting`: the ask on screen takes the keys if one is open and
- 	 * unanswered; otherwise the oldest waiting ask opens with the keys. The composer's draft stays as it is.
 diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
-index eba77c7..f6e1ade 100644
+index 34b2333..6a5ebf2 100644
 --- a/packages/coding-agent/src/modes/controllers/input-controller.ts
 +++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
 @@ -20,6 +20,7 @@ import { parseFileSlashInvocation, renderFileSlashCommand } from "../../extensib
@@ -66,7 +50,7 @@ index eba77c7..f6e1ade 100644
  			["app.stt.toggle", () => void this.ctx.handleSTTToggle()],
  			["app.live.toggle", () => void this.ctx.handleLiveCommand()],
  			["app.clipboard.copyLine", () => this.handleCopyCurrentLine()],
-@@ -1136,9 +1139,135 @@ export class InputController {
+@@ -1135,9 +1138,135 @@ export class InputController {
  		return { text, images, imageLinks };
  	}
  
@@ -74,9 +58,9 @@ index eba77c7..f6e1ade 100644
 +	#steerNext = false;
 +
 +	/**
-+	 * How Enter's message reaches a busy session. While the turn waits on an ask (shown, or held behind
-+	 * the "questions waiting" marker) it steers, which detaches the ask: a follow-up there would wait
-+	 * behind a turn that waits on the ask. Otherwise `app.message.steer` steers and Enter follows `busySubmit`.
++	 * How Enter's message reaches a busy session. While the turn waits on an ask it steers so the
++	 * message resolves the wait instead of queuing behind it. Otherwise `app.message.steer` steers
++	 * and Enter follows `busySubmit`.
 +	 */
 +	#busyBehavior(steerNow: boolean, askOpen: boolean): "steer" | "followUp" {
 +		if (steerNow || askOpen || !isSettingsInitialized()) return "steer";
@@ -202,7 +186,7 @@ index eba77c7..f6e1ade 100644
  			// The composer resets its text before calling onSubmit, so this is normally empty;
  			// different editor text after an await below is a newer draft.
  			const draftText = this.ctx.composer.text();
-@@ -1458,10 +1587,11 @@ export class InputController {
+@@ -1457,10 +1586,11 @@ export class InputController {
  				// (a user-role `message_start` event) leaves any draft the user has
  				// typed since queuing intact. Same protection as #783, applied to
  				// the streaming/queue path.
@@ -216,7 +200,7 @@ index eba77c7..f6e1ade 100644
  					);
  					// An inline `/loop` body arms the loop only after dispatch
 diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
-index 38223ec..aba83de 100644
+index 82cf082..d2b20b7 100644
 --- a/packages/coding-agent/src/modes/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive-mode.ts
 @@ -1509,6 +1509,9 @@ export class InteractiveMode implements InteractiveModeContext {
@@ -229,7 +213,7 @@ index 38223ec..aba83de 100644
  
  		this.#display.toolActivity.set(cfgDisplayToolActivity.get(settings));
  		this.#display.proseOnlyThinking.set(cfgProseOnlyThinking.get(settings));
-@@ -6562,6 +6565,13 @@ export class InteractiveMode implements InteractiveModeContext {
+@@ -6564,6 +6567,13 @@ export class InteractiveMode implements InteractiveModeContext {
  	}
  
  	async prepareSessionSwitch(): Promise<void> {
@@ -243,17 +227,14 @@ index 38223ec..aba83de 100644
  		this.#clearJudgmentBatchProgress();
  		await this.#disposeSideRequests();
  		this.#extensionUiController.clearExtensionTerminalInputListeners();
-@@ -6887,6 +6897,13 @@ export class InteractiveMode implements InteractiveModeContext {
+@@ -6889,6 +6899,10 @@ export class InteractiveMode implements InteractiveModeContext {
  	}
  
  	handleDequeue = (): void => this.#inputController.handleDequeue();
 +	sendQueuedNow = (): Promise<void> => this.#inputController.sendQueuedNow();
 +	sendQueuedOne = (text: string): void => this.#inputController.sendQueuedOne(text);
 +	editQueuedOne = (text: string): void => this.#inputController.editQueuedOne(text);
-+	askAwaitsAnswer = (): boolean => {
-+		const ui = this.#extensionUiController;
-+		return ui.composerAsk() === "pending" || ui.askHeldWaiting();
-+	};
++	askAwaitsAnswer = (): boolean => this.#extensionUiController.composerAsk() !== undefined;
  	restoreCompactionQueueToEditor = (status?: string): void =>
  		this.#inputController.restoreCompactionQueueToEditor(status);
  	waitForSubmissionDispatches = (): Promise<void> => this.#inputController.waitForSubmissionDispatches();
@@ -283,7 +264,7 @@ index a899b88..5c960ca 100644
  	id: "btw.inject",
  	type: "boolean",
 diff --git a/packages/coding-agent/src/modes/types.ts b/packages/coding-agent/src/modes/types.ts
-index eebb1f4..2e7190e 100644
+index 6a47117..7719358 100644
 --- a/packages/coding-agent/src/modes/types.ts
 +++ b/packages/coding-agent/src/modes/types.ts
 @@ -1062,6 +1062,17 @@ export interface InteractiveModeContext {
@@ -297,8 +278,8 @@ index eebb1f4..2e7190e 100644
 +	/** A waiting bubble's Edit: only that follow-up back into the editor. */
 +	editQueuedOne(text: string): void;
 +	/**
-+	 * Whether the turn waits on an ask: one live above the composer or one held behind the "questions
-+	 * waiting" marker. Enter's message then steers (detaching it) instead of queuing behind that wait.
++	 * Whether the turn waits on an ask above the composer. Enter's message then steers instead of
++	 * queuing behind that wait.
 +	 */
 +	askAwaitsAnswer(): boolean;
  	handleImagePaste(): Promise<boolean>;

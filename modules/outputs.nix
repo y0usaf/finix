@@ -27,7 +27,6 @@ inputs: let
         ./dev/ai/omp/mcp-reliability.patch
         ./dev/ai/omp/agy-checkpoint-and-replay-budget.patch
         ./dev/ai/omp/ui-extension-hooks.patch
-        ./dev/ai/omp/ask-outlives-message.patch
         ./dev/ai/omp/eval-cellbox-guard.patch
         ./dev/ai/omp/tray-restored-done-only.patch
         ./dev/ai/omp/exact-tool-args.patch
