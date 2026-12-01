@@ -1,0 +1,2500 @@
+diff --git a/src/cli/workflow-cli-helpers.ts b/src/cli/workflow-cli-helpers.ts
+new file mode 100644
+index 0000000..816504f
+--- /dev/null
++++ b/src/cli/workflow-cli-helpers.ts
+@@ -0,0 +1,75 @@
++import { readFileSync } from "node:fs";
++import type { CliContext } from "./context.ts";
++import { pruneEmpty } from "../lib/compact-json.ts";
++import { isRecord } from "../lib/object-type-guards.ts";
++import { resolveChannelId } from "../slack/channels.ts";
++import type { SlackApiClient } from "../slack/client.ts";
++
++export const WORKSPACE_OPTION_DESC =
++  "Workspace selector (full URL or unique substring; required if you have multiple workspaces)";
++
++export function parseJsonArg(raw: string, label: string): unknown {
++  let content = raw;
++  if (raw === "-") {
++    content = readFileSync(0, "utf8");
++  } else if (raw.startsWith("@")) {
++    content = readFileSync(raw.slice(1), "utf8");
++  }
++  try {
++    return JSON.parse(content) as unknown;
++  } catch (err: unknown) {
++    const msg = err instanceof Error ? err.message : String(err);
++    throw new Error(`Invalid JSON for ${label}: ${msg}`, { cause: err });
++  }
++}
++
++export function parseJsonObject(raw: string, label: string): Record<string, unknown> {
++  const parsed = parseJsonArg(raw, label);
++  if (!isRecord(parsed)) {
++    throw new Error(`Expected a JSON object for ${label}`);
++  }
++  return parsed;
++}
++
++export function parseCsv(raw: string | undefined): string[] | undefined {
++  if (!raw) {
++    return undefined;
++  }
++  const items = raw
++    .split(",")
++    .map((s) => s.trim())
++    .filter(Boolean);
++  return items.length > 0 ? items : undefined;
++}
++
++export async function resolveChannelList(
++  client: SlackApiClient,
++  rawChannels: string | undefined,
++): Promise<string[] | undefined> {
++  const items = parseCsv(rawChannels);
++  if (!items) {
++    return undefined;
++  }
++  return await Promise.all(items.map((ch) => resolveChannelId(client, ch)));
++}
++
++export async function runWithWorkspace(input: {
++  ctx: CliContext;
++  workspace?: string;
++  work: (client: SlackApiClient) => Promise<unknown>;
++}): Promise<void> {
++  try {
++    const workspaceUrl = input.ctx.effectiveWorkspaceUrl(input.workspace);
++    const payload = await input.ctx.withAutoRefresh({
++      workspaceUrl,
++      work: async () => {
++        const { client } = await input.ctx.getClientForWorkspace(workspaceUrl);
++        return await input.work(client);
++      },
++    });
++    console.log(JSON.stringify(pruneEmpty(payload), null, 2));
++  } catch (err: unknown) {
++    console.error(input.ctx.errorMessage(err));
++    process.exitCode = 1;
++  }
++}
+diff --git a/src/cli/workflow-command.ts b/src/cli/workflow-command.ts
+index 0160b16..94acd04 100644
+--- a/src/cli/workflow-command.ts
++++ b/src/cli/workflow-command.ts
+@@ -1,7 +1,18 @@
+ import type { Command } from "commander";
+ import type { CliContext } from "./context.ts";
+-import { pruneEmpty } from "../lib/compact-json.ts";
++import { getString, isRecord } from "../lib/object-type-guards.ts";
+ import { resolveChannelId } from "../slack/channels.ts";
++import {
++  createWorkflow,
++  deleteWorkflow,
++  getWorkflowLatest,
++  listWorkspaceWorkflows,
++  publishWorkflow,
++  unpublishWorkflow,
++  updateWorkflow,
++} from "../slack/workflow-manage.ts";
++import { addWorkflowStep } from "../slack/workflow-steps.ts";
++import { createWorkflowTrigger } from "../slack/workflow-triggers.ts";
+ import {
+   getWorkflowSchema,
+   listChannelWorkflows,
+@@ -9,126 +20,304 @@ import {
+   resolveShortcutUrl,
+   runWorkflow,
+ } from "../slack/workflows.ts";
+-
+-type WorkspaceOption = {
+-  workspace?: string;
+-};
++import {
++  parseJsonArg,
++  parseJsonObject,
++  runWithWorkspace,
++  WORKSPACE_OPTION_DESC,
++} from "./workflow-cli-helpers.ts";
++import { registerWorkflowStepCommands } from "./workflow-step-command.ts";
++import { registerWorkflowTransferCommands } from "./workflow-transfer-command.ts";
++import { registerWorkflowTriggerCommands } from "./workflow-trigger-command.ts";
+ 
+ export function registerWorkflowCommand(input: { program: Command; ctx: CliContext }): void {
+   const workflowCmd = input.program
+     .command("workflow")
+-    .description("Discover and interact with Slack workflows");
++    .description("Discover, create, edit, publish, delete, and run Slack workflows");
+ 
+   workflowCmd
+     .command("list")
+-    .description("List workflows bookmarked or featured in a channel")
+-    .argument("<channel>", "Channel id or name (#channel, channel, C...)")
+-    .option(
+-      "--workspace <url>",
+-      "Workspace selector (full URL or unique substring; required if you have multiple workspaces)",
++    .description(
++      "List workflows in a channel (when <channel> is given) or workflows you manage in the workspace",
+     )
++    .argument("[channel]", "Optional channel id or name (#channel, channel, C...)")
++    .option("--published", "Only show published workflows (workspace listing)")
++    .option("--unpublished", "Only show unpublished draft workflows (workspace listing)")
++    .option("--limit <n>", "Maximum workflows to return", (v) => Number.parseInt(v, 10))
++    .option("--cursor <cursor>", "Pagination cursor (workspace listing)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
+     .action(async (...args) => {
+-      const [channel, options] = args as [string, WorkspaceOption];
+-      try {
+-        const workspaceUrl = input.ctx.effectiveWorkspaceUrl(options.workspace);
+-        const payload = await input.ctx.withAutoRefresh({
+-          workspaceUrl,
+-          work: async () => {
+-            const { client } = await input.ctx.getClientForWorkspace(workspaceUrl);
++      const [channel, opts] = args as [
++        string | undefined,
++        {
++          published?: boolean;
++          unpublished?: boolean;
++          limit?: number;
++          cursor?: string;
++          workspace?: string;
++        },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          if (channel) {
+             const channelId = await resolveChannelId(client, channel);
+             return await listChannelWorkflows(client, channelId);
+-          },
+-        });
+-        console.log(JSON.stringify(pruneEmpty(payload), null, 2));
+-      } catch (err: unknown) {
+-        console.error(input.ctx.errorMessage(err));
+-        process.exitCode = 1;
+-      }
++          }
++          const published = opts.published ? true : opts.unpublished ? false : undefined;
++          return await listWorkspaceWorkflows(client, {
++            limit: opts.limit,
++            cursor: opts.cursor,
++            published,
++          });
++        },
++      });
+     });
+ 
+   workflowCmd
+     .command("preview")
+     .description("Get workflow metadata from a trigger ID (no side effects)")
+     .argument("<trigger-id>", "Trigger ID (Ft...)")
+-    .option(
+-      "--workspace <url>",
+-      "Workspace selector (full URL or unique substring; required if you have multiple workspaces)",
+-    )
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
+     .action(async (...args) => {
+-      const [triggerId, options] = args as [string, WorkspaceOption];
+-      try {
+-        const workspaceUrl = input.ctx.effectiveWorkspaceUrl(options.workspace);
+-        const payload = await input.ctx.withAutoRefresh({
+-          workspaceUrl,
+-          work: async () => {
+-            const { client } = await input.ctx.getClientForWorkspace(workspaceUrl);
+-            return await previewWorkflow(client, triggerId);
+-          },
+-        });
+-        console.log(JSON.stringify(pruneEmpty(payload), null, 2));
+-      } catch (err: unknown) {
+-        console.error(input.ctx.errorMessage(err));
+-        process.exitCode = 1;
+-      }
++      const [triggerId, opts] = args as [string, { workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => await previewWorkflow(client, triggerId),
++      });
+     });
+ 
+   workflowCmd
+     .command("get")
+-    .description("Get workflow definition including form fields and steps (accepts Ft... or Wf...)")
++    .description(
++      "Get workflow definition, steps, and form fields (accepts Ft... or Wf...; use --latest for full draft state)",
++    )
+     .argument("<id>", "Trigger ID (Ft...) or Workflow ID (Wf...)")
++    .option("--latest", "Fetch latest editable workflow state including unpublished draft changes")
++    .option("--raw", "Return raw Slack functions.workflows.getLatest payload")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [id, opts] = args as [string, { latest?: boolean; raw?: boolean; workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          let workflowId = id;
++          if (id.startsWith("Ft")) {
++            const preview = await previewWorkflow(client, id);
++            workflowId = preview.workflow.id;
++          }
++          if (opts.latest || opts.raw) {
++            return await getWorkflowLatest(client, { workflowId, raw: opts.raw });
++          }
++          try {
++            return await getWorkflowSchema(client, workflowId);
++          } catch {
++            return await getWorkflowLatest(client, { workflowId });
++          }
++        },
++      });
++    });
++
++  workflowCmd
++    .command("create")
++    .description(
++      "Create a new Slack workflow (optionally attach a trigger, add steps, and publish in one command)",
++    )
++    .requiredOption("--title <title>", "Workflow title (avoid bracket characters [ ])")
++    .option("--description <desc>", "Workflow description", "")
++    .option("--trigger <type>", "Create an initial trigger (shortcut, scheduled, event, webhook)")
++    .option("--trigger-spec <json-or-@file>", "Additional trigger fields JSON object")
+     .option(
+-      "--workspace <url>",
+-      "Workspace selector (full URL or unique substring; required if you have multiple workspaces)",
++      "--steps <json-or-@file>",
++      "JSON array of steps [{function, inputs, id?, type?}] to add after creation",
+     )
++    .option("--publish", "Publish the workflow immediately after creation")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
+     .action(async (...args) => {
+-      const [id, options] = args as [string, WorkspaceOption];
+-      try {
+-        const workspaceUrl = input.ctx.effectiveWorkspaceUrl(options.workspace);
+-        const payload = await input.ctx.withAutoRefresh({
+-          workspaceUrl,
+-          work: async () => {
+-            const { client } = await input.ctx.getClientForWorkspace(workspaceUrl);
+-            let workflowId = id;
+-            if (id.startsWith("Ft")) {
+-              const preview = await previewWorkflow(client, id);
+-              workflowId = preview.workflow.id;
++      const [opts] = args as [
++        {
++          title: string;
++          description?: string;
++          trigger?: string;
++          triggerSpec?: string;
++          steps?: string;
++          publish?: boolean;
++          workspace?: string;
++        },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          let workflow = await createWorkflow(client, {
++            title: opts.title,
++            description: opts.description ?? "",
++          });
++          let trigger: Record<string, unknown> | undefined;
++          if (opts.trigger) {
++            const extra = opts.triggerSpec
++              ? parseJsonObject(opts.triggerSpec, "--trigger-spec")
++              : undefined;
++            trigger = await createWorkflowTrigger(client, {
++              workflowId: workflow.workflow_id,
++              workflowAppId: workflow.app_id,
++              type: opts.trigger,
++              name: workflow.title,
++              description: workflow.description || undefined,
++              extra,
++            });
++          }
++          if (opts.steps) {
++            const parsedSteps = parseJsonArg(opts.steps, "--steps");
++            if (!Array.isArray(parsedSteps)) {
++              throw new Error("Expected a JSON array for --steps");
+             }
+-            return await getWorkflowSchema(client, workflowId);
+-          },
+-        });
+-        console.log(JSON.stringify(pruneEmpty(payload), null, 2));
+-      } catch (err: unknown) {
+-        console.error(input.ctx.errorMessage(err));
+-        process.exitCode = 1;
+-      }
++            for (const rawStep of parsedSteps) {
++              if (!isRecord(rawStep)) {
++                throw new Error("Each entry in --steps must be an object");
++              }
++              const fnRef = getString(rawStep.function) ?? getString(rawStep.function_id);
++              if (!fnRef) {
++                throw new Error("Each entry in --steps must include function or function_id");
++              }
++              const stepInputs = isRecord(rawStep.inputs) ? rawStep.inputs : {};
++              ({ workflow } = await addWorkflowStep(client, {
++                workflowId: workflow.workflow_id,
++                functionRef: fnRef,
++                inputs: stepInputs,
++                stepId: getString(rawStep.id),
++                type: getString(rawStep.type),
++              }));
++            }
++          }
++          if (opts.publish) {
++            workflow = await publishWorkflow(client, workflow.workflow_id);
++          }
++          return trigger ? { workflow, trigger } : { workflow };
++        },
++      });
++    });
++
++  workflowCmd
++    .command("edit")
++    .alias("update")
++    .description("Edit workflow title, description, icon URL, or input parameters")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .option("--title <title>", "New workflow title")
++    .option("--description <desc>", "New workflow description")
++    .option("--icon-url <url>", "New workflow icon URL")
++    .option("--input-parameters <json-or-@file>", "Workflow input_parameters JSON object")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [
++        string,
++        {
++          title?: string;
++          description?: string;
++          iconUrl?: string;
++          inputParameters?: string;
++          workspace?: string;
++        },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          if (
++            opts.title === undefined &&
++            opts.description === undefined &&
++            opts.iconUrl === undefined &&
++            opts.inputParameters === undefined
++          ) {
++            throw new Error(
++              "Provide at least one of --title, --description, --icon-url, or --input-parameters",
++            );
++          }
++          return await updateWorkflow(client, {
++            workflowId,
++            title: opts.title,
++            description: opts.description,
++            iconUrl: opts.iconUrl,
++            inputParameters: opts.inputParameters
++              ? parseJsonObject(opts.inputParameters, "--input-parameters")
++              : undefined,
++          });
++        },
++      });
++    });
++
++  workflowCmd
++    .command("publish")
++    .description("Publish a workflow draft (makes latest changes live)")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [string, { workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => await publishWorkflow(client, workflowId),
++      });
++    });
++
++  workflowCmd
++    .command("unpublish")
++    .description("Unpublish a live workflow")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [string, { workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => await unpublishWorkflow(client, workflowId),
++      });
++    });
++
++  workflowCmd
++    .command("delete")
++    .description("Delete a workflow and its associated triggers")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .option("--keep-triggers", "Do not delete associated triggers before deleting the workflow")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [string, { keepTriggers?: boolean; workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) =>
++          await deleteWorkflow(client, { workflowId, keepTriggers: opts.keepTriggers }),
++      });
+     });
+ 
+   workflowCmd
+     .command("run")
+     .description("Trip a workflow trigger")
+     .argument("<trigger-id>", "Trigger ID (Ft...)")
+-    .requiredOption("--channel <id-or-name>", "Channel where the workflow is bookmarked")
+-    .option(
+-      "--workspace <url>",
+-      "Workspace selector (full URL or unique substring; required if you have multiple workspaces)",
+-    )
++    .requiredOption("--channel <id-or-name>", "Channel context where the workflow will run")
++    .option("--shortcut-url <url>", "Explicit shortcut URL (bypasses bookmark/preview lookup)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
+     .action(async (...args) => {
+-      const [triggerId, options] = args as [string, WorkspaceOption & { channel: string }];
+-      try {
+-        const workspaceUrl = input.ctx.effectiveWorkspaceUrl(options.workspace);
+-        const payload = await input.ctx.withAutoRefresh({
+-          workspaceUrl,
+-          work: async () => {
+-            const { client } = await input.ctx.getClientForWorkspace(workspaceUrl);
+-            const channelId = await resolveChannelId(client, options.channel);
+-            const shortcutUrl = await resolveShortcutUrl(client, { channelId, triggerId });
+-            return await runWorkflow(client, { shortcutUrl, channelId, triggerId });
+-          },
+-        });
+-        console.log(JSON.stringify(pruneEmpty(payload), null, 2));
+-      } catch (err: unknown) {
+-        console.error(input.ctx.errorMessage(err));
+-        process.exitCode = 1;
+-      }
++      const [triggerId, opts] = args as [
++        string,
++        { channel: string; shortcutUrl?: string; workspace?: string },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          const channelId = await resolveChannelId(client, opts.channel);
++          const shortcutUrl =
++            opts.shortcutUrl ?? (await resolveShortcutUrl(client, { channelId, triggerId }));
++          return await runWorkflow(client, { shortcutUrl, channelId, triggerId });
++        },
++      });
+     });
++
++  registerWorkflowTransferCommands({ workflowCmd, ctx: input.ctx });
++  registerWorkflowStepCommands({ workflowCmd, ctx: input.ctx });
++  registerWorkflowTriggerCommands({ workflowCmd, ctx: input.ctx });
+ }
+diff --git a/src/cli/workflow-step-command.ts b/src/cli/workflow-step-command.ts
+new file mode 100644
+index 0000000..32f935b
+--- /dev/null
++++ b/src/cli/workflow-step-command.ts
+@@ -0,0 +1,188 @@
++import type { Command } from "commander";
++import type { CliContext } from "./context.ts";
++import { updateWorkflowCollaborators } from "../slack/workflow-manage.ts";
++import {
++  addWorkflowStep,
++  deleteWorkflowStep,
++  moveWorkflowStep,
++  updateWorkflowStep,
++} from "../slack/workflow-steps.ts";
++import {
++  parseJsonObject,
++  runWithWorkspace,
++  WORKSPACE_OPTION_DESC,
++} from "./workflow-cli-helpers.ts";
++
++export function registerWorkflowStepCommands(input: {
++  workflowCmd: Command;
++  ctx: CliContext;
++}): void {
++  const stepCmd = input.workflowCmd
++    .command("step")
++    .description("Add, edit, reorder, or delete steps in a workflow");
++
++  stepCmd
++    .command("add")
++    .description(
++      "Add a step to a workflow (appends by default; bare input values and plain-text message strings are auto-wrapped for Slack)",
++    )
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .requiredOption(
++      "--function <id-or-callback>",
++      "Step function ID (Fn...) or callback name (e.g. send_message, send_dm, open_form, delay)",
++    )
++    .option("--inputs <json-or-@file>", "Step inputs JSON object, @path, or - for stdin", "{}")
++    .option("--after <step-id>", "Insert after this step ID")
++    .option("--first", "Insert at the beginning of the workflow")
++    .option("--id <uuid>", "Explicit step UUID")
++    .option("--type <type>", "Optional step type override")
++    .option("--input-parameters <json-or-@file>", "Optional workflow input_parameters JSON object")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [
++        string,
++        {
++          function: string;
++          inputs: string;
++          after?: string;
++          first?: boolean;
++          id?: string;
++          type?: string;
++          inputParameters?: string;
++          workspace?: string;
++        },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          const inputs = parseJsonObject(opts.inputs, "--inputs");
++          const inputParameters = opts.inputParameters
++            ? parseJsonObject(opts.inputParameters, "--input-parameters")
++            : undefined;
++          return await addWorkflowStep(client, {
++            workflowId,
++            functionRef: opts.function,
++            inputs,
++            stepId: opts.id,
++            afterStepId: opts.after,
++            first: opts.first,
++            type: opts.type,
++            inputParameters,
++          });
++        },
++      });
++    });
++
++  stepCmd
++    .command("update")
++    .alias("edit")
++    .description(
++      "Update inputs on an existing workflow step (merges with existing inputs unless --replace)",
++    )
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .argument("<step-id>", "Step ID (UUID)")
++    .requiredOption("--inputs <json-or-@file>", "Step inputs JSON object, @path, or - for stdin")
++    .option("--function <id-or-callback>", "Override step function ID or callback name")
++    .option("--replace", "Replace all step inputs instead of merging with existing inputs")
++    .option("--input-parameters <json-or-@file>", "Optional workflow input_parameters JSON object")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, stepId, opts] = args as [
++        string,
++        string,
++        {
++          inputs: string;
++          function?: string;
++          replace?: boolean;
++          inputParameters?: string;
++          workspace?: string;
++        },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          const inputs = parseJsonObject(opts.inputs, "--inputs");
++          const inputParameters = opts.inputParameters
++            ? parseJsonObject(opts.inputParameters, "--input-parameters")
++            : undefined;
++          return await updateWorkflowStep(client, {
++            workflowId,
++            stepId,
++            functionRef: opts.function,
++            inputs,
++            replace: opts.replace,
++            inputParameters,
++          });
++        },
++      });
++    });
++
++  stepCmd
++    .command("move")
++    .description("Move a step within a workflow")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .argument("<step-id>", "Step ID (UUID)")
++    .option("--after <step-id>", "Place immediately after this step ID")
++    .option("--first", "Move to the beginning of the workflow")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, stepId, opts] = args as [
++        string,
++        string,
++        { after?: string; first?: boolean; workspace?: string },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) =>
++          await moveWorkflowStep(client, {
++            workflowId,
++            stepId,
++            afterStepId: opts.first ? "" : (opts.after ?? ""),
++          }),
++      });
++    });
++
++  stepCmd
++    .command("delete")
++    .description("Delete a step from a workflow")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .argument("<step-id>", "Step ID (UUID)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, stepId, opts] = args as [string, string, { workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => await deleteWorkflowStep(client, { workflowId, stepId }),
++      });
++    });
++
++  const collabCmd = input.workflowCmd
++    .command("collaborator")
++    .description("Add or remove workflow collaborators (managers)");
++
++  for (const action of ["add", "remove"] as const) {
++    collabCmd
++      .command(action)
++      .description(`${action === "add" ? "Add" : "Remove"} collaborator user IDs on a workflow`)
++      .argument("<workflow-id>", "Workflow ID (Wf...)")
++      .argument("<user-ids...>", "Slack user IDs (U...)")
++      .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++      .action(async (...args) => {
++        const [workflowId, userIds, opts] = args as [string, string[], { workspace?: string }];
++        await runWithWorkspace({
++          ctx: input.ctx,
++          workspace: opts.workspace,
++          work: async (client) =>
++            await updateWorkflowCollaborators(client, {
++              workflowId,
++              action,
++              collaboratorIds: userIds,
++            }),
++        });
++      });
++  }
++}
+diff --git a/src/cli/workflow-transfer-command.ts b/src/cli/workflow-transfer-command.ts
+new file mode 100644
+index 0000000..1ab3b25
+--- /dev/null
++++ b/src/cli/workflow-transfer-command.ts
+@@ -0,0 +1,120 @@
++import { readFileSync, writeFileSync } from "node:fs";
++import type { Command } from "commander";
++import type { CliContext } from "./context.ts";
++import { asArray, isRecord } from "../lib/object-type-guards.ts";
++import {
++  getWorkflowFunctions,
++  listWorkflowFunctionCategories,
++  listWorkflowFunctions,
++  listWorkflowTriggerTypes,
++} from "../slack/workflow-catalog.ts";
++import { exportWorkflow, importWorkflow } from "../slack/workflow-manage.ts";
++import { parseCsv, runWithWorkspace, WORKSPACE_OPTION_DESC } from "./workflow-cli-helpers.ts";
++
++export function registerWorkflowTransferCommands(input: {
++  workflowCmd: Command;
++  ctx: CliContext;
++}): void {
++  input.workflowCmd
++    .command("export")
++    .description("Export a workflow and its triggers as portable JSON")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .option("--out <path>", "Write exported JSON to a file instead of stdout")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [string, { out?: string; workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          const exported = await exportWorkflow(client, workflowId);
++          if (opts.out) {
++            writeFileSync(opts.out, `${JSON.stringify(exported, null, 2)}\n`, "utf8");
++            return { workflow_id: workflowId, written_to: opts.out };
++          }
++          return exported;
++        },
++      });
++    });
++
++  input.workflowCmd
++    .command("import")
++    .description("Import a workflow + triggers JSON file (or - for stdin)")
++    .argument("<file>", "Path to exported workflow JSON file, or - for stdin")
++    .option("--title <title>", "Override workflow title on import")
++    .option("--publish", "Publish the imported workflow immediately")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [file, opts] = args as [
++        string,
++        { title?: string; publish?: boolean; workspace?: string },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          const raw = file === "-" ? readFileSync(0, "utf8") : readFileSync(file, "utf8");
++          const parsed = JSON.parse(raw) as unknown;
++          if (!isRecord(parsed) || !isRecord(parsed.workflow)) {
++            throw new Error("Import file must be a JSON object with a workflow object");
++          }
++          const triggers = asArray(parsed.triggers).filter(isRecord);
++          return await importWorkflow(client, {
++            workflow: parsed.workflow,
++            triggers,
++            title: opts.title,
++            publish: opts.publish,
++          });
++        },
++      });
++    });
++
++  input.workflowCmd
++    .command("functions")
++    .description(
++      "Discover available workflow step functions and inspect their input/output schemas",
++    )
++    .argument("[query]", "Optional substring filter on id, callback_id, or title")
++    .option("--categories", "List available step function categories")
++    .option("--category <id>", "List functions in a specific category ID")
++    .option("--get <ids-or-callbacks>", "Get full input/output parameter schemas (comma-separated)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [query, opts] = args as [
++        string | undefined,
++        { categories?: boolean; category?: string; get?: string; workspace?: string },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          if (opts.categories) {
++            return { categories: await listWorkflowFunctionCategories(client) };
++          }
++          const getRefs = parseCsv(opts.get);
++          if (getRefs) {
++            return { functions: await getWorkflowFunctions(client, getRefs) };
++          }
++          return {
++            functions: await listWorkflowFunctions(client, {
++              categoryId: opts.category,
++              query,
++            }),
++          };
++        },
++      });
++    });
++
++  input.workflowCmd
++    .command("trigger-types")
++    .description("List available workflow trigger types in the workspace")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [opts] = args as [{ workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => ({ trigger_types: await listWorkflowTriggerTypes(client) }),
++      });
++    });
++}
+diff --git a/src/cli/workflow-trigger-command.ts b/src/cli/workflow-trigger-command.ts
+new file mode 100644
+index 0000000..6581182
+--- /dev/null
++++ b/src/cli/workflow-trigger-command.ts
+@@ -0,0 +1,249 @@
++import type { Command } from "commander";
++import type { CliContext } from "./context.ts";
++import type { SlackApiClient } from "../slack/client.ts";
++import {
++  createWorkflowTrigger,
++  deleteWorkflowTrigger,
++  getTriggerPermissions,
++  getWorkflowTrigger,
++  listWorkflowTriggers,
++  setTriggerPermissions,
++  updateWorkflowTrigger,
++} from "../slack/workflow-triggers.ts";
++import {
++  parseCsv,
++  parseJsonObject,
++  resolveChannelList,
++  runWithWorkspace,
++  WORKSPACE_OPTION_DESC,
++} from "./workflow-cli-helpers.ts";
++
++type TriggerMutationOpts = {
++  type?: string;
++  workflow?: string;
++  name?: string;
++  description?: string;
++  inputs?: string;
++  eventType?: string;
++  channels?: string;
++  allResources?: boolean;
++  filter?: string;
++  schedule?: string;
++  webhook?: string;
++  shortcut?: string;
++  spec?: string;
++  workspace?: string;
++};
++
++async function buildEventPayload(
++  client: SlackApiClient,
++  opts: TriggerMutationOpts,
++): Promise<Record<string, unknown> | undefined> {
++  if (!opts.eventType && !opts.channels && !opts.allResources && !opts.filter) {
++    return undefined;
++  }
++  const ev: Record<string, unknown> = {};
++  if (opts.eventType) {
++    ev.event_type = opts.eventType;
++  }
++  const channelIds = await resolveChannelList(client, opts.channels);
++  if (channelIds) {
++    ev.channel_ids = channelIds;
++  }
++  if (opts.allResources) {
++    ev.all_resources = true;
++  }
++  if (opts.filter) {
++    ev.filter = parseJsonObject(opts.filter, "--filter");
++  }
++  return ev;
++}
++
++export function registerWorkflowTriggerCommands(input: {
++  workflowCmd: Command;
++  ctx: CliContext;
++}): void {
++  const triggerCmd = input.workflowCmd
++    .command("trigger")
++    .description("List, inspect, create, edit, delete, or set permissions on workflow triggers");
++
++  triggerCmd
++    .command("list")
++    .description("List triggers for a workflow (or all triggers you own)")
++    .argument("[workflow-id]", "Optional workflow ID (Wf...)")
++    .option("--limit <n>", "Maximum triggers to return", (v) => Number.parseInt(v, 10))
++    .option("--cursor <cursor>", "Pagination cursor")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [
++        string | undefined,
++        { limit?: number; cursor?: string; workspace?: string },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) =>
++          await listWorkflowTriggers(client, {
++            workflowId,
++            limit: opts.limit,
++            cursor: opts.cursor,
++          }),
++      });
++    });
++
++  triggerCmd
++    .command("info")
++    .description("Get full details of a trigger (Ft...)")
++    .argument("<trigger-id>", "Trigger ID (Ft...)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [triggerId, opts] = args as [string, { workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => await getWorkflowTrigger(client, triggerId),
++      });
++    });
++
++  triggerCmd
++    .command("create")
++    .description("Create a trigger for a workflow (shortcut, scheduled, event, webhook, etc.)")
++    .argument("<workflow-id>", "Workflow ID (Wf...)")
++    .option(
++      "--type <type>",
++      "Trigger type (shortcut, scheduled, event, webhook, service)",
++      "shortcut",
++    )
++    .option("--name <name>", "Trigger name (defaults to workflow title)")
++    .option("--description <desc>", "Trigger description")
++    .option("--inputs <json-or-@file>", "Trigger inputs JSON object")
++    .option("--event-type <event>", "Slack event type (e.g. slack#/events/reaction_added)")
++    .option("--channels <ids-or-names>", "Comma-separated channel IDs or #names for event triggers")
++    .option("--all-resources", "Apply event trigger to all resources")
++    .option("--filter <json-or-@file>", "Event trigger filter JSON object")
++    .option("--schedule <json-or-@file>", "Scheduled trigger schedule JSON object")
++    .option("--webhook <json-or-@file>", "Webhook trigger config JSON object")
++    .option("--shortcut <json-or-@file>", "Shortcut trigger config JSON object")
++    .option("--spec <json-or-@file>", "Additional raw trigger payload fields JSON object")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [workflowId, opts] = args as [string, TriggerMutationOpts];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) =>
++          await createWorkflowTrigger(client, {
++            workflowId,
++            type: opts.type ?? "shortcut",
++            name: opts.name,
++            description: opts.description,
++            inputs: opts.inputs ? parseJsonObject(opts.inputs, "--inputs") : undefined,
++            event: await buildEventPayload(client, opts),
++            schedule: opts.schedule ? parseJsonObject(opts.schedule, "--schedule") : undefined,
++            webhook: opts.webhook ? parseJsonObject(opts.webhook, "--webhook") : undefined,
++            shortcut: opts.shortcut ? parseJsonObject(opts.shortcut, "--shortcut") : undefined,
++            extra: opts.spec ? parseJsonObject(opts.spec, "--spec") : undefined,
++          }),
++      });
++    });
++
++  triggerCmd
++    .command("update")
++    .alias("edit")
++    .description("Update an existing workflow trigger (preserves unspecified fields)")
++    .argument("<trigger-id>", "Trigger ID (Ft...)")
++    .option("--type <type>", "Trigger type override")
++    .option("--workflow <workflow-id>", "Workflow ID override")
++    .option("--name <name>", "New trigger name")
++    .option("--description <desc>", "New trigger description")
++    .option("--inputs <json-or-@file>", "Trigger inputs JSON object")
++    .option("--event-type <event>", "Slack event type")
++    .option("--channels <ids-or-names>", "Comma-separated channel IDs or #names")
++    .option("--all-resources", "Apply event trigger to all resources")
++    .option("--filter <json-or-@file>", "Event trigger filter JSON object")
++    .option("--schedule <json-or-@file>", "Scheduled trigger schedule JSON object")
++    .option("--webhook <json-or-@file>", "Webhook trigger config JSON object")
++    .option("--shortcut <json-or-@file>", "Shortcut trigger config JSON object")
++    .option("--spec <json-or-@file>", "Additional raw trigger payload fields JSON object")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [triggerId, opts] = args as [string, TriggerMutationOpts];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) =>
++          await updateWorkflowTrigger(client, {
++            triggerId,
++            type: opts.type,
++            workflowId: opts.workflow,
++            name: opts.name,
++            description: opts.description,
++            inputs: opts.inputs ? parseJsonObject(opts.inputs, "--inputs") : undefined,
++            event: await buildEventPayload(client, opts),
++            schedule: opts.schedule ? parseJsonObject(opts.schedule, "--schedule") : undefined,
++            webhook: opts.webhook ? parseJsonObject(opts.webhook, "--webhook") : undefined,
++            shortcut: opts.shortcut ? parseJsonObject(opts.shortcut, "--shortcut") : undefined,
++            extra: opts.spec ? parseJsonObject(opts.spec, "--spec") : undefined,
++          }),
++      });
++    });
++
++  triggerCmd
++    .command("delete")
++    .description("Delete a workflow trigger")
++    .argument("<trigger-id>", "Trigger ID (Ft...)")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [triggerId, opts] = args as [string, { workspace?: string }];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => await deleteWorkflowTrigger(client, triggerId),
++      });
++    });
++
++  triggerCmd
++    .command("permissions")
++    .description("Get or set who can run a workflow trigger")
++    .argument("<trigger-id>", "Trigger ID (Ft...)")
++    .option(
++      "--type <permission-type>",
++      "Set permission type (everyone, named_entities, app_collaborators)",
++    )
++    .option("--users <user-ids>", "Comma-separated user IDs (for named_entities)")
++    .option("--channels <ids-or-names>", "Comma-separated channel IDs or #names")
++    .option("--teams <team-ids>", "Comma-separated team IDs")
++    .option("--orgs <org-ids>", "Comma-separated org IDs")
++    .option("--workspace <url>", WORKSPACE_OPTION_DESC)
++    .action(async (...args) => {
++      const [triggerId, opts] = args as [
++        string,
++        {
++          type?: string;
++          users?: string;
++          channels?: string;
++          teams?: string;
++          orgs?: string;
++          workspace?: string;
++        },
++      ];
++      await runWithWorkspace({
++        ctx: input.ctx,
++        workspace: opts.workspace,
++        work: async (client) => {
++          if (!opts.type) {
++            return await getTriggerPermissions(client, triggerId);
++          }
++          const channelIds = await resolveChannelList(client, opts.channels);
++          return await setTriggerPermissions(client, {
++            triggerId,
++            permissionType: opts.type,
++            userIds: parseCsv(opts.users),
++            channelIds,
++            teamIds: parseCsv(opts.teams),
++            orgIds: parseCsv(opts.orgs),
++          });
++        },
++      });
++    });
++}
+diff --git a/src/slack/client.ts b/src/slack/client.ts
+index fad8cbd..186899d 100644
+--- a/src/slack/client.ts
++++ b/src/slack/client.ts
+@@ -69,6 +69,34 @@ function isAbortOrTimeoutError(error: unknown): boolean {
+   );
+ }
+ 
++function formatSlackApiError(data: unknown, method: string): string {
++  if (!isRecord(data)) {
++    return `Slack API error calling ${method}`;
++  }
++  const base =
++    typeof data.error === "string" && data.error ? data.error : `Slack API error calling ${method}`;
++  const details: string[] = [];
++  if (typeof data.detail === "string" && data.detail) {
++    details.push(data.detail);
++  }
++  if (isRecord(data.response_metadata) && Array.isArray(data.response_metadata.messages)) {
++    const msgs = data.response_metadata.messages.filter(
++      (m): m is string => typeof m === "string" && m.length > 0,
++    );
++    if (msgs.length > 0) {
++      details.push(msgs.join("; "));
++    }
++  }
++  if (isRecord(data.error_fields)) {
++    const field = typeof data.error_fields.field === "string" ? data.error_fields.field : "";
++    const val = typeof data.error_fields.value === "string" ? data.error_fields.value : "";
++    if (field || val) {
++      details.push(field && val ? `${field}: ${val}` : field || val);
++    }
++  }
++  return details.length > 0 ? `${base} (${details.join("; ")})` : base;
++}
++
+ export class SlackApiClient {
+   private auth: SlackAuth;
+   private web?: WebClient;
+@@ -166,8 +194,7 @@ export class SlackApiClient {
+       throw new Error(`Slack HTTP ${response.status} calling ${input.method}`);
+     }
+     if (!isRecord(data) || data.ok !== true) {
+-      const error = isRecord(data) && typeof data.error === "string" ? data.error : null;
+-      throw new Error(error || `Slack API error calling ${input.method}`);
++      throw new Error(formatSlackApiError(data, input.method));
+     }
+     return data;
+   }
+@@ -256,8 +283,7 @@ export class SlackApiClient {
+       throw new Error(`Slack HTTP ${response.status} calling ${input.method}`);
+     }
+     if (!isRecord(data) || data.ok !== true) {
+-      const error = isRecord(data) && typeof data.error === "string" ? data.error : null;
+-      throw new Error(error || `Slack API error calling ${input.method}`);
++      throw new Error(formatSlackApiError(data, input.method));
+     }
+     return data;
+   }
+diff --git a/src/slack/workflow-catalog.ts b/src/slack/workflow-catalog.ts
+new file mode 100644
+index 0000000..6359c79
+--- /dev/null
++++ b/src/slack/workflow-catalog.ts
+@@ -0,0 +1,176 @@
++import type { SlackApiClient } from "./client.ts";
++import { asArray, getString, isRecord } from "../lib/object-type-guards.ts";
++
++export type WorkflowFunctionInfo = {
++  id: string;
++  callback_id: string;
++  title: string;
++  description?: string;
++  type?: string;
++  app_id?: string;
++  input_parameters?: Record<string, unknown>[];
++  output_parameters?: Record<string, unknown>[];
++};
++
++export type WorkflowFunctionCategory = {
++  id: string;
++  name: string;
++  type: string;
++};
++
++export const BUILTIN_FUNCTION_IDS: Record<string, string> = {
++  send_message: "Fn0102",
++  update_channel_topic: "Fn0105",
++  create_channel: "Fn0106",
++  invite_user_to_channel: "Fn0107",
++  delay: "Fn0108",
++  archive_channel: "Fn0109",
++  create_usergroup: "Fn010A",
++  add_user_to_usergroup: "Fn010B",
++  add_pin: "Fn010E",
++  send_ephemeral_message: "Fn010F",
++  remove_user_from_usergroup: "Fn010H",
++  send_dm: "Fn010M",
++  open_form: "Fn010N",
++  reply_in_thread: "Fn010P",
++  add_reaction: "Fn010S",
++  remove_reaction: "Fn010T",
++  remove_pin: "Fn010U",
++  add_bookmark: "Fn010W",
++  unarchive_channel: "Fn010Z",
++  lookup_entities: "Fn012N",
++  channel_info: "Fn01C5",
++  transform_variable: "Fn01DR",
++};
++
++const CORE_BUILTIN_CATEGORIES = [
++  "builtins_messages",
++  "builtins_forms",
++  "builtins_channels",
++  "builtins_users",
++  "utilities",
++];
++
++function parseFunctionInfo(raw: Record<string, unknown>): WorkflowFunctionInfo {
++  return {
++    id: getString(raw.id) ?? "",
++    callback_id: getString(raw.callback_id) ?? "",
++    title: getString(raw.title) ?? "",
++    description: getString(raw.description) || undefined,
++    type: getString(raw.type),
++    app_id: getString(raw.app_id),
++    input_parameters: asArray(raw.input_parameters).filter(isRecord),
++    output_parameters: asArray(raw.output_parameters).filter(isRecord),
++  };
++}
++
++export async function listWorkflowFunctionCategories(
++  client: SlackApiClient,
++): Promise<WorkflowFunctionCategory[]> {
++  const resp = await client.api("functions.categories.list", {});
++  return asArray(resp.categories)
++    .filter(isRecord)
++    .map((c) => ({
++      id: getString(c.id) ?? "",
++      name: getString(c.name) ?? "",
++      type: getString(c.type) ?? "",
++    }))
++    .filter((c) => c.id);
++}
++
++export async function listWorkflowFunctions(
++  client: SlackApiClient,
++  input: { categoryId?: string; query?: string } = {},
++): Promise<WorkflowFunctionInfo[]> {
++  const seen = new Map<string, WorkflowFunctionInfo>();
++  const addItems = (rawList: unknown): void => {
++    for (const item of asArray(rawList).filter(isRecord)) {
++      const info = parseFunctionInfo(item);
++      if (info.id && !seen.has(info.id)) {
++        seen.set(info.id, info);
++      }
++    }
++  };
++
++  if (input.categoryId) {
++    const resp = await client.api("functions.categories.steps.list", {
++      category_id: input.categoryId,
++    });
++    addItems(resp.functions);
++  } else {
++    const catResults = await Promise.all(
++      CORE_BUILTIN_CATEGORIES.map((categoryId) =>
++        client
++          .api("functions.categories.steps.list", { category_id: categoryId })
++          .catch(() => ({})),
++      ),
++    );
++    for (const resp of catResults) {
++      addItems(isRecord(resp) ? resp.functions : undefined);
++    }
++    const appResp = await client.api("functions.list", { count: 100 }).catch(() => ({}));
++    addItems(isRecord(appResp) ? appResp.functions : undefined);
++  }
++
++  let list = [...seen.values()];
++  if (input.query) {
++    const q = input.query.toLowerCase();
++    list = list.filter(
++      (fn) =>
++        fn.id.toLowerCase().includes(q) ||
++        fn.callback_id.toLowerCase().includes(q) ||
++        fn.title.toLowerCase().includes(q) ||
++        (fn.description?.toLowerCase().includes(q) ?? false),
++    );
++  }
++  return list;
++}
++
++export async function getWorkflowFunctions(
++  client: SlackApiClient,
++  refs: string[],
++): Promise<WorkflowFunctionInfo[]> {
++  const ids = await Promise.all(refs.map((ref) => resolveFunctionId(client, ref)));
++  const resp = await client.api("functions.get", { function_ids: ids });
++  return asArray(resp.functions).filter(isRecord).map(parseFunctionInfo);
++}
++
++export async function resolveFunctionId(client: SlackApiClient, ref: string): Promise<string> {
++  const trimmed = ref.trim();
++  if (/^Fn[A-Z0-9]+$/i.test(trimmed)) {
++    return trimmed;
++  }
++  const builtin = BUILTIN_FUNCTION_IDS[trimmed];
++  if (builtin) {
++    return builtin;
++  }
++  const all = await listWorkflowFunctions(client, { query: trimmed });
++  const exact = all.find(
++    (fn) => fn.callback_id === trimmed || fn.title.toLowerCase() === trimmed.toLowerCase(),
++  );
++  if (exact) {
++    return exact.id;
++  }
++  throw new Error(
++    `Unknown workflow step function "${ref}". Run "agent-slack workflow functions" to list available functions.`,
++  );
++}
++
++export async function listWorkflowTriggerTypes(
++  client: SlackApiClient,
++): Promise<Record<string, unknown>[]> {
++  const resp = await client.api("workflows.triggers.types.list", {});
++  return asArray(resp.trigger_types)
++    .filter(isRecord)
++    .map((entry) => {
++      const tt = isRecord(entry.trigger_type) ? entry.trigger_type : entry;
++      return {
++        id: getString(tt.id),
++        type: getString(tt.type),
++        event_type: getString(tt.event_type),
++        name: getString(tt.name) ?? getString(tt.title),
++        description: getString(tt.description),
++        available: entry.is_available_to_user === true,
++      };
++    });
++}
+diff --git a/src/slack/workflow-manage.ts b/src/slack/workflow-manage.ts
+new file mode 100644
+index 0000000..5f11f39
+--- /dev/null
++++ b/src/slack/workflow-manage.ts
+@@ -0,0 +1,331 @@
++import type { SlackApiClient } from "./client.ts";
++import { asArray, getNumber, getString, isRecord } from "../lib/object-type-guards.ts";
++
++export type WorkflowStepSummary = {
++  id: string;
++  function_id: string;
++  callback_id?: string;
++  title?: string;
++  type?: string;
++  inputs?: Record<string, unknown>;
++};
++
++export type WorkflowSummary = {
++  id: string;
++  title: string;
++  description: string;
++  app_id: string;
++  is_published: boolean;
++  is_valid?: boolean;
++  unpublished_change_count?: number;
++  date_updated?: number;
++  step_count: number;
++  collaborators: string[];
++  triggers?: string[];
++};
++
++export type WorkspaceWorkflowList = {
++  workflows: WorkflowSummary[];
++  next_cursor?: string;
++};
++
++export type WorkflowDetail = {
++  workflow_id: string;
++  title: string;
++  description: string;
++  app_id: string;
++  is_published: boolean;
++  is_valid: boolean;
++  unpublished_change_count: number;
++  collaborators: string[];
++  input_parameters: Record<string, unknown>;
++  steps: WorkflowStepSummary[];
++  triggers?: Record<string, unknown>[];
++  available_data?: unknown;
++  expression_data?: unknown;
++};
++
++export type WorkflowExport = {
++  workflow: Record<string, unknown>;
++  triggers: Record<string, unknown>[];
++};
++
++function extractStringList(raw: unknown): string[] {
++  return asArray(raw)
++    .map((v) => (typeof v === "string" ? v : ""))
++    .filter(Boolean);
++}
++
++export function parseWorkflowStep(raw: Record<string, unknown>): WorkflowStepSummary {
++  const fn = isRecord(raw.function) ? raw.function : {};
++  return {
++    id: getString(raw.id) ?? "",
++    function_id: getString(raw.function_id) ?? getString(fn.id) ?? "",
++    callback_id: getString(fn.callback_id),
++    title: getString(fn.title),
++    type: getString(raw.type),
++    inputs: isRecord(raw.inputs) ? raw.inputs : undefined,
++  };
++}
++
++export function parseDecoratedWorkflow(
++  resp: Record<string, unknown>,
++  fallbackId?: string,
++): WorkflowDetail {
++  const wf = isRecord(resp.decorated_workflow)
++    ? resp.decorated_workflow
++    : isRecord(resp.workflow)
++      ? resp.workflow
++      : null;
++  if (!wf) {
++    throw new Error(`No workflow returned${fallbackId ? ` for ${fallbackId}` : ""}`);
++  }
++  const steps = asArray(wf.steps).filter(isRecord).map(parseWorkflowStep);
++  return {
++    workflow_id: getString(wf.id) ?? fallbackId ?? "",
++    title: getString(wf.title) ?? "",
++    description: getString(wf.description) ?? "",
++    app_id: getString(wf.app_id) ?? "",
++    is_published: wf.is_published === true,
++    is_valid: wf.is_valid === true,
++    unpublished_change_count: getNumber(wf.unpublished_change_count) ?? 0,
++    collaborators: extractStringList(wf.collaborators),
++    input_parameters: isRecord(wf.input_parameters) ? wf.input_parameters : {},
++    steps,
++    available_data: resp.available_data,
++    expression_data: resp.expression_data,
++  };
++}
++
++export async function listWorkspaceWorkflows(
++  client: SlackApiClient,
++  input: { limit?: number; cursor?: string; published?: boolean } = {},
++): Promise<WorkspaceWorkflowList> {
++  const params: Record<string, unknown> = {
++    count: input.limit ?? 50,
++  };
++  if (input.cursor) {
++    params.cursor = input.cursor;
++  }
++  const resp = await client.api("functions.workflows.list", params);
++  const triggerMap = isRecord(resp.workflow_triggers) ? resp.workflow_triggers : {};
++  let workflows = asArray(resp.workflows)
++    .filter(isRecord)
++    .map((wf): WorkflowSummary => {
++      const id = getString(wf.id) ?? "";
++      const triggersRaw = triggerMap[id];
++      const triggers = asArray(triggersRaw)
++        .map((t) => (typeof t === "string" ? t : isRecord(t) ? (getString(t.id) ?? "") : ""))
++        .filter(Boolean);
++      return {
++        id,
++        title: getString(wf.title) ?? "",
++        description: getString(wf.description) ?? "",
++        app_id: getString(wf.app_id) ?? "",
++        is_published: wf.is_published === true,
++        is_valid: typeof wf.is_valid === "boolean" ? wf.is_valid : undefined,
++        unpublished_change_count: getNumber(wf.unpublished_change_count),
++        date_updated: getNumber(wf.date_updated),
++        step_count: asArray(wf.steps).length,
++        collaborators: extractStringList(wf.collaborators),
++        triggers: triggers.length > 0 ? triggers : undefined,
++      };
++    });
++
++  if (typeof input.published === "boolean") {
++    workflows = workflows.filter((w) => w.is_published === input.published);
++  }
++  const meta = isRecord(resp.response_metadata) ? resp.response_metadata : {};
++  return {
++    workflows,
++    next_cursor: getString(meta.next_cursor) || undefined,
++  };
++}
++
++export async function getWorkflowLatest(
++  client: SlackApiClient,
++  input: { workflowId: string; raw?: boolean },
++): Promise<WorkflowDetail | Record<string, unknown>> {
++  const resp = await client.api("functions.workflows.getLatest", {
++    workflow_id: input.workflowId,
++  });
++  if (input.raw) {
++    return resp;
++  }
++  const detail = parseDecoratedWorkflow(resp, input.workflowId);
++  try {
++    const exp = await exportWorkflow(client, input.workflowId);
++    if (exp.triggers.length > 0) {
++      detail.triggers = exp.triggers;
++    }
++  } catch {}
++  return detail;
++}
++
++export async function createWorkflow(
++  client: SlackApiClient,
++  input: { title: string; description?: string; teamId?: string },
++): Promise<WorkflowDetail> {
++  const params: Record<string, unknown> = {
++    title: input.title,
++    description: input.description ?? "",
++  };
++  if (input.teamId) {
++    params.team_id = input.teamId;
++  }
++  const resp = await client.api("functions.workflows.create", params);
++  return parseDecoratedWorkflow(resp);
++}
++
++export async function updateWorkflow(
++  client: SlackApiClient,
++  input: {
++    workflowId: string;
++    title?: string;
++    description?: string;
++    iconUrl?: string;
++    inputParameters?: Record<string, unknown>;
++  },
++): Promise<WorkflowDetail> {
++  const params: Record<string, unknown> = {
++    workflow_id: input.workflowId,
++  };
++  if (input.title !== undefined) {
++    params.title = input.title;
++  }
++  if (input.description !== undefined) {
++    params.description = input.description;
++  }
++  if (input.iconUrl !== undefined) {
++    params.icon_url = input.iconUrl;
++  }
++  if (input.inputParameters !== undefined) {
++    params.input_parameters = input.inputParameters;
++  }
++  const resp = await client.api("functions.workflows.update", params);
++  return parseDecoratedWorkflow(resp, input.workflowId);
++}
++
++export async function publishWorkflow(
++  client: SlackApiClient,
++  workflowId: string,
++): Promise<WorkflowDetail> {
++  const resp = await client.api("functions.workflows.publish", {
++    workflow_id: workflowId,
++  });
++  return parseDecoratedWorkflow(resp, workflowId);
++}
++
++export async function unpublishWorkflow(
++  client: SlackApiClient,
++  workflowId: string,
++): Promise<WorkflowDetail> {
++  const resp = await client.api("functions.workflows.unpublish", {
++    workflow_id: workflowId,
++  });
++  return parseDecoratedWorkflow(resp, workflowId);
++}
++
++export async function exportWorkflow(
++  client: SlackApiClient,
++  workflowId: string,
++): Promise<WorkflowExport> {
++  const resp = await client.api("functions.workflows.export", {
++    workflow_id: workflowId,
++  });
++  const workflow = isRecord(resp.workflow) ? resp.workflow : null;
++  if (!workflow) {
++    throw new Error(`No exportable workflow returned for ${workflowId}`);
++  }
++  const triggers = asArray(resp.triggers).filter(isRecord);
++  return { workflow, triggers };
++}
++
++export async function importWorkflow(
++  client: SlackApiClient,
++  input: {
++    workflow: Record<string, unknown>;
++    triggers: Record<string, unknown>[];
++    title?: string;
++    publish?: boolean;
++  },
++): Promise<WorkflowDetail> {
++  const wfPayload = input.title ? { ...input.workflow, title: input.title } : input.workflow;
++  const resp = await client.api("functions.workflows.import", {
++    workflow: wfPayload,
++    triggers: input.triggers,
++  });
++  let detail = parseDecoratedWorkflow(resp);
++  if (input.publish) {
++    detail = await publishWorkflow(client, detail.workflow_id);
++  }
++  return detail;
++}
++
++export async function deleteWorkflow(
++  client: SlackApiClient,
++  input: { workflowId: string; keepTriggers?: boolean },
++): Promise<{ workflow_id: string; deleted: boolean; deleted_triggers: string[] }> {
++  const deletedTriggers: string[] = [];
++  if (!input.keepTriggers) {
++    const triggerIds = await collectWorkflowTriggerIds(client, input.workflowId);
++    for (const triggerId of triggerIds) {
++      await client.api("workflows.triggers.delete", { trigger_id: triggerId });
++      deletedTriggers.push(triggerId);
++    }
++  }
++  await client.api("functions.workflows.delete", {
++    workflow_id: input.workflowId,
++  });
++  return {
++    workflow_id: input.workflowId,
++    deleted: true,
++    deleted_triggers: deletedTriggers,
++  };
++}
++
++export async function collectWorkflowTriggerIds(
++  client: SlackApiClient,
++  workflowId: string,
++): Promise<string[]> {
++  const ids = new Set<string>();
++  try {
++    const exp = await exportWorkflow(client, workflowId);
++    for (const trigger of exp.triggers) {
++      const id = getString(trigger.id);
++      if (id) {
++        ids.add(id);
++      }
++    }
++  } catch {}
++  try {
++    const resp = await client.api("workflows.triggers.list", {
++      is_owner: true,
++      limit: 100,
++    });
++    for (const item of asArray(resp.triggers).filter(isRecord)) {
++      const wf = isRecord(item.workflow) ? item.workflow : {};
++      const wfId = getString(wf.workflow_id) ?? getString(wf.id);
++      const id = getString(item.id);
++      if (wfId === workflowId && id) {
++        ids.add(id);
++      }
++    }
++  } catch {}
++  return [...ids];
++}
++
++export async function updateWorkflowCollaborators(
++  client: SlackApiClient,
++  input: { workflowId: string; action: "add" | "remove"; collaboratorIds: string[] },
++): Promise<WorkflowDetail> {
++  const method =
++    input.action === "add"
++      ? "functions.workflows.collaborators.add"
++      : "functions.workflows.collaborators.remove";
++  const resp = await client.api(method, {
++    workflow_id: input.workflowId,
++    collaborator_ids: input.collaboratorIds,
++  });
++  return parseDecoratedWorkflow(resp, input.workflowId);
++}
+diff --git a/src/slack/workflow-steps.ts b/src/slack/workflow-steps.ts
+new file mode 100644
+index 0000000..56df2c8
+--- /dev/null
++++ b/src/slack/workflow-steps.ts
+@@ -0,0 +1,175 @@
++import { randomUUID } from "node:crypto";
++import type { SlackApiClient } from "./client.ts";
++import { isRecord } from "../lib/object-type-guards.ts";
++import { resolveFunctionId } from "./workflow-catalog.ts";
++import {
++  getWorkflowLatest,
++  parseDecoratedWorkflow,
++  type WorkflowDetail,
++} from "./workflow-manage.ts";
++
++const RICH_TEXT_MESSAGE_FUNCTIONS = new Set([
++  "Fn0102",
++  "Fn010M",
++  "Fn010P",
++  "Fn010F",
++  "send_message",
++  "send_dm",
++  "reply_in_thread",
++  "send_ephemeral_message",
++]);
++
++function textToRichTextBlocks(text: string): Record<string, unknown>[] {
++  return [
++    {
++      type: "rich_text",
++      elements: [
++        {
++          type: "rich_text_section",
++          elements: [{ type: "text", text }],
++        },
++      ],
++    },
++  ];
++}
++
++export function normalizeStepInputs(input: {
++  functionId: string;
++  rawInputs: Record<string, unknown>;
++}): Record<string, unknown> {
++  const isRichTextFn = RICH_TEXT_MESSAGE_FUNCTIONS.has(input.functionId);
++  const out: Record<string, unknown> = {};
++  for (const [key, rawVal] of Object.entries(input.rawInputs)) {
++    if (rawVal === undefined) {
++      continue;
++    }
++    const alreadyWrapped = isRecord(rawVal) && "value" in rawVal;
++    const innerValue = alreadyWrapped ? rawVal.value : rawVal;
++    if (isRichTextFn && key === "message" && typeof innerValue === "string") {
++      const blocks = textToRichTextBlocks(innerValue);
++      out[key] = alreadyWrapped ? { ...rawVal, value: blocks } : { value: blocks };
++    } else {
++      out[key] = alreadyWrapped ? rawVal : { value: rawVal };
++    }
++  }
++  return out;
++}
++
++export async function addWorkflowStep(
++  client: SlackApiClient,
++  input: {
++    workflowId: string;
++    functionRef: string;
++    inputs: Record<string, unknown>;
++    stepId?: string;
++    afterStepId?: string;
++    first?: boolean;
++    inputParameters?: Record<string, unknown>;
++    type?: string;
++  },
++): Promise<{ step_id: string; workflow: WorkflowDetail }> {
++  const functionId = await resolveFunctionId(client, input.functionRef);
++  const stepId = input.stepId ?? randomUUID();
++
++  let { afterStepId } = input;
++  if (afterStepId === undefined && !input.first) {
++    const latest = (await getWorkflowLatest(client, {
++      workflowId: input.workflowId,
++    })) as WorkflowDetail;
++    const lastStep = latest.steps.at(-1);
++    if (lastStep?.id) {
++      afterStepId = lastStep.id;
++    }
++  }
++
++  const stepPayload: Record<string, unknown> = {
++    id: stepId,
++    function_id: functionId,
++    inputs: normalizeStepInputs({ functionId, rawInputs: input.inputs }),
++  };
++  if (input.type) {
++    stepPayload.type = input.type;
++  }
++
++  const params: Record<string, unknown> = {
++    workflow_id: input.workflowId,
++    step: stepPayload,
++  };
++  if (afterStepId) {
++    params.after_step_id = afterStepId;
++  }
++  if (input.inputParameters) {
++    params.input_parameters = input.inputParameters;
++  }
++
++  const resp = await client.api("functions.workflows.steps.add", params);
++  return {
++    step_id: stepId,
++    workflow: parseDecoratedWorkflow(resp, input.workflowId),
++  };
++}
++
++export async function updateWorkflowStep(
++  client: SlackApiClient,
++  input: {
++    workflowId: string;
++    stepId: string;
++    functionRef?: string;
++    inputs: Record<string, unknown>;
++    replace?: boolean;
++    inputParameters?: Record<string, unknown>;
++  },
++): Promise<WorkflowDetail> {
++  const latest = (await getWorkflowLatest(client, {
++    workflowId: input.workflowId,
++  })) as WorkflowDetail;
++  const existing = latest.steps.find((s) => s.id === input.stepId);
++  if (!existing && !input.functionRef) {
++    throw new Error(
++      `Step ${input.stepId} not found in workflow ${input.workflowId}; pass --function explicitly if needed`,
++    );
++  }
++  const functionId = input.functionRef
++    ? await resolveFunctionId(client, input.functionRef)
++    : existing!.function_id;
++  const normalized = normalizeStepInputs({ functionId, rawInputs: input.inputs });
++  const mergedInputs =
++    input.replace || !existing?.inputs ? normalized : { ...existing.inputs, ...normalized };
++
++  const params: Record<string, unknown> = {
++    workflow_id: input.workflowId,
++    step: {
++      id: input.stepId,
++      function_id: functionId,
++      inputs: mergedInputs,
++    },
++  };
++  if (input.inputParameters) {
++    params.input_parameters = input.inputParameters;
++  }
++  const resp = await client.api("functions.workflows.steps.update", params);
++  return parseDecoratedWorkflow(resp, input.workflowId);
++}
++
++export async function moveWorkflowStep(
++  client: SlackApiClient,
++  input: { workflowId: string; stepId: string; afterStepId?: string },
++): Promise<WorkflowDetail> {
++  const resp = await client.api("functions.workflows.steps.move", {
++    workflow_id: input.workflowId,
++    step_id: input.stepId,
++    after_step_id: input.afterStepId ?? "",
++  });
++  return parseDecoratedWorkflow(resp, input.workflowId);
++}
++
++export async function deleteWorkflowStep(
++  client: SlackApiClient,
++  input: { workflowId: string; stepId: string },
++): Promise<WorkflowDetail> {
++  const resp = await client.api("functions.workflows.steps.delete", {
++    workflow_id: input.workflowId,
++    step_id: input.stepId,
++  });
++  return parseDecoratedWorkflow(resp, input.workflowId);
++}
+diff --git a/src/slack/workflow-triggers.ts b/src/slack/workflow-triggers.ts
+new file mode 100644
+index 0000000..6d2d2a8
+--- /dev/null
++++ b/src/slack/workflow-triggers.ts
+@@ -0,0 +1,250 @@
++import type { SlackApiClient } from "./client.ts";
++import { asArray, getString, isRecord } from "../lib/object-type-guards.ts";
++import { exportWorkflow, getWorkflowLatest, type WorkflowDetail } from "./workflow-manage.ts";
++
++export async function listWorkflowTriggers(
++  client: SlackApiClient,
++  input: { workflowId?: string; limit?: number; cursor?: string } = {},
++): Promise<{ triggers: Record<string, unknown>[]; next_cursor?: string }> {
++  if (input.workflowId) {
++    const exp = await exportWorkflow(client, input.workflowId);
++    return { triggers: exp.triggers };
++  }
++  const params: Record<string, unknown> = {
++    is_owner: true,
++    limit: input.limit ?? 50,
++  };
++  if (input.cursor) {
++    params.cursor = input.cursor;
++  }
++  const resp = await client.api("workflows.triggers.list", params);
++  const meta = isRecord(resp.response_metadata) ? resp.response_metadata : {};
++  return {
++    triggers: asArray(resp.triggers).filter(isRecord),
++    next_cursor: getString(meta.next_cursor) || undefined,
++  };
++}
++
++export async function getWorkflowTrigger(
++  client: SlackApiClient,
++  triggerId: string,
++): Promise<Record<string, unknown>> {
++  const resp = await client.api("workflows.triggers.info", {
++    trigger_id: triggerId,
++    include_workflow_details: true,
++  });
++  return isRecord(resp.trigger) ? resp.trigger : resp;
++}
++
++export type CreateTriggerInput = {
++  workflowId: string;
++  workflowAppId?: string;
++  type: string;
++  name?: string;
++  description?: string;
++  inputs?: Record<string, unknown>;
++  event?: Record<string, unknown>;
++  schedule?: Record<string, unknown>;
++  webhook?: Record<string, unknown>;
++  shortcut?: Record<string, unknown>;
++  extra?: Record<string, unknown>;
++};
++
++export async function createWorkflowTrigger(
++  client: SlackApiClient,
++  input: CreateTriggerInput,
++): Promise<Record<string, unknown>> {
++  let { workflowAppId: appId, name } = input;
++  if (!appId || !name) {
++    const detail = (await getWorkflowLatest(client, {
++      workflowId: input.workflowId,
++    })) as WorkflowDetail;
++    appId = appId ?? detail.app_id;
++    name = name ?? (detail.title || "Untitled Workflow");
++  }
++  const params: Record<string, unknown> = {
++    ...input.extra,
++    type: input.type,
++    name,
++    workflow: input.workflowId,
++    workflow_app_id: appId,
++    inputs: input.inputs ?? {},
++  };
++  if (input.description !== undefined) {
++    params.description = input.description;
++  }
++  if (input.event) {
++    params.event = input.event;
++  }
++  if (input.schedule) {
++    params.schedule = input.schedule;
++  }
++  if (input.webhook) {
++    params.webhook = input.webhook;
++  }
++  if (input.shortcut) {
++    params.shortcut = input.shortcut;
++  }
++  const resp = await client.api("workflows.triggers.create", params);
++  return isRecord(resp.trigger) ? resp.trigger : resp;
++}
++
++export type UpdateTriggerInput = {
++  triggerId: string;
++  type?: string;
++  workflowId?: string;
++  name?: string;
++  description?: string;
++  inputs?: Record<string, unknown>;
++  event?: Record<string, unknown>;
++  schedule?: Record<string, unknown>;
++  webhook?: Record<string, unknown>;
++  shortcut?: Record<string, unknown>;
++  extra?: Record<string, unknown>;
++};
++
++function extractExistingEvent(
++  existing: Record<string, unknown>,
++): Record<string, unknown> | undefined {
++  if (isRecord(existing.event)) {
++    return existing.event;
++  }
++  const eventType = getString(existing.event_type);
++  if (!eventType) {
++    return undefined;
++  }
++  const ev: Record<string, unknown> = { event_type: eventType };
++  if (Array.isArray(existing.channel_ids)) {
++    ev.channel_ids = existing.channel_ids;
++  }
++  if (typeof existing.all_resources === "boolean") {
++    ev.all_resources = existing.all_resources;
++  }
++  if (isRecord(existing.filter)) {
++    ev.filter = existing.filter;
++  }
++  return ev;
++}
++
++export async function updateWorkflowTrigger(
++  client: SlackApiClient,
++  input: UpdateTriggerInput,
++): Promise<Record<string, unknown>> {
++  const existing = await getWorkflowTrigger(client, input.triggerId);
++  const existingWf = isRecord(existing.workflow) ? existing.workflow : {};
++  const workflowId =
++    input.workflowId ?? getString(existingWf.workflow_id) ?? getString(existingWf.id) ?? "";
++  const type = input.type ?? getString(existing.type) ?? "";
++  const name = input.name ?? getString(existing.name) ?? "";
++  const description = input.description ?? getString(existing.description);
++  const existingInputs = isRecord(existing.inputs) ? existing.inputs : {};
++
++  if (!workflowId || !type || !name) {
++    throw new Error(
++      `Could not determine workflow/type/name for trigger ${input.triggerId}; pass them explicitly`,
++    );
++  }
++
++  const params: Record<string, unknown> = {
++    ...input.extra,
++    trigger_id: input.triggerId,
++    type,
++    workflow: workflowId,
++    name,
++    inputs: input.inputs ?? existingInputs,
++  };
++  if (description !== undefined) {
++    params.description = description;
++  }
++
++  const eventPayload =
++    input.event ?? (type === "event" ? extractExistingEvent(existing) : undefined);
++  const schedulePayload =
++    input.schedule ??
++    (type === "scheduled" && isRecord(existing.schedule) ? existing.schedule : undefined);
++  const webhookPayload =
++    input.webhook ??
++    (type === "webhook" && isRecord(existing.webhook) ? existing.webhook : undefined);
++  const shortcutPayload =
++    input.shortcut ??
++    (type === "shortcut" && isRecord(existing.shortcut) ? existing.shortcut : undefined);
++
++  if (eventPayload) {
++    params.event = eventPayload;
++  }
++  if (schedulePayload) {
++    params.schedule = schedulePayload;
++  }
++  if (webhookPayload) {
++    params.webhook = webhookPayload;
++  }
++  if (shortcutPayload) {
++    params.shortcut = shortcutPayload;
++  }
++
++  const resp = await client.api("workflows.triggers.update", params);
++  return isRecord(resp.trigger) ? resp.trigger : resp;
++}
++
++export async function deleteWorkflowTrigger(
++  client: SlackApiClient,
++  triggerId: string,
++): Promise<{ trigger_id: string; deleted: boolean }> {
++  await client.api("workflows.triggers.delete", { trigger_id: triggerId });
++  return { trigger_id: triggerId, deleted: true };
++}
++
++export async function getTriggerPermissions(
++  client: SlackApiClient,
++  triggerId: string,
++): Promise<Record<string, unknown>> {
++  const resp = await client.api("workflows.triggers.permissions.list", {
++    trigger_id: triggerId,
++  });
++  return {
++    trigger_id: triggerId,
++    permission_type: getString(resp.permission_type),
++    user_ids: asArray(resp.user_ids),
++    channel_ids: asArray(resp.channel_ids),
++    team_ids: asArray(resp.team_ids),
++    org_ids: asArray(resp.org_ids),
++  };
++}
++
++export async function setTriggerPermissions(
++  client: SlackApiClient,
++  input: {
++    triggerId: string;
++    permissionType: string;
++    userIds?: string[];
++    channelIds?: string[];
++    teamIds?: string[];
++    orgIds?: string[];
++  },
++): Promise<Record<string, unknown>> {
++  const params: Record<string, unknown> = {
++    trigger_id: input.triggerId,
++    permission_type: input.permissionType,
++  };
++  if (input.userIds && input.userIds.length > 0) {
++    params.user_ids = input.userIds;
++  }
++  if (input.channelIds && input.channelIds.length > 0) {
++    params.channel_ids = input.channelIds;
++  }
++  if (input.teamIds && input.teamIds.length > 0) {
++    params.team_ids = input.teamIds;
++  }
++  if (input.orgIds && input.orgIds.length > 0) {
++    params.org_ids = input.orgIds;
++  }
++  const resp = await client.api("workflows.triggers.permissions.set", params);
++  return {
++    trigger_id: input.triggerId,
++    permission_type: getString(resp.permission_type) ?? input.permissionType,
++    user_ids: asArray(resp.user_ids),
++    channel_ids: asArray(resp.channel_ids),
++    team_ids: asArray(resp.team_ids),
++    org_ids: asArray(resp.org_ids),
++  };
++}
+diff --git a/src/slack/workflows.ts b/src/slack/workflows.ts
+index bc05a71..cfd72c3 100644
+--- a/src/slack/workflows.ts
++++ b/src/slack/workflows.ts
+@@ -220,6 +220,12 @@ export async function resolveShortcutUrl(
+       }
+     }
+   }
++  try {
++    const preview = await previewWorkflow(client, triggerId);
++    if (preview.shortcut_url) {
++      return preview.shortcut_url;
++    }
++  } catch {}
+   throw new Error(`Could not find shortcut URL for trigger ${triggerId} in channel bookmarks`);
+ }
+ 
+diff --git a/test/workflows.test.ts b/test/workflows.test.ts
+new file mode 100644
+index 0000000..ea7860f
+--- /dev/null
++++ b/test/workflows.test.ts
+@@ -0,0 +1,390 @@
++import { describe, expect, test } from "bun:test";
++import { Command } from "commander";
++import type { CliContext } from "../src/cli/context.ts";
++import { registerWorkflowCommand } from "../src/cli/workflow-command.ts";
++import type { SlackApiClient } from "../src/slack/client.ts";
++import { resolveFunctionId } from "../src/slack/workflow-catalog.ts";
++import {
++  createWorkflow,
++  deleteWorkflow,
++  importWorkflow,
++  listWorkspaceWorkflows,
++  publishWorkflow,
++  unpublishWorkflow,
++  updateWorkflow,
++} from "../src/slack/workflow-manage.ts";
++import {
++  addWorkflowStep,
++  deleteWorkflowStep,
++  moveWorkflowStep,
++  normalizeStepInputs,
++  updateWorkflowStep,
++} from "../src/slack/workflow-steps.ts";
++import {
++  createWorkflowTrigger,
++  getTriggerPermissions,
++  setTriggerPermissions,
++  updateWorkflowTrigger,
++} from "../src/slack/workflow-triggers.ts";
++
++type ApiCall = { method: string; params: Record<string, unknown> };
++
++function createMockClient(
++  handler: (method: string, params: Record<string, unknown>) => Record<string, unknown>,
++): { client: SlackApiClient; calls: ApiCall[] } {
++  const calls: ApiCall[] = [];
++  const client = {
++    api: async (method: string, params: Record<string, unknown> = {}) => {
++      calls.push({ method, params });
++      return handler(method, params);
++    },
++  } as unknown as SlackApiClient;
++  return { client, calls };
++}
++
++describe("normalizeStepInputs", () => {
++  test("wraps bare values and converts plain message text to rich_text blocks", () => {
++    const out = normalizeStepInputs({
++      functionId: "Fn0102",
++      rawInputs: { channel_id: "C123", message: "Hello world" },
++    });
++    expect(out.channel_id).toEqual({ value: "C123" });
++    expect(out.message).toEqual({
++      value: [
++        {
++          type: "rich_text",
++          elements: [
++            {
++              type: "rich_text_section",
++              elements: [{ type: "text", text: "Hello world" }],
++            },
++          ],
++        },
++      ],
++    });
++  });
++
++  test("preserves already wrapped values and leaves non-message functions untouched", () => {
++    const out = normalizeStepInputs({
++      functionId: "Fn0108",
++      rawInputs: { minutes_to_delay: { value: 5 }, message: "keep plain" },
++    });
++    expect(out).toEqual({
++      minutes_to_delay: { value: 5 },
++      message: { value: "keep plain" },
++    });
++  });
++});
++
++describe("workflow lifecycle API", () => {
++  test("create, edit, publish, unpublish, and delete workflow with triggers", async () => {
++    const { client, calls } = createMockClient((method, params) => {
++      if (method === "functions.workflows.create") {
++        return {
++          ok: true,
++          workflow: {
++            id: "Wf01",
++            title: params.title,
++            description: params.description,
++            app_id: "A01",
++            is_published: false,
++            steps: [],
++          },
++        };
++      }
++      if (method === "functions.workflows.update") {
++        return {
++          ok: true,
++          decorated_workflow: {
++            id: "Wf01",
++            title: params.title,
++            description: "desc",
++            app_id: "A01",
++            is_published: false,
++            is_valid: true,
++            steps: [],
++          },
++        };
++      }
++      if (method === "functions.workflows.publish") {
++        return {
++          ok: true,
++          decorated_workflow: {
++            id: "Wf01",
++            title: "Edited",
++            is_published: true,
++            is_valid: true,
++            steps: [],
++          },
++        };
++      }
++      if (method === "functions.workflows.unpublish") {
++        return {
++          ok: true,
++          decorated_workflow: {
++            id: "Wf01",
++            title: "Edited",
++            is_published: false,
++            is_valid: true,
++            steps: [],
++          },
++        };
++      }
++      if (method === "functions.workflows.export") {
++        return { ok: true, workflow: { id: "Wf01" }, triggers: [{ id: "Ft01" }] };
++      }
++      if (method === "workflows.triggers.list") {
++        return { ok: true, triggers: [] };
++      }
++      return { ok: true };
++    });
++
++    const created = await createWorkflow(client, { title: "Demo", description: "desc" });
++    expect(created.workflow_id).toBe("Wf01");
++    expect(created.app_id).toBe("A01");
++
++    const updated = await updateWorkflow(client, { workflowId: "Wf01", title: "Edited" });
++    expect(updated.title).toBe("Edited");
++
++    const pub = await publishWorkflow(client, "Wf01");
++    expect(pub.is_published).toBe(true);
++
++    const unpub = await unpublishWorkflow(client, "Wf01");
++    expect(unpub.is_published).toBe(false);
++
++    const del = await deleteWorkflow(client, { workflowId: "Wf01" });
++    expect(del).toEqual({ workflow_id: "Wf01", deleted: true, deleted_triggers: ["Ft01"] });
++    expect(calls.map((c) => c.method)).toContain("workflows.triggers.delete");
++    expect(calls.map((c) => c.method)).toContain("functions.workflows.delete");
++  });
++
++  test("listWorkspaceWorkflows filters published status and reads triggers", async () => {
++    const { client } = createMockClient(() => ({
++      ok: true,
++      workflows: [
++        {
++          id: "Wf1",
++          title: "Live",
++          description: "",
++          app_id: "A1",
++          is_published: true,
++          steps: [{}],
++        },
++        {
++          id: "Wf2",
++          title: "Draft",
++          description: "",
++          app_id: "A2",
++          is_published: false,
++          steps: [],
++        },
++      ],
++      workflow_triggers: { Wf1: ["Ft1"] },
++    }));
++
++    const res = await listWorkspaceWorkflows(client, { published: true });
++    expect(res.workflows).toHaveLength(1);
++    expect(res.workflows[0]?.id).toBe("Wf1");
++    expect(res.workflows[0]?.triggers).toEqual(["Ft1"]);
++  });
++
++  test("importWorkflow overrides title and optionally publishes", async () => {
++    const { client, calls } = createMockClient((method, params) => {
++      if (method === "functions.workflows.import") {
++        const wf = params.workflow as Record<string, unknown>;
++        return {
++          ok: true,
++          decorated_workflow: { id: "WfNew", title: wf.title, is_published: false, steps: [] },
++        };
++      }
++      return {
++        ok: true,
++        decorated_workflow: { id: "WfNew", title: "Cloned", is_published: true, steps: [] },
++      };
++    });
++
++    const res = await importWorkflow(client, {
++      workflow: { title: "Orig", steps: [] },
++      triggers: [],
++      title: "Cloned",
++      publish: true,
++    });
++    expect(res.workflow_id).toBe("WfNew");
++    expect(res.is_published).toBe(true);
++    expect(calls.map((c) => c.method)).toEqual([
++      "functions.workflows.import",
++      "functions.workflows.publish",
++    ]);
++  });
++});
++
++describe("workflow step and trigger API", () => {
++  test("addWorkflowStep appends after last step by default and resolves builtin callback_id", async () => {
++    const { client, calls } = createMockClient((method) => {
++      if (method === "functions.workflows.getLatest") {
++        return {
++          ok: true,
++          decorated_workflow: {
++            id: "Wf1",
++            steps: [
++              {
++                id: "step-1",
++                function: { id: "Fn0108" },
++                inputs: { minutes_to_delay: { value: 1 } },
++              },
++            ],
++          },
++        };
++      }
++      if (method === "functions.workflows.export") {
++        return { ok: true, workflow: { id: "Wf1" }, triggers: [] };
++      }
++      return { ok: true, decorated_workflow: { id: "Wf1", steps: [] } };
++    });
++
++    await addWorkflowStep(client, {
++      workflowId: "Wf1",
++      functionRef: "send_dm",
++      stepId: "step-2",
++      inputs: { user_id: "U1", message: "Hi" },
++    });
++
++    const addCall = calls.find((c) => c.method === "functions.workflows.steps.add");
++    expect(addCall?.params.after_step_id).toBe("step-1");
++    expect((addCall!.params.step as Record<string, unknown>).function_id).toBe("Fn010M");
++  });
++
++  test("updateWorkflowStep merges existing inputs unless replace is set", async () => {
++    const { client, calls } = createMockClient((method) => {
++      if (method === "functions.workflows.getLatest") {
++        return {
++          ok: true,
++          decorated_workflow: {
++            id: "Wf1",
++            steps: [
++              {
++                id: "step-1",
++                function: { id: "Fn0102" },
++                inputs: { channel_id: { value: "C1" }, message: { value: [] } },
++              },
++            ],
++          },
++        };
++      }
++      if (method === "functions.workflows.export") {
++        return { ok: true, workflow: { id: "Wf1" }, triggers: [] };
++      }
++      return { ok: true, decorated_workflow: { id: "Wf1", steps: [] } };
++    });
++
++    await updateWorkflowStep(client, {
++      workflowId: "Wf1",
++      stepId: "step-1",
++      inputs: { message: "Updated" },
++    });
++    const updCall = calls.find((c) => c.method === "functions.workflows.steps.update");
++    const step = updCall?.params.step as Record<string, unknown>;
++    const inputs = step.inputs as Record<string, unknown>;
++    expect(inputs.channel_id).toEqual({ value: "C1" });
++    expect(step.function_id).toBe("Fn0102");
++
++    await moveWorkflowStep(client, { workflowId: "Wf1", stepId: "step-1", afterStepId: "" });
++    await deleteWorkflowStep(client, { workflowId: "Wf1", stepId: "step-1" });
++    expect(calls.map((c) => c.method)).toContain("functions.workflows.steps.move");
++    expect(calls.map((c) => c.method)).toContain("functions.workflows.steps.delete");
++  });
++
++  test("trigger create, partial update preserving schedule, and permissions", async () => {
++    const { client, calls } = createMockClient((method) => {
++      if (method === "functions.workflows.getLatest") {
++        return {
++          ok: true,
++          decorated_workflow: { id: "Wf1", app_id: "A1", title: "My WF", steps: [] },
++        };
++      }
++      if (method === "functions.workflows.export") {
++        return { ok: true, workflow: { id: "Wf1" }, triggers: [] };
++      }
++      if (method === "workflows.triggers.info") {
++        return {
++          ok: true,
++          trigger: {
++            id: "Ft1",
++            type: "scheduled",
++            name: "Old",
++            workflow: { workflow_id: "Wf1" },
++            inputs: {},
++            schedule: { start_time: "2027-01-01T00:00:00Z", timezone: "UTC" },
++          },
++        };
++      }
++      if (method === "workflows.triggers.permissions.list") {
++        return { ok: true, permission_type: "everyone", user_ids: [] };
++      }
++      return { ok: true, trigger: { id: "Ft1" } };
++    });
++
++    await createWorkflowTrigger(client, { workflowId: "Wf1", type: "shortcut" });
++    const createCall = calls.find((c) => c.method === "workflows.triggers.create");
++    expect(createCall?.params.workflow_app_id).toBe("A1");
++    expect(createCall?.params.name).toBe("My WF");
++
++    await updateWorkflowTrigger(client, { triggerId: "Ft1", name: "Renamed" });
++    const updCall = calls.find((c) => c.method === "workflows.triggers.update");
++    expect(updCall?.params.name).toBe("Renamed");
++    expect(updCall?.params.schedule).toEqual({
++      start_time: "2027-01-01T00:00:00Z",
++      timezone: "UTC",
++    });
++
++    const perm = await getTriggerPermissions(client, "Ft1");
++    expect(perm.permission_type).toBe("everyone");
++
++    await setTriggerPermissions(client, {
++      triggerId: "Ft1",
++      permissionType: "named_entities",
++      userIds: ["U1"],
++    });
++    const setPermCall = calls.find((c) => c.method === "workflows.triggers.permissions.set");
++    expect(setPermCall?.params.user_ids).toEqual(["U1"]);
++  });
++
++  test("resolveFunctionId resolves Fn IDs and builtin names without network", async () => {
++    const { client, calls } = createMockClient(() => ({ ok: true }));
++    expect(await resolveFunctionId(client, "Fn0102")).toBe("Fn0102");
++    expect(await resolveFunctionId(client, "send_message")).toBe("Fn0102");
++    expect(await resolveFunctionId(client, "delay")).toBe("Fn0108");
++    expect(calls).toHaveLength(0);
++  });
++});
++
++describe("workflow CLI command tree", () => {
++  test("registers full workflow management command surface", () => {
++    const program = new Command();
++    registerWorkflowCommand({ program, ctx: {} as CliContext });
++    const wf = program.commands.find((c) => c.name() === "workflow");
++    expect(wf).toBeDefined();
++    const names = wf!.commands.map((c) => c.name());
++    const expected = [
++      "list",
++      "preview",
++      "get",
++      "create",
++      "edit",
++      "publish",
++      "unpublish",
++      "delete",
++      "export",
++      "import",
++      "functions",
++      "trigger-types",
++      "run",
++      "step",
++      "trigger",
++      "collaborator",
++    ];
++    for (const name of expected) {
++      expect(names).toContain(name);
++    }
++  });
++});
