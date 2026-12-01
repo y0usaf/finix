@@ -1041,6 +1041,7 @@ html.tn-themed {
 	border: 1px solid var(--sand-border-secondary);
 	border-radius: 8px;
 	background: var(--sand-bg-pane);
+	overflow: hidden;
 }
 :root:not(#dawn) .sf-chat-reader .sf-ed-scroll {
 	position: relative;
@@ -1051,6 +1052,12 @@ html.tn-themed {
 	max-height: 200px;
 	overflow-y: auto;
 	overflow-x: hidden;
+}
+:root:not(#dawn) .sf-chat-reader .sf-input .sf-ed-scroll {
+	max-height: none;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
 }
 :root:not(#dawn) .sf-chat-reader .capped.sf-editor .sf-ed-scroll {
 	overflow-y: auto;
@@ -1075,6 +1082,11 @@ html.tn-themed {
 	word-break: break-word;
 	user-select: text;
 }
+:root:not(#dawn) .sf-chat-reader .sf-input .sf-ed-text {
+	white-space: pre;
+	overflow-wrap: normal;
+	word-break: normal;
+}
 :root:not(#dawn) .sf-chat-reader .sf-caret {
 	position: absolute;
 	top: 0;
@@ -1086,11 +1098,11 @@ html.tn-themed {
 	background: var(--sand-accent);
 	pointer-events: none;
 }
-:root:not(#dawn) .sf-chat-reader .sf-editor.focused .sf-caret {
+:root:not(#dawn) .sf-chat-reader :is(.sf-editor, .sf-input).focused .sf-caret {
 	animation: dawn-caret-blink 1.06s steps(1, end) infinite;
 }
 :root:not(#dawn) .sf-chat-reader :is(.readonly, .selecting, .sf-unfocused, .hosted) .sf-caret,
-:root:not(#dawn) .sf-chat-reader .sf-editor:not(.focused) .sf-caret {
+:root:not(#dawn) .sf-chat-reader :is(.sf-editor, .sf-input):not(.focused) .sf-caret {
 	visibility: hidden;
 	animation: none;
 }
@@ -1144,7 +1156,7 @@ html.tn-themed {
 	text-overflow: ellipsis;
 	pointer-events: none;
 }
-:root:not(#dawn) .sf-chat-reader .sf-editor:not(.empty) .sf-ed-ph {
+:root:not(#dawn) .sf-chat-reader :is(.sf-editor, .sf-input):not(.empty) .sf-ed-ph {
 	display: none;
 }
 :root:not(#dawn) .sf-chat-reader .sf-ed-mode {
