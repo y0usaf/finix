@@ -22,7 +22,7 @@
       clobber = true;
       value = {
         model = "openai/gpt-5.6-luna";
-        effort = "max";
+        effort = "auto";
         fast_mode = true;
         permission_mode = "yolo";
         yolo_acknowledged = true;
@@ -36,7 +36,7 @@
       clobber = true;
       value = {
         model = "openai/gpt-5.6-sol";
-        effort = "xhigh";
+        effort = "auto";
         fast_mode = false;
         permission_mode = "yolo";
         yolo_acknowledged = true;
