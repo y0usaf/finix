@@ -43,11 +43,19 @@
       sum=$(sha256sum "$file" | cut -d' ' -f1)
       if [ "$2" = 1 ]; then
         jq -n --arg bot "$bot" --arg sum "$sum" '{bot: $bot, sha256: $sum, may_root: true, read: ["*"], write: ["*"]}' >>"$entries"
+      elif [ "$2" = 2 ]; then
+        jq -n --arg bot "$bot" --arg sum "$sum" '{bot: $bot, sha256: $sum, may_root: false, read: ["*"], write: ["*"]}' >>"$entries"
       else
         jq -n --arg bot "$bot" --arg sum "$sum" --arg own "bot/$bot" '{bot: $bot, sha256: $sum, may_root: false, read: ["*"], write: [$own, "swarm"]}' >>"$entries"
       fi
     }
     ${boardEmit}
+    roster=${lib.escapeShellArg "${home}/.local/state/omp-bot/bots.json"}
+    if [ -r "$roster" ]; then
+      jq -r '.[] | objects | select(.box != true) | .name | strings' "$roster" | while IFS= read -r hostbot; do
+        [ -n "$hostbot" ] && emit "$hostbot" 2
+      done
+    fi
     jq -s '{bots: map(.bot), tokens: .}' "$entries" >"$state/tokens.json.tmp"
     mv -f "$state/tokens.json.tmp" "$state/tokens.json"
     install -d -m 700 ${lib.escapeShellArg "${home}/.config/omp-board"}
@@ -58,6 +66,9 @@
   askInboxBots = ["Lloyd"];
   askInboxArgs = lib.concatMapStrings (bot: "[ \"\${OMP_BOT_NAME-}\" != ${lib.escapeShellArg bot} ] || set -- \"$@\" -e ${./omp/ask-inbox.ts}\n") askInboxBots;
   botOmp = pkgs.writeShellScriptBin "omp" ''
+    if [ -n "''${OMP_BOT_NAME-}" ] && [ -r ${lib.escapeShellArg "${board.stateDir}/tokens"}/"$OMP_BOT_NAME" ]; then
+      export OMP_BOARD_TOKEN_FILE=${lib.escapeShellArg "${board.stateDir}/tokens"}/"$OMP_BOT_NAME"
+    fi
     ${askInboxArgs}if [ "''${OMP_BOT_NAME-}" = Lloyd ]; then
       exec ${omp}/bin/omp "$@" --config ${lloydConfig}
     fi
