@@ -8,14 +8,15 @@
 :root:not(#carly) .sf-chat-reader {
 	--carly-out: light-dark(#007aff, #0a84ff);
 	--carly-in: light-dark(color-mix(in srgb, var(--t1) 8%, var(--tv-bg)), color-mix(in srgb, var(--t1) 15%, var(--tv-bg)));
-	--carly-measure: min(76%, 560px);
+	--carly-measure: 960px;
+	--carly-bubble: 560px;
 	--carly-field: light-dark(rgb(255 255 255 / 46%), rgb(255 255 255 / 8%));
 	--carly-lift: 0 1px 1px light-dark(rgb(24 26 44 / 6%), rgb(0 0 0 / 40%)), 0 6px 16px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 25%)), 0 24px 56px -18px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 60%));
 	--frost-you-fill: transparent;
 	--frost-you-ink: #fff;
 	--frost-reply-fill: var(--carly-in);
 	--frost-reply-ink: var(--t1);
-	--omp-answer-max: var(--carly-measure);
+	--omp-answer-max: var(--carly-bubble);
 	--omp-answer-pad: 6px 12px 7px;
 	--omp-answer-radius: 18px;
 	--omp-answer-bg: var(--carly-in);
@@ -47,7 +48,7 @@
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.user'] {
 	position: relative;
 	align-self: flex-end;
-	max-width: var(--carly-measure);
+	max-width: var(--carly-bubble);
 	margin: 0 0 9px;
 	padding: 0;
 	border: 0;
@@ -107,7 +108,7 @@
 	--frost: none;
 	--frost-edge: 0 0 0 0 transparent;
 	align-self: flex-start;
-	max-width: var(--carly-measure);
+	max-width: var(--carly-bubble);
 	background: var(--carly-in);
 	color: var(--t1);
 }
@@ -349,7 +350,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	max-width: var(--carly-measure);
+	max-width: var(--carly-bubble);
 	margin: 0 0 10px;
 	padding: 7px 10px 8px 9px;
 	border: 0;
