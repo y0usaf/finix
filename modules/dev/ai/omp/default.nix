@@ -21,6 +21,7 @@
     "msg-timestamps.ts" = ./msg-timestamps.ts;
     "message-interrupts.ts" = ./message-interrupts.ts;
     "crest-reroute.ts" = ./crest-reroute.ts;
+    "subq.ts" = ./subq.ts;
     "tools.ts" = ./tools.ts;
     goldfish = ./goldfish;
     py-codemode = ./py-codemode;
@@ -638,6 +639,7 @@ in {
             "secrets/secrets.ts"
             "crest-auth.ts"
             "crest-reroute.ts"
+            "subq.ts"
             "optchat/extension.ts"
             "goldfish/goldfish.ts"
             "message-helper.ts"

@@ -1,22 +1,4 @@
 providers: 
-  subq: 
-    baseUrl: https://api.subq.ai/v1
-    apiKey: "!cat /home/y0usaf/Tokens/SUBQ_API_KEY.txt"
-    models: 
-      - api: openai-completions
-        contextWindow: 4194304
-        cost: 
-          cacheRead: 0.01
-          cacheWrite: 0
-          input: 0.1
-          output: 0.5
-        id: subq-savant-1.4
-        input: 
-          - text
-          - image
-        maxTokens: 131072
-        name: SubQ Savant 1.4
-        reasoning: true
   openrouter: 
     baseUrl: https://openrouter.ai/api/v1
     apiKey: OPENROUTER_API_KEY
