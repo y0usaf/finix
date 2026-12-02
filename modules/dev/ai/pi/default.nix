@@ -29,12 +29,12 @@ in {
       defaultThinkingLevel = "xhigh";
       ompThinkingLevel = "auto";
       advisorModel = lib.head advisorChain;
-      smolModel = flash;
-      judgeModel = flash;
+      judgeModel = neon;
       fallbackChains = {
         default = mainChain;
         advisor = lib.tail advisorChain;
         task = mainChain;
+        judge = mainChain;
       };
 
       enabledModels = [

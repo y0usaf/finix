@@ -619,7 +619,6 @@ in {
           modelRoles = {
             default = "${catalog.defaultProvider}/${catalog.defaultModel}";
             advisor = catalog.advisorModel;
-            smol = catalog.smolModel;
             judge = catalog.judgeModel;
             task = catalog.taskModel;
           };

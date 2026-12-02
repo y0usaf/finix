@@ -908,7 +908,6 @@
       modelRoles:
         advisor: ${catalog.advisorModel}
         default: ${catalog.defaultProvider}/${catalog.defaultModel}
-        smol: ${catalog.smolModel}
         judge: ${catalog.judgeModel}
         task: ${catalog.taskModel}
       retry:
