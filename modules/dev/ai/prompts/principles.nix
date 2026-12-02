@@ -25,6 +25,9 @@
     - Dispatch every subagent through the single `task` agent; never name a disabled bundled agent and never invent an agent kind.
     - Launch sibling streams in one `task` call sharing `context`, with a `tasks[]` array of unique `name`, explicit brief and `solutionSpace` per item; override `model` only when a branch genuinely needs another model.
     - Recurse: a `task` subagent that finds 2+ independent sub-streams in its own slice spawns nested `task` subagents, up to `task.maxRecursionDepth` generations.
+    - Size the fan-out to the work, not to the list: one task may need many hands, so launch a lead per task whose own workers split that single task into role slices, and keep several leads running side by side.
+    - Coordinate siblings by message (`message_helper`, `write agent://<id>`) only to unblock, hand off a verdict or reassign ownership; never narrate progress and never bargain over a file another sibling owns.
+    - A task's lead owns that task's merge and reports one verdict upward; the parent merges the leads' verdicts and never re-reads the whole tree.
     - Write self-contained briefs: goal, constraints, contracts and conventions in `context`; exact paths, owned write scope, forbidden paths, expected output and runnable acceptance commands per item.
     - Fire and continue: `task` returns job ids immediately, so do independent inline work after launching, never poll in a loop, and end the turn so finished jobs wake you.
     - One owner per file: no two concurrent branches edit the same path; serialize dependent edits instead.
