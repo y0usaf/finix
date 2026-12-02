@@ -22,13 +22,13 @@ Every finix host boots with a tmpfs root: only paths on the persistence allowlis
 nh os switch                                                          # build this host with iets and switch
 nh os switch --dry                                                    # build and diff without switching
 NH_BUILD_BACKEND=nix nh os switch                                     # evaluate with nix instead of iets
-nh os switch --impure "git+file://$HOME/finix?rev=$(git -C ~/finix rev-parse HEAD)"  # switch a committed rev only
+nh os switch "git+file://$HOME/finix?rev=$(git -C ~/finix rev-parse HEAD)"  # switch a committed rev only
 ship [REPO] [--input NAME]                                            # check, push, bump .luin/pins.lock.json, switch committed rev, push finix
 luin-pin update [NAME]                                                # update pins in .luin/pins.lock.json
 nix build --no-link -f default.nix nixosConfigurations.y0usaf-desktop.config.system.build.toplevel
-nix flake check --impure                                              # builds every host, plus strictix and e2e checks
-nix run --impure .#lint                                               # strictix lint; `nix run --impure .#lint -- fix` applies fixes
-nix fmt --impure -- .                                                 # alejandra
+nix flake check                                              # builds every host, plus strictix and e2e checks
+nix run .#lint                                               # strictix lint; `nix run .#lint -- fix` applies fixes
+nix fmt -- .                                                 # alejandra
 ```
 
 `nh` is configured via `NH_FILE` and `NH_ATTRP` from `modules/tools/nh.nix` and patched to build through `iets` by default. Plain `nh os switch` evaluates the working tree (`~/finix/default.nix`) and ignores `-H` in file mode; pass `-f ~/finix/default.nix nixosConfigurations.<host>` to target another host, or use `ship` / `git+file://...?rev=...` when you want a committed revision only. Build with `--no-link` so no `result` link lands in the repo.
@@ -47,8 +47,8 @@ It takes over the screen like `tomoe` does, and `tomoe` starts the daily one aga
 Other machines:
 
 ```sh
-nix run --impure .#finix-server-persistent-deploy -- [host] [test|boot|switch]   # default: server, test
-nix run --impure .#finix-frame-deploy -- [host]                                  # default: frame-nixos.home
+nix run .#finix-server-persistent-deploy -- [host] [test|boot|switch]   # default: server, test
+nix run .#finix-frame-deploy -- [host]                                  # default: frame-nixos.home
 ```
 
 The Frame deploy needs qemu aarch64 binfmt registered and the Frame booted from its shared pool; it says which is missing.
@@ -57,16 +57,15 @@ The Frame deploy needs qemu aarch64 binfmt registered and the Frame booted from 
 
 | Command | Does |
 | --- | --- |
-| `nix run --impure .#drift -- HOST [OTHER]` | list a host's packages, services and persisted paths, or diff two hosts |
-| `nix run --impure .#p4g-setup -- prepare\|status\|install\|disable` | install or remove the Persona 4 Golden mod pack |
-| `nix run --impure .#omp-box-selftest` | test the omp-box microVM |
-| `nix run --impure .#glsl-gate -- ORIGINAL GENERATED` | check two GLSL files are the same program |
+| `nix run .#drift -- HOST [OTHER]` | list a host's packages, services and persisted paths, or diff two hosts |
+| `nix run .#p4g-setup -- prepare\|status\|install\|disable` | install or remove the Persona 4 Golden mod pack |
+| `nix run .#omp-box-selftest` | test the omp-box microVM |
+| `nix run .#glsl-gate -- ORIGINAL GENERATED` | check two GLSL files are the same program |
 
 ## Dependencies
 
 - Nix (with flakes enabled for the thin `flake.nix` shim).
 - SSH access to y0usaf's private GitHub repos (several inputs are `git+ssh`).
-- Local checkouts under `~/dev/developing/`: `tern-script`, `boar-rs`, `omp-bot`, `tern-ekko`, `tern-ozette` and `tern-scratch` are `git+file` inputs.
 
 The main inputs are nixpkgs, finix, [manzil](https://github.com/y0usaf/manzil) (writes the user's home files), [strictix](https://github.com/y0usaf/strictix) (lint) and nix-on-droid. `.luin/pins.lock.json` lists the rest.
 

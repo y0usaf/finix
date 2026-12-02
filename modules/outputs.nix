@@ -487,12 +487,8 @@ inputs: let
     modules = [./hosts/android-phone/nix-on-droid.nix];
   };
 
-  evalMemo = lib.foldl' (acc: host: acc // host.config.system.build.evalMemo or {}) {} (lib.attrValues hosts);
-
   lint = import ./lint.nix {inherit inputs inputPackages lib pkgs hosts droid;};
 in {
-  inherit evalMemo;
-
   nixosConfigurations = hosts;
 
   nixOnDroidConfigurations.default = droid;
@@ -528,16 +524,6 @@ in {
   checks.${system} =
     lib.mapAttrs' (name: host: lib.nameValuePair name host.config.system.build.toplevel) hosts
     // {
-      eval-memo = let
-        file = ../locks/eval-memo.json;
-        recorded =
-          if builtins.pathExists file
-          then builtins.fromJSON (builtins.readFile file)
-          else {};
-        fresh = builtins.fromJSON (builtins.unsafeDiscardStringContext (builtins.toJSON evalMemo));
-      in
-        lib.warnIf (recorded != fresh) "locks/eval-memo.json differs from a fresh eval; evals fall back to the full tomoe-stable config until it is refreshed: nix eval --impure --json -f ~/finix/default.nix evalMemo > ~/finix/locks/eval-memo.json"
-        (pkgs.runCommand "eval-memo-check" {} "touch $out");
       strictix = lint.check;
       omp-message-helper-e2e = ompMessageHelperE2e;
       optchat-zoom-e2e = optchatZoomE2e;

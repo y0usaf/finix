@@ -121,7 +121,7 @@
             switch_and_push_finix() {
               local finix_rev
               finix_rev=$(git -C "$finix" rev-parse HEAD)
-              nh os switch --impure "git+file://$finix?rev=$finix_rev" 9>&-
+              nh os switch "git+file://$finix?rev=$finix_rev" 9>&-
               for remote in $remotes; do
                 git -C "$finix" push "$remote" HEAD 9>&- || die "cannot push $finix to $remote"
               done
@@ -164,10 +164,10 @@
             fi
 
             if [ -f "$repo/.luin/pins.lock.json" ] && [ -f "$repo/default.nix" ]; then
-              sys=$(nix eval --raw --impure --expr builtins.currentSystem)
-              if nix eval --impure -f "$repo" --apply "x: x ? checks && x.checks ? $sys" 2>/dev/null | grep -qx true; then
+              sys=$(nix config show system)
+              if nix eval -f "$repo" --apply "x: x ? checks && x.checks ? $sys" 2>/dev/null | grep -qx true; then
                 echo "ship: nix build checks $repo" >&2
-                nix build --impure --no-link -f "$repo" "checks.$sys"
+                nix build --no-link -f "$repo" "checks.$sys"
               fi
             elif [ -f "$repo/flake.nix" ]; then
               echo "ship: nix flake check $repo" >&2
@@ -197,10 +197,7 @@
             if git -C "$finix" diff --quiet -- .luin/pins.lock.json; then
               echo "ship: .luin/pins.lock.json already pins $input at $rev" >&2
             else
-              echo "ship: refresh locks/eval-memo.json" >&2
-              memo=$(nix eval --impure --json -f "$finix/default.nix" evalMemo 9>&-) || die "evalMemo failed to evaluate"
-              printf '%s\n' "$memo" | jq --indent 2 . >"$finix/locks/eval-memo.json"
-              git -C "$finix" commit -q -m "bump $input: $subject" -- .luin/pins.lock.json locks/eval-memo.json 9>&-
+              git -C "$finix" commit -q -m "bump $input: $subject" -- .luin/pins.lock.json 9>&-
             fi
 
             switch_and_push_finix

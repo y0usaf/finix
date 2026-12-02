@@ -16,8 +16,13 @@
     (url "github:lambda-symbolics/autolith")
     (exclude-follow nixpkgs)
   )
+  (input pi-rs
+    (url "git+ssh://git@github.com/y0usaf/pi-rs.git?rev=720b70cfcee3f374c943d4f493e9116b4b80adc1")
+    (type fetch)
+  )
   (input boar-rs
     (url "git+ssh://git@github.com/y0usaf/boar-rs.git?rev=00902d9e90c0c7525f5e3b862d48a75fa2ba5184")
+    (follows (pi-rs "pi-rs"))
   )
   (input bolo
     (url "git+ssh://git@github.com/y0usaf/bolo.git")
@@ -191,12 +196,12 @@
     (url "github:y0usaf/tomoe")
   )
   (input tomoe-stable
-    (url "github:y0usaf/finix/add5ffdbe6984292ba26bbf5fea0828ba3e354cb")
+    (url "github:y0usaf/finix/0c5ac6ce47499b131a76add93fbad6eaece58977")
     (follows (tomoe "tomoe-stable--tomoe"))
     (exclude-follow nixpkgs)
   )
   (input tomoe-stable--tomoe
-    (url "github:y0usaf/tomoe/259c8ac4be5bc9d598ea8f8a2bbf38559327d7ad")
+    (url "github:y0usaf/tomoe/fb1e1dc352d414e0f761c144bddee6353b97bb01")
     (exclude-follow nixpkgs)
   )
 )
