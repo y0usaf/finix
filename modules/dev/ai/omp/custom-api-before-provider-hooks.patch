@@ -1,0 +1,57 @@
+diff --git a/packages/ai/src/stream.ts b/packages/ai/src/stream.ts
+--- a/packages/ai/src/stream.ts
++++ b/packages/ai/src/stream.ts
+@@ -456,6 +456,12 @@
+ 	) as OptionsForApi<TApi>;
+ 	assertExplicitOpenAIResponsesPromptCacheSupport(model, requestOptions);
+ 
++	// Check custom API registry first (extension-provided APIs like "vertex-claude-api")
++	const customApiProvider = getCustomApi(model.api);
++	if (customApiProvider) {
++		return customApiProvider.stream(model, context, { ...requestOptions, waitForTerminalDrain: limited });
++	}
++
+ 	// A provider hook owns every request to the provider, ahead of api-level dispatch.
+ 	const hooks = getProviderHooks(model.provider);
+ 	if (hooks?.stream) {
+@@ -467,12 +473,6 @@
+ 		});
+ 	}
+ 
+-	// Check custom API registry first (extension-provided APIs like "vertex-claude-api")
+-	const customApiProvider = getCustomApi(model.api);
+-	if (customApiProvider) {
+-		return customApiProvider.stream(model, context, { ...requestOptions, waitForTerminalDrain: limited });
+-	}
+-
+ 	if (model.provider === "gitlab-duo") {
+ 		const apiKey = requestOptions.apiKey || getEnvApiKey(model.provider);
+ 		if (!apiKey) {
+@@ -1046,13 +1046,6 @@
+ 		);
+ 	}
+ 
+-	// A hooked provider keeps its api's option mapping; stream() then hands the request to the hook.
+-	if (getProviderHooks(model.provider)?.stream) {
+-		const providerModel = getProviderDefinition(model.provider)?.prepareModel?.(model) ?? model;
+-		const apiKey = typeof requestOptions.apiKey === "string" ? requestOptions.apiKey : getEnvApiKey(model.provider);
+-		return stream(providerModel, context, mapOptionsForApi(providerModel, requestOptions, apiKey));
+-	}
+-
+ 	// Check custom API registry (extension-provided APIs)
+ 	const customApiProvider = getCustomApi(model.api);
+ 	if (customApiProvider) {
+@@ -1063,6 +1056,13 @@
+ 		);
+ 	}
+ 
++	// A hooked provider keeps its api's option mapping; stream() then hands the request to the hook.
++	if (getProviderHooks(model.provider)?.stream) {
++		const providerModel = getProviderDefinition(model.provider)?.prepareModel?.(model) ?? model;
++		const apiKey = typeof requestOptions.apiKey === "string" ? requestOptions.apiKey : getEnvApiKey(model.provider);
++		return stream(providerModel, context, mapOptionsForApi(providerModel, requestOptions, apiKey));
++	}
++
+ 	// Vertex AI uses Application Default Credentials, not API keys
+ 	if (model.api === "google-vertex") {
+ 		const providerOptions = mapOptionsForApi(model, requestOptions, undefined);

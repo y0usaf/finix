@@ -32,6 +32,7 @@ inputs: let
         ./dev/ai/omp/eval-read-images.patch
         ./dev/ai/omp/extension-call-tool.patch
         ./dev/ai/omp/eval-tool-bridge-registry.patch
+        ./dev/ai/omp/custom-api-before-provider-hooks.patch
       ];
     postPatch =
       (old.postPatch or "")
