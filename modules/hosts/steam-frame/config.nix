@@ -11,7 +11,6 @@
     ./audio.nix
     ./bolo.nix
     ./mado.nix
-    ./omarchy.nix
     ./beat-saber.nix
   ];
 
@@ -42,9 +41,7 @@
       framecorder.enable = true;
       framecolor.enable = true;
       beatSaber.mods = ["SongCore" "BeatSaverDownloader"];
-      session.fhsPackages = [pkgs.stremio-linux-shell];
     };
-    nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "stremio-linux-shell";
 
     environment = {
       systemPackages = [pkgs.neovim];
