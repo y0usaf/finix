@@ -12,7 +12,7 @@
   cheapDeepseek.compat.vercelGatewayRouting.order = ["wafer" "morph" "runware"];
   defaultProvider = "antigravity-cli";
   defaultModel = "gemini-4-neon";
-  taskModel = "antigravity-cli/gemini-4-neon";
+  taskModel = flash;
   fastFlash = "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1017-fast";
   neon = "antigravity-cli/gemini-4-neon";
   agyOpus = "antigravity-cli/claude-opus-5-5";
