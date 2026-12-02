@@ -27,6 +27,7 @@
     py-codemode = ./py-codemode;
     "message-helper.ts" = ./message-helper.ts;
     "chat-look.ts" = ./chat-look.ts;
+    "board.ts" = config.user.dev.ompBoard.extension;
     "box-commands.ts" = generators.sourceFile "box-commands.ts" (generators.ts.render (({
         Boolean,
         Bun,
@@ -642,6 +643,7 @@ in {
             "optchat/extension.ts"
             "goldfish/goldfish.ts"
             "message-helper.ts"
+            "board.ts"
             "ablit-system.ts"
             "tools.ts"
             "py-codemode/extension.ts"

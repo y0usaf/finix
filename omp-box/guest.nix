@@ -419,6 +419,7 @@ in {
       enable = true;
       settings.PermitRootLogin = "no";
       settings.PasswordAuthentication = false;
+      settings.SetEnv = "OMP_BOARD_TCP=10.0.2.2:${toString ompBox.boardPort}";
       authorizedKeysFiles = ["/etc/ssh/omp-box/authorized_keys"];
     };
   };
@@ -575,6 +576,20 @@ in {
             else
               echo "omp-logins: cannot install $src for ${loginUser}" >&2
             fi
+            # Each bot's board token, read from the auth share only by root and written by the bot itself, so a
+            # bot's token is never a file another box user can read.
+            ${lib.concatMapStringsSep "\n" (bot: ''
+                src=/etc/ssh/omp-box/board-${bot.user}
+                if [ ! -r "$src" ]; then
+                  echo "omp-logins: $src is not in the auth share, so ${bot.name} has no board token" >&2
+                elif ${pkgs.util-linux}/bin/runuser -u ${bot.user} -- ${pkgs.coreutils}/bin/install -d -m 700 /home/${bot.user}/.config /home/${bot.user}/.config/omp-board &&
+                  ${pkgs.util-linux}/bin/runuser -u ${bot.user} -- ${pkgs.bash}/bin/sh -c "umask 077; cat > /home/${bot.user}/.config/omp-board/token.new && chmod 400 /home/${bot.user}/.config/omp-board/token.new && mv -f /home/${bot.user}/.config/omp-board/token.new /home/${bot.user}/.config/omp-board/token" <"$src"; then
+                  echo "omp-logins: installed the board token for ${bot.name}"
+                else
+                  echo "omp-logins: cannot install the board token for ${bot.name}" >&2
+                fi
+              '')
+              bots}
           '';
         };
         omp-shares = {

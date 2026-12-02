@@ -8,6 +8,51 @@
 }: let
   userName = config.user.name;
   home = config.user.homeDirectory;
+  board = config.user.dev.ompBoard;
+  boardIdentities =
+    [
+      {
+        bot = userName;
+        root = true;
+      }
+      {
+        bot = "omp-bot-auto";
+        root = true;
+      }
+    ]
+    ++ map (bot: {
+      inherit bot;
+      root = false;
+    }) board.boxedBots;
+  boardEmit = lib.concatMapStrings (entry: ''
+    emit ${lib.escapeShellArg entry.bot} ${if entry.root then "1" else "0"}
+  '') boardIdentities;
+  boardTokens = pkgs.writeShellScript "omp-board-tokens" ''
+    set -eu
+    export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.jq]}
+    umask 077
+    state=${lib.escapeShellArg board.stateDir}
+    install -d -m 700 "$state" "$state/tokens"
+    entries=$(mktemp)
+    trap 'rm -f "$entries"' EXIT
+    emit() {
+      bot=$1
+      file=$state/tokens/$bot
+      [ -s "$file" ] || head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' >"$file"
+      chmod 600 "$file"
+      sum=$(sha256sum "$file" | cut -d' ' -f1)
+      if [ "$2" = 1 ]; then
+        jq -n --arg bot "$bot" --arg sum "$sum" '{bot: $bot, sha256: $sum, may_root: true, read: ["*"], write: ["*"]}' >>"$entries"
+      else
+        jq -n --arg bot "$bot" --arg sum "$sum" --arg own "bot/$bot" '{bot: $bot, sha256: $sum, may_root: false, read: ["*"], write: [$own, "swarm"]}' >>"$entries"
+      fi
+    }
+    ${boardEmit}
+    jq -s '{bots: map(.bot), tokens: .}' "$entries" >"$state/tokens.json.tmp"
+    mv -f "$state/tokens.json.tmp" "$state/tokens.json"
+    install -d -m 700 ${lib.escapeShellArg "${home}/.config/omp-board"}
+    install -m 600 "$state/tokens/${userName}" ${lib.escapeShellArg "${home}/.config/omp-board/token"}
+  '';
   inherit (inputPackages.oh-my-pi) omp;
   lloydConfig = pkgs.writeText "lloyd-advisor.yml" (lib.generators.toYAML {} {advisor.enabled = true;});
   askInboxBots = ["Lloyd"];
@@ -103,12 +148,73 @@
     PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${pkgs.python3}/bin/python3 ${src}/bin/omp-bot-auto "$@"
   '';
   ompBotBoxExec = command "omp-bot-box-exec";
+  ompBoard = command "omp-board";
+  ompBoardd = command "omp-boardd";
 in {
-  user.persist = {
-    directories = [".local/state/omp-bot"];
+  options.user.dev.ompBoard = {
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 9410;
+      description = "Loopback TCP port omp-boardd answers on, which the box reaches at 10.0.2.2.";
+    };
+    stateDir = lib.mkOption {
+      type = lib.types.str;
+      default = "${home}/.local/state/omp-board";
+      description = "Persistent directory holding board.db, the tokens, and the generated ACL config.";
+    };
+    socket = lib.mkOption {
+      type = lib.types.str;
+      default = "${config.user.runtimeDir}/omp-board/board.sock";
+      description = "Unix socket omp-boardd listens on for clients on this host.";
+    };
+    boxedBots = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = "Bots the box runs: each gets its own token, read access to every topic, and no may_root.";
+    };
+    extension = lib.mkOption {
+      type = lib.types.str;
+      default = "${src}/omp/board.ts";
+      description = "The OMP board extension the pinned omp-bot ships.";
+    };
+  };
+
+  config = {
+    user.persist = {
+    directories = [
+      ".local/state/omp-bot"
+      ".local/state/omp-board"
+      ".config/omp-board"
+    ];
     directorySources = [persistPaths];
   };
-  finix.persistence.homeServices = ["omp-bot-auto"];
+  finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd"];
+  finit.tasks.omp-board-tokens = {
+    description = "generate omp board tokens, ACLs, and per-bot token files";
+    user = userName;
+    group = "users";
+    log = true;
+    conditions = lib.optional (config.finix.persistence.homeCondition != null) config.finix.persistence.homeCondition;
+    environment.HOME = home;
+    command = "${boardTokens}";
+  };
+  finit.services.omp-boardd = {
+    description = "omp universal coordination board";
+    user = userName;
+    group = "users";
+    reload-signal = "HUP";
+    respawn = true;
+    log = true;
+    conditions = [
+      config.user.runtimeDirReady
+      "task/omp-board-tokens/success"
+    ];
+    environment = {
+      HOME = home;
+      XDG_RUNTIME_DIR = config.user.runtimeDir;
+    };
+    command = "${ompBoardd}/bin/omp-boardd --dir ${lib.escapeShellArg board.stateDir} --sock ${lib.escapeShellArg board.socket} --tcp 127.0.0.1:${toString board.port} --config ${lib.escapeShellArg "${board.stateDir}/tokens.json"}";
+  };
   finit.services.omp-bot-auto = {
     description = "omp-bot-auto scheduler daemon";
     user = userName;
@@ -116,11 +222,16 @@ in {
     reload-signal = "none";
     respawn = true;
     log = true;
-    conditions = ["net/lo/up" config.user.runtimeDirReady];
+    conditions = [
+      "net/lo/up"
+      config.user.runtimeDirReady
+      "task/omp-board-tokens/success"
+    ];
     environment = {
       HOME = home;
       XDG_RUNTIME_DIR = config.user.runtimeDir;
       OMP_BOT_STATE = "${home}/.local/state/omp-bot";
+      OMP_BOARD_TOKEN_FILE = "${board.stateDir}/tokens/omp-bot-auto";
     };
     command = "${ompBotAuto}/bin/omp-bot-auto daemon";
   };
@@ -131,6 +242,7 @@ in {
     ompBotBoxExec
     (command "omp-bot-ctl")
     (command "omp-bot-msg")
+    ompBoard
     pkgs.age
     pkgs.gnutar
   ];
@@ -152,5 +264,6 @@ in {
       : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
     '';
     ".config/tern/plugins/omp-bot.path".text = "${src}/tern\n";
+  };
   };
 }

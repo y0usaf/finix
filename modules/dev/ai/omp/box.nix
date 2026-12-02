@@ -704,6 +704,7 @@
     optchat = "${./optchat}";
     secrets = "${./secrets}";
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
+    "board.ts" = config.user.dev.ompBoard.extension;
   };
   inBox = name: "${seedMount}/current/ext/${name}";
   mkAblitBin = {
@@ -768,6 +769,7 @@
     "${inBox "heartbeat.ts"}"
     "${inBox "pi-donsetch"}"
     "${inBox "secrets"}/secrets.ts"
+    "${inBox "board.ts"}"
     optchatExtension
   ];
   files = {
@@ -1006,6 +1008,7 @@
     guest = flakeInputs.nixpkgs.lib.nixosSystem {
       specialArgs.ompBox = {
         inherit user port seedMount bots;
+        boardPort = config.user.dev.ompBoard.port;
         logins = "cubot";
         seedDir = "${state}/seed";
         metaDir = "${state}/meta";
@@ -1151,6 +1154,18 @@
       # Only the bot reads this copy, and what is in it is tokens and live CLI sessions: the guest unpacks it as
       # itself, so its modes have to be the owner's alone.
       chmod -R go-rwx ${state}/auth/logins
+      # Each boxed bot's board token, which the guest installs in that bot's home at boot: the shared copy stays
+      # unreadable to every bot user, and root in the box hands it over (see omp-logins in omp-box/guest.nix).
+      ${lib.concatMapStringsSep "\n" (bot: ''
+          boardToken=${lib.escapeShellArg "${config.user.dev.ompBoard.stateDir}/tokens/${bot.name}"}
+          if [ -r "$boardToken" ]; then
+            install -m 400 "$boardToken" ${state}/auth/board-${bot.user}
+          else
+            rm -f ${state}/auth/board-${bot.user}
+            echo "omp-box: no board token for ${bot.name}, so ${bot.name} has no board access this boot" >&2
+          fi
+        '')
+        bots}
       # Sweep's own folder: the user drops a Firefox logins export into inbox/, and the bot works beside it. Nothing
       # else on this machine writes there, and no other box user can reach it.
       install -d -m 700 ${home}/sweep-workbench ${home}/sweep-workbench/inbox
@@ -1462,6 +1477,10 @@ in {
   };
   config = {
     user.persist.directories = [".local/state/omp-box"];
+    user.dev.ompBoard.boxedBots = map (bot: bot.name) bots;
+    user.dev.ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (_: {
+      ports = [config.user.dev.ompBoard.port];
+    });
     finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"];
     environment.systemPackages = [pkg];
     system.build.ompBoxRunner = box.runner;
@@ -1581,7 +1600,9 @@ in {
     finit.services.omp-box = {
       description = "omp NixOS microVM";
       inherit user;
-      conditions = lib.optional (config.finit.tasks ? modprobe) "task/modprobe/success";
+      conditions =
+        lib.optional (config.finit.tasks ? modprobe) "task/modprobe/success"
+        ++ lib.optional (config.finit.tasks ? omp-board-tokens) "task/omp-board-tokens/success";
       reload-signal = "none";
       respawn = true;
       log = true;
