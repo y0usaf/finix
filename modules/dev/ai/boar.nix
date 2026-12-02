@@ -24,7 +24,7 @@
         };
         defaultProvider = "fusion";
         defaultModel = "opus-sol";
-        defaultThinkingLevel = "xhigh";
+        defaultThinkingLevel = "auto";
         fallbackProvider = "openai-codex";
         fallbackModel = "gpt-6.1-sol";
         messages.whenBusy = "steer";
