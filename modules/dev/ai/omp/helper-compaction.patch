@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/task/executor.ts b/packages/coding-agent/src/task/executor.ts
-index f35df59b18..f6b8141ca4 100644
+index ec4c9ac..62bd9bb 100644
 --- a/packages/coding-agent/src/task/executor.ts
 +++ b/packages/coding-agent/src/task/executor.ts
-@@ -1408,6 +1408,7 @@ export function createSubagentSettings(
+@@ -1454,6 +1454,7 @@ export function createSubagentSettings(
  			// that has no counterpart here, so inheriting `false` left hours-long
  			// worker runs sailing past the configured threshold until the provider
  			// rejected the context (#13211). A per-spawn override still wins.

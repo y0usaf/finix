@@ -92,10 +92,10 @@ index 8a69bf3..ba823de 100644
  
  	/** Whether Tern renders the UI natively (reactive; false until started). */
 diff --git a/packages/coding-agent/src/ui/transcript/tool-block.tsx b/packages/coding-agent/src/ui/transcript/tool-block.tsx
-index 6cfb7ec..8b3a53e 100644
+index 9718acc..cf3d647 100644
 --- a/packages/coding-agent/src/ui/transcript/tool-block.tsx
 +++ b/packages/coding-agent/src/ui/transcript/tool-block.tsx
-@@ -472,7 +472,10 @@ export class ToolCall {
+@@ -524,7 +524,10 @@ export class ToolCall {
  			presentation: () => {
  				const presentation = this.#presentation();
  				// A concise row the user unfolds (Ctrl+O, or natively) opens into its full card.
@@ -107,7 +107,7 @@ index 6cfb7ec..8b3a53e 100644
  				return presentation;
  			},
  			activity: () => this.activity(),
-@@ -707,7 +710,7 @@ export function toolNodeProps(input: ToolNodeInput): ToolNodeProps {
+@@ -779,7 +782,7 @@ export function toolNodeProps(input: ToolNodeInput): ToolNodeProps {
  						target: head?.target,
  						targetKind: head?.targetKind,
  					}),

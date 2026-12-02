@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/session/session-maintenance.ts b/packages/coding-agent/src/session/session-maintenance.ts
-index 502b6f3797..cbc1706e8e 100644
+index a603559..288520b 100644
 --- a/packages/coding-agent/src/session/session-maintenance.ts
 +++ b/packages/coding-agent/src/session/session-maintenance.ts
-@@ -4920,13 +4920,13 @@ export class SessionMaintenance {
+@@ -4956,13 +4956,13 @@ export class SessionMaintenance {
  			replayedReasoningShift =
  				tokenizer.replayedReasoningTokens(retained) - this.#tokenizer.replayedReasoningTokens(retained);
  		}

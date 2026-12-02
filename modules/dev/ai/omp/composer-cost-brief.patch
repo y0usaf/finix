@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/ui/status/composer-facts.tsx b/packages/coding-agent/src/ui/status/composer-facts.tsx
-index f263ad2b3e..e8844c1ea7 100644
+index ea9688b..0d6ca2e 100644
 --- a/packages/coding-agent/src/ui/status/composer-facts.tsx
 +++ b/packages/coding-agent/src/ui/status/composer-facts.tsx
-@@ -225,12 +225,13 @@ export function composerFacts(props: {
+@@ -228,12 +228,13 @@ export function composerFacts(props: {
  		};
  	});
  	// The session's spend (a Nerd Font subscription marker in it travels as an `icon` span).
@@ -17,7 +17,7 @@ index f263ad2b3e..e8844c1ea7 100644
  
  	// The composer shows effort in its own chip; keep the user's other model options (`showProvider`, `display`).
  	const modelView = computed(() => {
-@@ -291,9 +292,9 @@ export function composerFacts(props: {
+@@ -294,9 +295,9 @@ export function composerFacts(props: {
  				key="usage"
  				role="omp.composer.usage"
  				text={cost}

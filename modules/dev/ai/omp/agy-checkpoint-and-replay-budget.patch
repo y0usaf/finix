@@ -1,8 +1,8 @@
 diff --git a/packages/ai/src/providers/antigravity-cli/host.ts b/packages/ai/src/providers/antigravity-cli/host.ts
-index e0301e18bb..724ff4d21e 100644
+index 3032fb6..94819ac 100644
 --- a/packages/ai/src/providers/antigravity-cli/host.ts
 +++ b/packages/ai/src/providers/antigravity-cli/host.ts
-@@ -295,8 +295,10 @@ export class AgyHost implements ProviderSessionState {
+@@ -304,8 +304,10 @@ export class AgyHost implements ProviderSessionState {
  				let forkId: string | undefined;
  				try {
  					forkId = forkConversation(this.#geminiDir, plan.conversationId, plan.checkpoint, plan.digest);
@@ -16,7 +16,7 @@ index e0301e18bb..724ff4d21e 100644
  				if (forkId) {
  					this.#ownedConversations.add(forkId);
 diff --git a/packages/ai/src/providers/antigravity-cli/reconcile.ts b/packages/ai/src/providers/antigravity-cli/reconcile.ts
-index eb44d9f6ea..1bbc3f73b2 100644
+index eb44d9f..9ce9d00 100644
 --- a/packages/ai/src/providers/antigravity-cli/reconcile.ts
 +++ b/packages/ai/src/providers/antigravity-cli/reconcile.ts
 @@ -83,48 +83,110 @@ export function transcriptDigest(messages: readonly Message[]): string {
@@ -139,7 +139,11 @@ index eb44d9f6ea..1bbc3f73b2 100644
 +				used += firstRendered.bytes;
 +				floor = 1;
 +			}
-+		}
+ 		}
+-		blocks.push({ type: "text", text: "</conversation-checkpoint>" });
+-	}
+-	for (const message of replay.slice(split)) {
+-		if (isInputMessage(message)) blocks.push(...inputBlocks(message));
 +		for (let i = split - 1; i >= floor; i--) {
 +			const rendered = replayMessageBlocks(replay[i]!);
 +			if (used + rendered.bytes > historyBudget) {
@@ -148,11 +152,7 @@ index eb44d9f6ea..1bbc3f73b2 100644
 +			}
 +			kept.push(rendered.blocks);
 +			used += rendered.bytes;
- 		}
--		blocks.push({ type: "text", text: "</conversation-checkpoint>" });
--	}
--	for (const message of replay.slice(split)) {
--		if (isInputMessage(message)) blocks.push(...inputBlocks(message));
++		}
 +		blocks.push({ type: "text", text: header });
 +		if (pinnedFirst) blocks.push(...pinnedFirst);
 +		if (omitted > 0) {

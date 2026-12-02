@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/src/utils/clipboard.ts b/packages/coding-agent/src/utils/clipboard.ts
-index 0295df20cf..4f8c4cdb48 100644
+index c0e053d..8f71e62 100644
 --- a/packages/coding-agent/src/utils/clipboard.ts
 +++ b/packages/coding-agent/src/utils/clipboard.ts
 @@ -6,13 +6,20 @@ import {
@@ -42,7 +42,7 @@ index 0295df20cf..4f8c4cdb48 100644
  	} catch {
  		// Ignore — clipboard copy is best-effort
  	} finally {
-@@ -409,8 +416,13 @@ export async function readImageFromClipboard(): Promise<ClipboardImage | null> {
+@@ -396,8 +403,13 @@ export async function readImageFromClipboard(): Promise<ClipboardImage | null> {
  				const data = await spawnCapture(["wl-paste", "--type", mimeType], { encoding: "bytes" });
  				if (data.byteLength > 0) return { data, mimeType };
  			}
@@ -58,7 +58,7 @@ index 0295df20cf..4f8c4cdb48 100644
  		}
  	}
  
-@@ -418,8 +430,18 @@ export async function readImageFromClipboard(): Promise<ClipboardImage | null> {
+@@ -405,8 +417,18 @@ export async function readImageFromClipboard(): Promise<ClipboardImage | null> {
  		return null;
  	}
  

@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/src/extensibility/extensions/runner.ts b/packages/coding-agent/src/extensibility/extensions/runner.ts
-index a4c59be..4260d2b 100644
+index ad0b09b..f5c7ee9 100644
 --- a/packages/coding-agent/src/extensibility/extensions/runner.ts
 +++ b/packages/coding-agent/src/extensibility/extensions/runner.ts
 @@ -10,6 +10,7 @@ import {
@@ -10,7 +10,7 @@ index a4c59be..4260d2b 100644
  } from "@oh-my-pi/pi-agent-core";
  import type {
  	AssistantMessage,
-@@ -776,6 +777,14 @@ export class ExtensionRunner {
+@@ -836,6 +837,14 @@ export class ExtensionRunner {
  		this.#nativeToolResolver = resolve;
  	}
  
@@ -25,7 +25,7 @@ index a4c59be..4260d2b 100644
  	setToolCallPreflight(preflight: ToolCallPreflight | undefined): void {
  		this.#toolCallPreflight = preflight;
  	}
-@@ -851,6 +860,36 @@ export class ExtensionRunner {
+@@ -923,6 +932,36 @@ export class ExtensionRunner {
  		)) as AgentToolResult<TDetails>;
  	}
  
@@ -62,7 +62,7 @@ index a4c59be..4260d2b 100644
  	constructor(
  		private readonly extensions: Extension[],
  		private readonly runtime: ExtensionRuntime,
-@@ -1880,6 +1919,18 @@ export class ExtensionRunner {
+@@ -2226,6 +2265,18 @@ export class ExtensionRunner {
  								callerContext: delegation.context,
  							})
  					: undefined,
@@ -82,10 +82,10 @@ index a4c59be..4260d2b 100644
  	}
  
 diff --git a/packages/coding-agent/src/extensibility/extensions/types.ts b/packages/coding-agent/src/extensibility/extensions/types.ts
-index b916b5e..292bf12 100644
+index 468f27b..76808b4 100644
 --- a/packages/coding-agent/src/extensibility/extensions/types.ts
 +++ b/packages/coding-agent/src/extensibility/extensions/types.ts
-@@ -927,6 +927,12 @@ export interface ExtensionContext {
+@@ -1001,6 +1001,12 @@ export interface ExtensionContext {
  		options?: { signal?: AbortSignal; onUpdate?: AgentToolUpdateCallback<TDetails> },
  	): Promise<AgentToolResult<TDetails>>;
  
@@ -99,10 +99,10 @@ index b916b5e..292bf12 100644
  	 * Whether project-local inputs for the current working directory (extensions, settings,
  	 * skills, resources) are trusted. Upstream `@earendil-works/pi-coding-agent` (>=0.79) asks the
 diff --git a/packages/coding-agent/src/sdk.ts b/packages/coding-agent/src/sdk.ts
-index 8ed2517..3811587 100644
+index 1c03290..1809877 100644
 --- a/packages/coding-agent/src/sdk.ts
 +++ b/packages/coding-agent/src/sdk.ts
-@@ -4025,6 +4025,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
+@@ -4181,6 +4181,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
  		for (const tool of toolRegistry.values()) {
  			toolRegistry.set(tool.name, new ExtensionToolWrapper(tool, extensionRunner));
  		}

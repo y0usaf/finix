@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/package.json b/packages/coding-agent/package.json
-index 3540069839..22c6b6d412 100644
+index acfcd09..a90bd02 100644
 --- a/packages/coding-agent/package.json
 +++ b/packages/coding-agent/package.json
 @@ -448,6 +448,10 @@
@@ -14,7 +14,7 @@ index 3540069839..22c6b6d412 100644
  			"types": "./src/registry/*.ts",
  			"import": "./src/registry/*.ts"
 diff --git a/packages/coding-agent/src/irc/bus.ts b/packages/coding-agent/src/irc/bus.ts
-index 6d4449fbee..180bb817a1 100644
+index 6d4449f..180bb81 100644
 --- a/packages/coding-agent/src/irc/bus.ts
 +++ b/packages/coding-agent/src/irc/bus.ts
 @@ -12,7 +12,7 @@
@@ -41,7 +41,7 @@ index 6d4449fbee..180bb817a1 100644
  		// A `parked` or killed (`aborted`) recipient always needs the lifecycle to
  		// revive it from its transcript — this is read from *this* bus's registry,
 diff --git a/packages/coding-agent/src/irc/irc-types.ts b/packages/coding-agent/src/irc/irc-types.ts
-index cd98cff56f..e46d9045c6 100644
+index cd98cff..e46d904 100644
 --- a/packages/coding-agent/src/irc/irc-types.ts
 +++ b/packages/coding-agent/src/irc/irc-types.ts
 @@ -35,6 +35,7 @@ export interface IrcMessage {
@@ -53,7 +53,7 @@ index cd98cff56f..e46d9045c6 100644
  
  /** Delivery outcome for one peer recipient. */
 diff --git a/packages/coding-agent/src/irc/messaging.ts b/packages/coding-agent/src/irc/messaging.ts
-index 962405916f..dc77dd9db4 100644
+index 9624059..dc77dd9 100644
 --- a/packages/coding-agent/src/irc/messaging.ts
 +++ b/packages/coding-agent/src/irc/messaging.ts
 @@ -2,7 +2,7 @@ import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
@@ -80,10 +80,10 @@ index 962405916f..dc77dd9db4 100644
  	const receipts = await Promise.all(
  		targets.map(target =>
 diff --git a/packages/coding-agent/src/registry/agent-registry.ts b/packages/coding-agent/src/registry/agent-registry.ts
-index 4b760ac609..3261ff6880 100644
+index 4e4a4d2..b77fef5 100644
 --- a/packages/coding-agent/src/registry/agent-registry.ts
 +++ b/packages/coding-agent/src/registry/agent-registry.ts
-@@ -100,6 +100,12 @@ export interface AgentRef {
+@@ -102,6 +102,12 @@ export interface AgentRef {
  
  export type AgentRefExpectation = AgentRef | AgentSessionHandle;
  
@@ -97,10 +97,10 @@ index 4b760ac609..3261ff6880 100644
  
  /** Whether `value` is a ref object minted by an {@link AgentRegistry} on this thread (thread bridges encode these). */
 diff --git a/packages/coding-agent/src/sdk.ts b/packages/coding-agent/src/sdk.ts
-index e2cde9e88b..5f9fd90e22 100644
+index d3996d8..c461f9b 100644
 --- a/packages/coding-agent/src/sdk.ts
 +++ b/packages/coding-agent/src/sdk.ts
-@@ -4847,6 +4847,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
+@@ -4862,6 +4862,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
  			session: null,
  			sessionFile: sessionManager.getSessionFile() ?? null,
  			status: "running" as const,
@@ -108,9 +108,9 @@ index e2cde9e88b..5f9fd90e22 100644
  		};
  		registeredAgentRef =
  			options.expectedAgentRef === undefined
-@@ -4869,6 +4870,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
+@@ -4879,6 +4880,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
  		if (!registeredAgentRef) {
- 			throw new Error(`Agent "${resolvedAgentId}" is already owned by another session generation.`);
+ 			throw new AgentIdOwnedError(resolvedAgentId);
  		}
 +		if (registeredAgentRef.history?.agent !== resolvedAgentName) {
 +			agentRegistry.setHistory(resolvedAgentId, { agent: resolvedAgentName });
@@ -119,10 +119,10 @@ index e2cde9e88b..5f9fd90e22 100644
  		// constructed and attached. Startup failure therefore leaves it revivable.
  		hasRegistered = options.expectedAgentRef === undefined || options.expectedAgentRef === null;
 diff --git a/packages/coding-agent/src/session/irc-bridge.ts b/packages/coding-agent/src/session/irc-bridge.ts
-index 17a38c7526..ffbb7f9976 100644
+index d47a9d9..fcb0965 100644
 --- a/packages/coding-agent/src/session/irc-bridge.ts
 +++ b/packages/coding-agent/src/session/irc-bridge.ts
-@@ -226,6 +226,7 @@ export class IrcBridge {
+@@ -253,6 +253,7 @@ export class IrcBridge {
  			walked.add(id);
  		}
  		const peerMessage = parentId !== undefined && (msg.broadcast === true || (!fromParent && !fromDescendant));
@@ -130,7 +130,7 @@ index 17a38c7526..ffbb7f9976 100644
  		// An idle subagent runs a monitored wake turn whose output is relayed
  		// back to the sender (task executor `relayWakeTurnOutput`); the main
  		// agent, mid-turn asides, relays, broadcast legs and progress notes have no such relay.
-@@ -258,7 +259,7 @@ export class IrcBridge {
+@@ -285,7 +286,7 @@ export class IrcBridge {
  			}),
  			// The parent steer becomes the transcript card when consumed; keep this
  			// observation available to listeners without also painting a live card.
@@ -139,7 +139,7 @@ index 17a38c7526..ffbb7f9976 100644
  			details: {
  				id: msg.id,
  				from: msg.from,
-@@ -269,6 +270,7 @@ export class IrcBridge {
+@@ -296,6 +297,7 @@ export class IrcBridge {
  				...(msg.broadcast ? { broadcast: true } : {}),
  				...(msg.progress ? { progress: true } : {}),
  				...(fromParent ? { fromParent: true } : {}),
@@ -147,7 +147,7 @@ index 17a38c7526..ffbb7f9976 100644
  			},
  			attribution: "agent",
  			timestamp: msg.ts,
-@@ -276,7 +278,7 @@ export class IrcBridge {
+@@ -303,7 +305,7 @@ export class IrcBridge {
  		if (peerMessage) this.#peerMessages.add(record);
  		void this.#host.emitSessionEvent({ type: "irc_message", message: record });
  		if (streaming) {

@@ -1,7 +1,8 @@
 diff --git a/packages/coding-agent/src/modes/tray.ts b/packages/coding-agent/src/modes/tray.ts
+index 89d4d3d..ddccc0a 100644
 --- a/packages/coding-agent/src/modes/tray.ts
 +++ b/packages/coding-agent/src/modes/tray.ts
-@@ -956,7 +956,7 @@ function buildCards(input: TrayInput, memory: TrayMemory): TrayBuild {
+@@ -1127,7 +1127,7 @@ function buildCards(input: TrayInput, memory: TrayMemory): TrayBuild {
  		...agents.map(item => ({ id: item.ref, ref: refs.get(item.ref) })),
  		...finishedRefs(input, memory, carded).map(ref => ({ id: ref.id, ref })),
  	].sort((a, b) => byPlace(place(a.id), place(b.id)));
@@ -10,11 +11,12 @@ diff --git a/packages/coding-agent/src/modes/tray.ts b/packages/coding-agent/src
  	const own = new Set(shown.slice(-TRAY_QUIET_CARD_LIMIT).map(agent => agent.id));
  	const settled: TrayItem[] = [];
  	const rest: AgentRecordLike[] = [];
-@@ -965,6 +965,6 @@ function buildCards(input: TrayInput, memory: TrayMemory): TrayBuild {
+@@ -1136,7 +1136,7 @@ function buildCards(input: TrayInput, memory: TrayMemory): TrayBuild {
  			settled.push(finishedAgentItem(input, memory, agent.id, sessions.get(agent.id), agent.ref));
  		else if (agent.ref) rest.push(agent.ref);
  	}
 -	const done = doneItem(input, memory, rest, sessions, true);
 +	const done = doneItem(input, memory, rest, sessions, settled.length > 0);
- 	return { items: [...settled, ...jobs, ...(done ? [done] : [])], quiet };
+ 	return { items: [...byUrgency([...settled, ...jobs]), ...(done ? [done] : [])], quiet };
  }
+ 

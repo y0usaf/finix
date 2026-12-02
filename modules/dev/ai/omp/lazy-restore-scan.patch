@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/modes/interactive-mode.ts b/packages/coding-agent/src/modes/interactive-mode.ts
-index e4f8bd2c78..82cf08230d 100644
+index eb638ea..9e9a833 100644
 --- a/packages/coding-agent/src/modes/interactive-mode.ts
 +++ b/packages/coding-agent/src/modes/interactive-mode.ts
-@@ -3475,8 +3475,6 @@ export class InteractiveMode implements InteractiveModeContext {
+@@ -3802,8 +3802,6 @@ export class InteractiveMode implements InteractiveModeContext {
  		const agentsChanged = this.statusLine.setRunningSubagents(agentIds);
  		let tree: AgentTreeSpend | undefined;
  		if (!this.collabGuest) {
@@ -12,7 +12,7 @@ index e4f8bd2c78..82cf08230d 100644
  		}
  		const treeCost = tree?.cost ?? 0;
 diff --git a/packages/coding-agent/src/registry/persisted-scan.ts b/packages/coding-agent/src/registry/persisted-scan.ts
-index e6b14cf7f0..b0745208e2 100644
+index 7fa4332..281afee 100644
 --- a/packages/coding-agent/src/registry/persisted-scan.ts
 +++ b/packages/coding-agent/src/registry/persisted-scan.ts
 @@ -4,8 +4,8 @@ import type { AssistantMessage } from "@oh-my-pi/pi-ai";
@@ -158,10 +158,10 @@ index e6b14cf7f0..b0745208e2 100644
  		// Malformed and truncated records are skipped in-band by the stream
  		// visitor, so the only errors reaching this catch are filesystem
 diff --git a/packages/coding-agent/src/session/exit-diagnostics.ts b/packages/coding-agent/src/session/exit-diagnostics.ts
-index a113fc3548..522851b1a4 100644
+index fbff085..ed897a5 100644
 --- a/packages/coding-agent/src/session/exit-diagnostics.ts
 +++ b/packages/coding-agent/src/session/exit-diagnostics.ts
-@@ -263,6 +263,34 @@ export function hasRestorableTurn(entries: readonly SessionEntry[]): boolean {
+@@ -311,6 +311,34 @@ export function hasRestorableTurn(entries: readonly SessionEntry[]): boolean {
  	return findUnfinishedTurn(entries, { assumeExit: true }) !== undefined;
  }
  
@@ -197,11 +197,11 @@ index a113fc3548..522851b1a4 100644
   * createInterruptedTurnAbortMessage returns a terminal assistant record when
   * the latest persisted process exit follows a non-terminal conversation tail
 diff --git a/packages/coding-agent/src/session/session-loader.ts b/packages/coding-agent/src/session/session-loader.ts
-index 0cfdcfaa0e..f7c77b8507 100644
+index 449b766..d80d1b3 100644
 --- a/packages/coding-agent/src/session/session-loader.ts
 +++ b/packages/coding-agent/src/session/session-loader.ts
-@@ -181,6 +181,30 @@ export function parseSessionContent(content: string): SessionLoadResult {
- 	};
+@@ -183,6 +183,30 @@ export async function readSessionHeaderId(filePath: string): Promise<string | un
+ 	}
  }
  
 +export const SESSION_METADATA_PREFIX_BYTES = 64 * 1024;
@@ -228,11 +228,11 @@ index 0cfdcfaa0e..f7c77b8507 100644
 +	}
 +}
 +
- /** First read; holds the title slot and any real header, so the full limit is read only for outliers. */
- const SESSION_HEADER_FIRST_READ = 16 * 1024;
- 
+ /** Parse session JSONL and visit each entry without retaining prior entries. */
+ export async function visitEntriesFromFileStream(
+ 	filePath: string,
 diff --git a/packages/coding-agent/src/session/sub-sessions.ts b/packages/coding-agent/src/session/sub-sessions.ts
-index b018d86e4f..a765c760c2 100644
+index b018d86..a765c76 100644
 --- a/packages/coding-agent/src/session/sub-sessions.ts
 +++ b/packages/coding-agent/src/session/sub-sessions.ts
 @@ -11,6 +11,7 @@ import * as path from "node:path";
@@ -327,10 +327,10 @@ index b018d86e4f..a765c760c2 100644
  			options.onUnreadable?.(found.key);
  		}
 diff --git a/packages/coding-agent/src/task/restore.ts b/packages/coding-agent/src/task/restore.ts
-index cf4bb0b586..0a41335e69 100644
+index 41f2b58..c7f36ca 100644
 --- a/packages/coding-agent/src/task/restore.ts
 +++ b/packages/coding-agent/src/task/restore.ts
-@@ -110,6 +110,7 @@ async function restoreSubagents(session: AgentSession, options: RestoreOptions):
+@@ -143,6 +143,7 @@ async function findRevivals(session: AgentSession): Promise<Revival[]> {
  	await ensurePersistedRoster(registry, sessionFile);
  	const subSessions = await collectSubSessions(sessionFile, {
  		onUnreadable: key => logger.warn("Subagent transcript unreadable; not restored", { key }),

@@ -136,6 +136,7 @@ inputs: let
             cp ${./dev/ai/omp/message-helper.e2e.ts} packages/coding-agent/test/finix-message-helper.e2e.test.ts
             export HOME="$TMPDIR/home"
             mkdir -p "$HOME"
+            bun --cwd=packages/collab-web run gen:export-viewer
             bun --cwd="$PWD/packages/coding-agent" test test/finix-message-helper.e2e.test.ts
             runHook postBuild
           '';
@@ -190,6 +191,7 @@ inputs: let
             export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
             export OMP_BOT_NAME=SmokeTest
             export OMP_BOT_STATE="$TMPDIR/omp-bot-state"
+            bun --cwd=packages/collab-web run gen:export-viewer
             bun --cwd="$PWD/packages/coding-agent" test test/finix-extensions-smoke.e2e.test.ts
             runHook postBuild
           '';

@@ -346,10 +346,14 @@ async function defaultComplete(
 	},
 	options: { apiKey?: string; sessionId: string },
 ): Promise<CompactReply> {
-	const piAi = (await import("@oh-my-pi/pi-ai")) as {
-		completeSimple: CompleteFn;
+	const piAi = (await import("@oh-my-pi/pi-ai")) as unknown as {
+		completeSimple: (
+			model: unknown,
+			context: { systemPrompt?: string[]; messages: typeof input.messages },
+			options: { apiKey?: string; sessionId: string },
+		) => Promise<CompactReply>;
 	};
-	return piAi.completeSimple(model, input, options);
+	return piAi.completeSimple(model, { ...input, systemPrompt: [input.systemPrompt] }, options);
 }
 
 function parseCompactionOutput(raw: string): { standing: string; label: string; summary: string } | undefined {

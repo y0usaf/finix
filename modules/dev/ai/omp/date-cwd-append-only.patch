@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/src/session/date-cwd-reminder.ts b/packages/coding-agent/src/session/date-cwd-reminder.ts
-index eff3bb6947..f7db50860d 100644
+index eff3bb6..f7db508 100644
 --- a/packages/coding-agent/src/session/date-cwd-reminder.ts
 +++ b/packages/coding-agent/src/session/date-cwd-reminder.ts
 @@ -615,9 +615,11 @@ export class DateCwdReminderInjector {

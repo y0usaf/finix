@@ -15,10 +15,10 @@ index d6d0e77..10fbfca 100644
  		return tool.lenientArgValidation ? withoutSentinels(validated) : validated;
  	} catch (error) {
 diff --git a/packages/agent/src/types.ts b/packages/agent/src/types.ts
-index 9a63c38..3e85daf 100644
+index 922d578..d70bde0 100644
 --- a/packages/agent/src/types.ts
 +++ b/packages/agent/src/types.ts
-@@ -1257,6 +1257,7 @@ export interface AgentTool<
+@@ -1268,6 +1268,7 @@ export interface AgentTool<
  	speculation?: ToolSpeculationPolicy;
  	/** If true, schema validation errors are non-fatal: raw args are passed to execute() instead of returning an error to the LLM, and unknown root keys a closed schema would drop stay on the args. Malformed argument JSON still returns the parse error. */
  	lenientArgValidation?: boolean;
@@ -27,10 +27,10 @@ index 9a63c38..3e85daf 100644
  	 * Whether the agent loop may abort this tool mid-execution — or skip it
  	 * before it starts — to deliver a queued steering message. A function
 diff --git a/packages/ai/src/utils/validation.ts b/packages/ai/src/utils/validation.ts
-index 9c737bf..d98fbd6 100644
+index 0dc4892..ba64347 100644
 --- a/packages/ai/src/utils/validation.ts
 +++ b/packages/ai/src/utils/validation.ts
-@@ -672,6 +672,20 @@ function branchMatchesSchema(branch: unknown, value: unknown, root: unknown = br
+@@ -646,6 +646,20 @@ function branchMatchesSchema(branch: unknown, value: unknown, root: unknown = br
  	return isJsonSchemaValueValid(branch, value, root);
  }
  
@@ -48,10 +48,10 @@ index 9c737bf..d98fbd6 100644
 +	return out;
 +}
 +
- function normalizeOptionalNullsForSchema(
- 	schema: unknown,
- 	value: unknown,
-@@ -2041,6 +2055,7 @@ export interface ValidateToolArgumentsOptions {
+ /** `value` threaded through each `allOf` branch's normalization in order. */
+ function normalizeAllOf(
+ 	branches: readonly unknown[],
+@@ -1962,6 +1976,7 @@ export interface ValidateToolArgumentsOptions {
  	 * fields the model sent rather than run without them.
  	 */
  	keepUnknownRootKeys?: boolean;
@@ -59,7 +59,7 @@ index 9c737bf..d98fbd6 100644
  }
  
  /**
-@@ -2065,6 +2080,14 @@ export function validateToolArguments(
+@@ -1986,6 +2001,14 @@ export function validateToolArguments(
  	const ctx = getValidationContext(tool);
  	const { json } = ctx;
  
@@ -75,10 +75,10 @@ index 9c737bf..d98fbd6 100644
  	// strip optional empty strings only when their property schema rejects the
  	// explicit value, and substitute defaults. Handles LLM outputting
 diff --git a/packages/coding-agent/src/extensibility/extensions/types.ts b/packages/coding-agent/src/extensibility/extensions/types.ts
-index ff1c2bc..ce57d25 100644
+index aa4a174..468f27b 100644
 --- a/packages/coding-agent/src/extensibility/extensions/types.ts
 +++ b/packages/coding-agent/src/extensibility/extensions/types.ts
-@@ -1100,6 +1100,7 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
+@@ -1102,6 +1102,7 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
  	/** Structured-output strict grammar opt-in/out. `false` is meaningful: OpenAI-family
  	 *  serializers preserve an explicit `strict: false` on the wire (#4336/#4340). */
  	strict?: boolean;
@@ -87,10 +87,10 @@ index ff1c2bc..ce57d25 100644
  	mcpServerName?: string;
  	/** Original MCP tool name for discovery/search metadata. */
 diff --git a/packages/coding-agent/src/sdk.ts b/packages/coding-agent/src/sdk.ts
-index e2cde9e..1484488 100644
+index c461f9b..1c03290 100644
 --- a/packages/coding-agent/src/sdk.ts
 +++ b/packages/coding-agent/src/sdk.ts
-@@ -1648,6 +1648,7 @@ const CAPTURE_ADVERTISED_KEYS = [
+@@ -1662,6 +1662,7 @@ const CAPTURE_ADVERTISED_KEYS = [
  	"deferrable",
  	"delegationGuidance",
  	"lenientArgValidation",

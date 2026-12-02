@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ensureSeededCheckpoint, triggerBackgroundCompaction, waitInFlight } from "./compact.ts";
-import { readExtractiveDelta, readMemory, searchMemory, syncIndex } from "./index.ts";
+import { type ReadParams, type SearchParams, readExtractiveDelta, readMemory, searchMemory, syncIndex } from "./index.ts";
 import {
 	DIR,
 	type EventRecord,
@@ -336,7 +336,6 @@ function nextUserIndex(messages: Logged[], from: number, maxIndex: number): numb
 }
 
 export default function optchat(pi: ExtensionAPI): void {
-	const z = pi.zod;
 	const store = open(process.env.OPTCHAT_DIR || DIR);
 	const botName = process.env.OPTCHAT_BOT;
 	const botsRoot = process.env.OPTCHAT_BOTS;
@@ -354,7 +353,7 @@ export default function optchat(pi: ExtensionAPI): void {
 
 	const active = (ctx: ExtensionContext) => enabled && ctx.agent?.kind === "main";
 	const result = (text: string) => ({ content: [{ type: "text" as const, text }] });
-	const which = botsRoot ? { bot: z.string().optional() } : {};
+	const which: Record<string, Record<string, unknown>> = botsRoot ? { bot: { type: "string" } } : {};
 	const whose = botsRoot ? "; with bot, read another bot's memory read-only" : "";
 
 	function resolveTargetStore(bot: string | undefined): Store | string {
@@ -373,21 +372,27 @@ export default function optchat(pi: ExtensionAPI): void {
 		name: "memory_search",
 		label: "Search memory",
 		description: `Search full conversation history and spilled tool logs using FTS5 BM25 keywords (mode="fts", default) or exact case-insensitive substring/hash/path match (mode="literal")${whose}. Returns compact [#eventId] hits; use memory_read to expand.`,
-		parameters: z.object({
-			query: z.string(),
-			mode: z.enum(["fts", "literal"]).optional(),
-			role: z.enum(["user", "assistant", "tool", "work"]).optional(),
-			session: z.string().optional(),
-			since: z.union([z.string(), z.number()]).optional(),
-			until: z.union([z.string(), z.number()]).optional(),
-			sort: z.enum(["relevance", "recent"]).optional(),
-			limit: z.number().optional(),
-			...which,
-		}),
+		parameters: {
+			type: "object",
+			additionalProperties: false,
+			required: ["query"],
+			properties: {
+				query: { type: "string" },
+				mode: { type: "string", enum: ["fts", "literal"] },
+				role: { type: "string", enum: ["user", "assistant", "tool", "work"] },
+				session: { type: "string" },
+				since: { anyOf: [{ type: "string" }, { type: "number" }] },
+				until: { anyOf: [{ type: "string" }, { type: "number" }] },
+				sort: { type: "string", enum: ["relevance", "recent"] },
+				limit: { type: "number" },
+				...which,
+			},
+		},
 		async execute(_toolCallId, params) {
-			const target = resolveTargetStore((params as { bot?: string }).bot);
+			const input = (params ?? {}) as SearchParams & { bot?: string };
+			const target = resolveTargetStore(input.bot);
 			if (typeof target === "string") return result(target);
-			return result(searchMemory(target, params));
+			return result(searchMemory(target, input));
 		},
 	});
 
@@ -395,19 +400,24 @@ export default function optchat(pi: ExtensionAPI): void {
 		name: "memory_read",
 		label: "Read memory",
 		description: `Read an exact memory event by eventId (with optional before/after neighbors) or a spilled tool output by spillId (with byte offset/limit)${whose}.`,
-		parameters: z.object({
-			eventId: z.number().optional(),
-			spillId: z.string().optional(),
-			before: z.number().optional(),
-			after: z.number().optional(),
-			offset: z.number().optional(),
-			limit: z.number().optional(),
-			...which,
-		}),
+		parameters: {
+			type: "object",
+			additionalProperties: false,
+			properties: {
+				eventId: { type: "number" },
+				spillId: { type: "string" },
+				before: { type: "number" },
+				after: { type: "number" },
+				offset: { type: "number" },
+				limit: { type: "number" },
+				...which,
+			},
+		},
 		async execute(_toolCallId, params) {
-			const target = resolveTargetStore((params as { bot?: string }).bot);
+			const input = (params ?? {}) as ReadParams & { bot?: string };
+			const target = resolveTargetStore(input.bot);
 			if (typeof target === "string") return result(target);
-			return { content: readMemory(target, params) };
+			return { content: readMemory(target, input) };
 		},
 	});
 
@@ -489,12 +499,12 @@ export default function optchat(pi: ExtensionAPI): void {
 
 	pi.on("tool_result", async (event, ctx) => {
 		if (!active(ctx)) return undefined;
-		const toolName = (event as { toolName?: string }).toolName ?? "";
+		const toolName = event.toolName ?? "";
 		if (SPILL_SKIP_TOOLS.has(toolName)) return undefined;
 		const threshold = envNum("OPTCHAT_SPILL_THRESHOLD", 12_000);
-		const content = (event as { content?: Block[] }).content;
+		const content = event.content;
 		if (!Array.isArray(content) || content.length === 0) return undefined;
-		const toolCallId = (event as { toolCallId?: string }).toolCallId;
+		const toolCallId = event.toolCallId;
 		let changed = false;
 		const nextContent = content.map((block) => {
 			if (block?.type !== "text" || typeof block.text !== "string" || block.text.length <= threshold) return block;

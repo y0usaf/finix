@@ -13,19 +13,19 @@ index cdedb2d..0675d2d 100644
  			return async args => globalThis.__omp_call_tool__(prop, args ?? {});
  		},
 diff --git a/packages/coding-agent/src/eval/js/tool-bridge.ts b/packages/coding-agent/src/eval/js/tool-bridge.ts
-index 1f060b7..687ce43 100644
+index 6650379..adfc308 100644
 --- a/packages/coding-agent/src/eval/js/tool-bridge.ts
 +++ b/packages/coding-agent/src/eval/js/tool-bridge.ts
-@@ -45,6 +45,8 @@ import {
- } from "../../mcp/eval-namespaces";
+@@ -48,6 +48,8 @@ import {
  import type { JsStatusEvent } from "./shared/types";
+ import type { FileChange } from "../../tools/file-changes";
  
 +const EVAL_MCP_RECONNECT_BRIDGE_NAME = "__mcp_reconnect__";
 +
  const NO_REPLY_SINK =
  	"out:// replies do not reach the user from here; write to out:// from a foreground eval cell or reply in your final message.";
  
-@@ -78,6 +80,7 @@ type ToolValue =
+@@ -85,6 +87,7 @@ type ToolValue =
  	| MCPNamespaceValue
  	| { items: EvalHandleSnapshot[] }
  	| { cancelled: boolean }
@@ -33,7 +33,7 @@ index 1f060b7..687ce43 100644
  	| {
  			text: string;
  			details?: unknown;
-@@ -96,9 +99,24 @@ function getTool(session: ToolSession, name: string): AgentTool {
+@@ -111,9 +114,24 @@ function getTool(session: ToolSession, name: string, args?: unknown): AgentTool
  	if (session.getToolForEvalBridge && session.getToolByName?.(name)) {
  		throw new ToolError(`Tool is registered but not available in this session: ${name}`);
  	}
@@ -58,7 +58,7 @@ index 1f060b7..687ce43 100644
  function parsePreludeRequest(args: unknown): { name: string; parameters: unknown } {
  	if (!isRecord(args)) throw new ToolError("Invalid eval prelude bridge request");
  	const name = args.name;
-@@ -274,6 +292,25 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
+@@ -293,6 +311,25 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
  	if (name === EVAL_WORKPOOL_BRIDGE_NAME) {
  		return await runEvalWorkpool(args, options);
  	}
@@ -85,10 +85,10 @@ index 1f060b7..687ce43 100644
  		return await runEvalMcpCall(args, options);
  	}
 diff --git a/packages/coding-agent/src/eval/py/prelude.py b/packages/coding-agent/src/eval/py/prelude.py
-index 5eae8ba..4d1448c 100644
+index 4c2c731..96d2b6c 100644
 --- a/packages/coding-agent/src/eval/py/prelude.py
 +++ b/packages/coding-agent/src/eval/py/prelude.py
-@@ -661,6 +661,10 @@ if "__omp_prelude_loaded__" not in globals():
+@@ -696,6 +696,10 @@ if "__omp_prelude_loaded__" not in globals():
          def undefine(self, name) -> bool:
              return __omp_tools__.pop(name, None) is not None
  
@@ -100,10 +100,10 @@ index 5eae8ba..4d1448c 100644
              if name.startswith("_"):
                  raise AttributeError(name)
 diff --git a/packages/coding-agent/src/mcp/host/stdio-upstream.ts b/packages/coding-agent/src/mcp/host/stdio-upstream.ts
-index 7959d0a..049ec0a 100644
+index 8fb4aa9..d68b8ab 100644
 --- a/packages/coding-agent/src/mcp/host/stdio-upstream.ts
 +++ b/packages/coding-agent/src/mcp/host/stdio-upstream.ts
-@@ -432,6 +432,13 @@ export class StdioUpstream implements MCPTransport {
+@@ -456,6 +456,13 @@ export class StdioUpstream implements MCPTransport {
  
  	#onExit(exit: ChildExit): void {
  		this.#connected = false;
@@ -117,7 +117,7 @@ index 7959d0a..049ec0a 100644
  		const error = this.#closing
  			? new MCPTransportError({
  					transport: "stdio",
-@@ -444,12 +451,7 @@ export class StdioUpstream implements MCPTransport {
+@@ -468,12 +475,7 @@ export class StdioUpstream implements MCPTransport {
  					transport: "stdio",
  					stage: "receive",
  					failure: "eof",
@@ -132,10 +132,10 @@ index 7959d0a..049ec0a 100644
  					code: exit.exitCode ?? exit.signal,
  				});
 diff --git a/packages/coding-agent/src/mcp/manager.ts b/packages/coding-agent/src/mcp/manager.ts
-index 9f27ae4..4c7cf34 100644
+index 109fdd7..9efcf4a 100644
 --- a/packages/coding-agent/src/mcp/manager.ts
 +++ b/packages/coding-agent/src/mcp/manager.ts
-@@ -291,6 +291,8 @@ export interface MCPManagerApi {
+@@ -318,6 +318,8 @@ export interface MCPManagerApi {
  	addNotificationListener(listener: (serverName: string, method: string, params: unknown) => void): () => void;
  	/** Names of currently connected servers. */
  	getConnectedServers(): string[];
@@ -144,7 +144,7 @@ index 9f27ae4..4c7cf34 100644
  	/** Cached resources/templates of one server. */
  	getServerResources(name: string): { resources: MCPResource[]; templates: MCPResourceTemplate[] } | undefined;
  	/** Wait until one server's resource catalog is loaded. */
-@@ -1599,6 +1601,10 @@ export class MCPManager implements MCPManagerApi {
+@@ -1717,6 +1719,10 @@ export class MCPManager implements MCPManagerApi {
  		return Array.from(this.#connections.keys());
  	}
  
@@ -153,9 +153,9 @@ index 9f27ae4..4c7cf34 100644
 +	}
 +
  	/**
- 	 * Get all known server names (connected, connecting, or discovered).
+ 	 * Get all known server names (connected, connecting, discovered, or mounted).
  	 */
-@@ -1994,7 +2000,7 @@ export class MCPManager implements MCPManagerApi {
+@@ -2320,7 +2326,7 @@ export class MCPManager implements MCPManagerApi {
  		try {
  			const serverTools = await listTools(connection, { signal: scope.signal });
  			this.#publishServerTools(name, connection, serverTools);

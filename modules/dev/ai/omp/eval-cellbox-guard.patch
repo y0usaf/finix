@@ -1,4 +1,5 @@
 diff --git a/packages/coding-agent/src/ui/tools/eval.tsx b/packages/coding-agent/src/ui/tools/eval.tsx
+index 8ee019c..52ad105 100644
 --- a/packages/coding-agent/src/ui/tools/eval.tsx
 +++ b/packages/coding-agent/src/ui/tools/eval.tsx
 @@ -291,9 +291,9 @@ function CellBox(props: { readonly cell: CellRun; readonly index: number; readon

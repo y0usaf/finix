@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/src/eval/js/tool-bridge.ts b/packages/coding-agent/src/eval/js/tool-bridge.ts
-index 1f060b71fc..750a5959f6 100644
+index 4c1c19b..6650379 100644
 --- a/packages/coding-agent/src/eval/js/tool-bridge.ts
 +++ b/packages/coding-agent/src/eval/js/tool-bridge.ts
 @@ -7,6 +7,7 @@ import {
@@ -10,7 +10,7 @@ index 1f060b71fc..750a5959f6 100644
  import type { ToolSession } from "../../tools";
  import { committedTodoPhases } from "../../tools/todo";
  import { isReplyWrite, toolResultReplies } from "../../session/transcript/reply-write";
-@@ -89,9 +90,17 @@ function toolResultHasError(result: AgentToolResult): boolean {
+@@ -95,9 +96,17 @@ function toolResultHasError(result: AgentToolResult): boolean {
  	return isRecord(result.details) && result.details.isError === true;
  }
  
@@ -29,7 +29,7 @@ index 1f060b71fc..750a5959f6 100644
  	// A registry hit means the tool exists, but the session does not expose it here.
  	if (session.getToolForEvalBridge && session.getToolByName?.(name)) {
  		throw new ToolError(`Tool is registered but not available in this session: ${name}`);
-@@ -277,7 +286,7 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
+@@ -287,7 +296,7 @@ async function dispatchSessionTool(name: string, args: unknown, options: ToolBri
  	if (name === EVAL_MCP_BRIDGE_NAME) {
  		return await runEvalMcpCall(args, options);
  	}
@@ -39,10 +39,10 @@ index 1f060b71fc..750a5959f6 100644
  }
  
 diff --git a/packages/coding-agent/src/session/session-tools.ts b/packages/coding-agent/src/session/session-tools.ts
-index 97c80cf476..2a9d96c9e6 100644
+index 41dd708..6edf1a8 100644
 --- a/packages/coding-agent/src/session/session-tools.ts
 +++ b/packages/coding-agent/src/session/session-tools.ts
-@@ -2053,7 +2053,8 @@ export class SessionTools {
+@@ -2215,7 +2215,8 @@ export class SessionTools {
  		if (added.length === 0 && removed.length === 0) return undefined;
  		// Topic docs are served through `read`; sessions without it get them inline,
  		// matching the eval description's `inlineTopics` fallback.
@@ -53,7 +53,7 @@ index 97c80cf476..2a9d96c9e6 100644
  			name: definition.name,
  			summary: evalPreludeSummary(definition),
 diff --git a/packages/coding-agent/src/tools/eval.ts b/packages/coding-agent/src/tools/eval.ts
-index fc1b2383d3..6b6a25360e 100644
+index 289c300..9227a0b 100644
 --- a/packages/coding-agent/src/tools/eval.ts
 +++ b/packages/coding-agent/src/tools/eval.ts
 @@ -40,7 +40,6 @@ import { ToolAbortError, ToolError, throwIfAborted } from "./tool-errors";
@@ -61,10 +61,10 @@ index fc1b2383d3..6b6a25360e 100644
  import { toolResult } from "./tool-result";
  import { clampTimeout, TOOL_TIMEOUTS } from "./tool-timeouts";
 -import { docTopicsReadable } from "./doc-topics";
+ import { FileChanges } from "./file-changes";
  
  import {
- 	cfgEvalAutoBackgroundEnabled,
-@@ -272,7 +271,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
+@@ -278,7 +277,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
  			eagerDelegation: sessionDelegationBias(session) === "eager",
  			waitTool: hasWaitTool(session),
  			preludes: session.getAdvertisedEvalPreludes?.() ?? getEnabledEvalPreludes(session.getEvalPreludes?.() ?? []),

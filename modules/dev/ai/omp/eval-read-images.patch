@@ -1,5 +1,5 @@
 diff --git a/packages/coding-agent/src/eval/js/tool-bridge.ts b/packages/coding-agent/src/eval/js/tool-bridge.ts
-index b4b6472..64b6597 100644
+index adfc308..b2b930f 100644
 --- a/packages/coding-agent/src/eval/js/tool-bridge.ts
 +++ b/packages/coding-agent/src/eval/js/tool-bridge.ts
 @@ -1,3 +1,4 @@
@@ -16,7 +16,7 @@ index b4b6472..64b6597 100644
  import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
  import { InternalUrlRouter } from "../../internal-urls";
  import type { ToolSession } from "../../tools";
-@@ -93,13 +94,22 @@ function toolResultHasError(result: AgentToolResult): boolean {
+@@ -99,13 +100,22 @@ function toolResultHasError(result: AgentToolResult): boolean {
  	return isRecord(result.details) && result.details.isError === true;
  }
  
@@ -41,7 +41,7 @@ index b4b6472..64b6597 100644
  			if (registered) return registered;
  		}
 diff --git a/packages/coding-agent/src/eval/py/prelude.py b/packages/coding-agent/src/eval/py/prelude.py
-index 4d1448c..2f0a79b 100644
+index 96d2b6c..c51c969 100644
 --- a/packages/coding-agent/src/eval/py/prelude.py
 +++ b/packages/coding-agent/src/eval/py/prelude.py
 @@ -104,6 +104,17 @@ if "__omp_prelude_loaded__" not in globals():

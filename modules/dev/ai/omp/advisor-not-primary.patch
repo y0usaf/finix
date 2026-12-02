@@ -1,8 +1,8 @@
 diff --git a/packages/coding-agent/src/session/session-advisors.ts b/packages/coding-agent/src/session/session-advisors.ts
-index 8b7e9b92ed..e2e941a5e8 100644
+index 5e3201c..2b9fa3d 100644
 --- a/packages/coding-agent/src/session/session-advisors.ts
 +++ b/packages/coding-agent/src/session/session-advisors.ts
-@@ -2155,49 +2155,75 @@ export class SessionAdvisors {
+@@ -2214,49 +2214,75 @@ export class SessionAdvisors {
  	/** Restore an advisor's configured primary once its fallback cooldown expires. */
  	async #maybeRestoreAdvisorRetryFallbackPrimary(advisor: ActiveAdvisor, signal: AbortSignal): Promise<void> {
  		const fallback = advisor.retryFallback;
@@ -111,7 +111,7 @@ index 8b7e9b92ed..e2e941a5e8 100644
  	}
  
  	/**
-@@ -2339,7 +2365,12 @@ export class SessionAdvisors {
+@@ -2399,7 +2425,12 @@ export class SessionAdvisors {
  				if (this.#host.isRetryFallbackSelectorSuppressed(selector)) continue;
  				const resolved = resolveModelOverride([selector.raw], this.#host.modelRegistry, this.#host.settings);
  				const candidate = resolved.model ?? this.#host.modelRegistry.find(selector.provider, selector.id);

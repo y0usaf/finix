@@ -680,12 +680,12 @@
       "type": "github"
     },
     "oh-my-pi": {
-      "lastModified": 1795992228,
-      "narHash": "sha256-/79a7P83dHlsGAdIFlNIVLZBvNGaxCFG22b1tFVyXSM=",
+      "lastModified": 1796225736,
+      "narHash": "sha256-tekXY+fduiKnXZOAEhHbyIIuX0vVmFr/uognsPCEbmc=",
       "owner": "can1357",
       "pinType": "flake",
       "repo": "oh-my-pi",
-      "rev": "a05a33e508a9be2c2304e3bd77fd6be25b238636",
+      "rev": "b5727eece78e21e8e97ec8adf0bbe97fb0a92989",
       "type": "github"
     },
     "omp-bot": {
