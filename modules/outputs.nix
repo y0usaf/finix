@@ -31,6 +31,7 @@ inputs: let
         ./dev/ai/omp/exact-tool-args.patch
         ./dev/ai/omp/eval-read-images.patch
         ./dev/ai/omp/extension-call-tool.patch
+        ./dev/ai/omp/eval-tool-bridge-registry.patch
       ];
     postPatch =
       (old.postPatch or "")
@@ -161,6 +162,34 @@ inputs: let
       cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_omp_bot_auto.py
       touch $out
     '';
+  ompPyEvalSwapE2e = let
+    marker = ''echo "Compiling OMP"'';
+    parts = lib.splitString marker ompBuild.buildPhase;
+    ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
+  in
+    assert lib.length parts == 2;
+      ompBuild.overrideAttrs {
+        pname = "omp-py-eval-swap-e2e";
+        buildPhase =
+          lib.head parts
+          + ''
+            mkdir -p packages/coding-agent/test/finix-py
+            cp ${./dev/ai/omp/py-codemode/extension.ts} packages/coding-agent/test/finix-py/extension.ts
+            cp ${./dev/ai/omp/py-codemode/tern.py} packages/coding-agent/test/finix-py/tern.py
+            cp ${./dev/ai/omp/py-eval-swap.e2e.ts} packages/coding-agent/test/finix-py-eval.e2e.test.ts
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME"
+            bun --cwd=packages/collab-web run gen:export-viewer
+            FINIX_PY_INTERPRETER=${ompPython}/bin/python3 bun --cwd="$PWD/packages/coding-agent" test test/finix-py-eval.e2e.test.ts
+            runHook postBuild
+          '';
+        installPhase = ''
+          touch $out
+        '';
+        dontFixup = true;
+        doInstallCheck = false;
+        disallowedReferences = [];
+      };
   ompExtensionsSmoke = let
     marker = ''echo "Compiling OMP"'';
     parts = lib.splitString marker ompBuild.buildPhase;
@@ -541,6 +570,7 @@ in {
       grepmem-e2e = grepmemE2e;
       omp-bot-auto-e2e = ompBotAutoE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
+      omp-py-eval-swap-e2e = ompPyEvalSwapE2e;
     };
 
   formatter.${system} = inputPackages.alejandra.default;

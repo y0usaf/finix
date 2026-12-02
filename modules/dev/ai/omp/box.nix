@@ -12,6 +12,7 @@
   home = config.users.users.${user}.home;
   catalog = config.user.dev.modelCatalog;
   prompts = config.user.dev.ompPrompts;
+  ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
   shares = [];
   bots = [
     {
@@ -921,6 +922,8 @@
           enabled: true
           thresholdMs: 3600000
         js: false
+      python:
+        interpreter: ${ompPython}/bin/python3
       lsp:
         enabled: false
       edit:

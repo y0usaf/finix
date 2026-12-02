@@ -548,14 +548,13 @@
   goldfishAudit = pkgs.writeShellScriptBin "goldfish-audit" ''
     OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="''${PATH:+$PATH:}${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
   '';
+  ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
 in {
   user.persist.directories = [
     ".omp"
     ".local/share/omp"
     ".local/state/omp-secrets"
   ];
-
-  environment.variables.PY_CODEMODE_BIN = "${pkgs.python3}/bin/python3";
 
   environment.systemPackages = [
     pkgs.jq
@@ -612,7 +611,7 @@ in {
             };
             js = false;
           };
-          python.interpreter = "${pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools])}/bin/python3";
+          python.interpreter = "${ompPython}/bin/python3";
           codexResets = {
             autoRedeem5h = "no";
             autoRedeemWeekly = "no";
