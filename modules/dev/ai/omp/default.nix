@@ -593,8 +593,8 @@ in {
           astEdit.enabled = false;
           fetch.enabled = false;
           task = {
-            maxConcurrency = 100;
-            maxRecursionDepth = 3;
+            maxConcurrency = 0;
+            maxRecursionDepth = -1;
             workerThreads = 8;
             isolation.enabled = true;
             autoParallel = "on";

@@ -29,7 +29,7 @@
     if builtins.pathExists (pokeballs + "/${name}.svg")
     then "${pokeballs}/${name}.svg"
     else throw "omp-bot/looks.json: no ${name}.svg in omp-bot/pokeballs";
-  tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash];
+  tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils];
   botGuards = pkgs.runCommand "omp-bot-guards" {} ''
     mkdir -p $out/bin
     for cmd in pkill killall; do
@@ -105,14 +105,36 @@
     export OMP_HELPER_BIN
     PATH=${botGuards}/bin:${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/omp-bot-helper "$@"
   '';
+  ompBotAuto = pkgs.writeShellScriptBin "omp-bot-auto" ''
+    PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${pkgs.python3}/bin/python3 ${src}/bin/omp-bot-auto "$@"
+  '';
+  ompBotBoxExec = command "omp-bot-box-exec";
 in {
   user.persist = {
     directories = [".local/state/omp-bot"];
     directorySources = [persistPaths];
   };
+  finix.persistence.homeServices = ["omp-bot-auto"];
+  finit.services.omp-bot-auto = {
+    description = "omp-bot-auto scheduler daemon";
+    user = userName;
+    group = "users";
+    reload-signal = "none";
+    respawn = true;
+    log = true;
+    conditions = ["net/lo/up" config.user.runtimeDirReady];
+    environment = {
+      HOME = home;
+      XDG_RUNTIME_DIR = config.user.runtimeDir;
+      OMP_BOT_STATE = "${home}/.local/state/omp-bot";
+    };
+    command = "${ompBotAuto}/bin/omp-bot-auto daemon";
+  };
   environment.systemPackages = [
     ompBot
     ompBotHelper
+    ompBotAuto
+    ompBotBoxExec
     (command "omp-bot-ctl")
     (command "omp-bot-msg")
     pkgs.age

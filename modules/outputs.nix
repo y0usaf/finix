@@ -150,6 +150,16 @@ inputs: let
     HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
     touch $out
   '';
+  ompBotAutoE2e =
+    pkgs.runCommand "omp-bot-auto-e2e" {
+      nativeBuildInputs = [pkgs.python3 pkgs.util-linux pkgs.bash pkgs.coreutils];
+    } ''
+      export HOME="$TMPDIR/home"
+      export PYTHONDONTWRITEBYTECODE=1
+      mkdir -p "$HOME"
+      cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_omp_bot_auto.py
+      touch $out
+    '';
   ompExtensionsSmoke = let
     marker = ''echo "Compiling OMP"'';
     parts = lib.splitString marker ompBuild.buildPhase;
@@ -527,6 +537,7 @@ in {
       strictix = lint.check;
       omp-message-helper-e2e = ompMessageHelperE2e;
       grepmem-e2e = grepmemE2e;
+      omp-bot-auto-e2e = ompBotAutoE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
     };
 

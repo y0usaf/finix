@@ -421,9 +421,10 @@ export default function pyCodemode(pi: ExtensionAPI): void {
 	async function syncActiveTools(ctx?: ExtensionContext): Promise<void> {
 		if (ctx?.agent?.name === "goldfish") return;
 		if (!pyOnly) return;
+		const defaultKeep = ["task", "message_helper"];
 		const keepExtra = (process.env.PY_CODEMODE_KEEP || "").split(",").map(s => s.trim()).filter(Boolean);
 		const active = pi.getActiveTools();
-		const allowed = new Set(["py", ...keepExtra]);
+		const allowed = new Set(["py", ...defaultKeep, ...keepExtra]);
 		const next = active.filter(n => allowed.has(n));
 		if (!next.includes("py")) next.push("py");
 		if (next.length !== active.length || next.some((x, i) => x !== active[i])) {
@@ -435,7 +436,7 @@ export default function pyCodemode(pi: ExtensionAPI): void {
 		name: "py",
 		label: "py",
 		description:
-			"Persistent CPython code-mode VM and sole top-level tool. Globals, _, _out, _full persist across calls; last expression auto-returns. Helpers: sh(cmd, cwd, timeout, check), edit(path, old, new), see(path_or_bytes), tern(code, args)/tern.outline()/tern.cx.<ns>.<method>(*args) for Tern's live window.luau VM, AND tool.<name>(args) for EVERY live OMP tool (ask, task, goldfish, message_helper, secret, web_fetch, web_crawl, MCP tools). Call help() or help('tool.<name>') for exact schemas.",
+			"Persistent CPython code-mode VM alongside top-level task/message_helper. Globals, _, _out, _full persist across calls; last expression auto-returns. Helpers: sh(cmd, cwd, timeout, check), edit(path, old, new), see(path_or_bytes), tern(code, args)/tern.outline()/tern.cx.<ns>.<method>(*args) for Tern's live window.luau VM, AND tool.<name>(args) for EVERY live OMP tool (ask, task, goldfish, message_helper, secret, web_fetch, web_crawl, MCP tools). Call help() or help('tool.<name>') for exact schemas.",
 		parameters: pi.typebox.Type.Object({
 			code: pi.typebox.Type.String({ description: "Python source code to execute." }),
 			timeout_ms: pi.typebox.Type.Optional(pi.typebox.Type.Number({ description: "Timeout in ms (default 30000, max 120000)." })),
