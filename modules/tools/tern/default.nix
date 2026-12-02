@@ -118,7 +118,10 @@
 
   carlyOmp.".config/tern/carly/.omp/config.yml" = {
     generator = lib.generators.toYAML {};
-    value.grep.enabled = true;
+    value = {
+      grep.enabled = true;
+      extensions = ["${config.user.homeDirectory}/.omp/agent/ext/subq.ts"];
+    };
   };
 
   tuturu = {
