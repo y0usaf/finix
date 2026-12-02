@@ -539,7 +539,7 @@
 }
 :root:not(#carly) .sf-chat-reader.sf-dock > .sf-col > :is(.sf-row, .sf-col, .sf-tray) {
 	width: 100%;
-	max-width: none;
+	max-width: var(--carly-measure);
 }
 :root:not(#carly) .sf-chat-reader [data-role='omp.working'] {
 	align-self: flex-start;
@@ -763,4 +763,22 @@
 	to {
 		transform: rotate(360deg);
 	}
+}
+
+
+:root:not(#carly) .sf-chat-reader.sf-main {
+	align-items: center;
+}
+:root:not(#carly) .sf-chat-reader.sf-main > * {
+	width: 100%;
+	max-width: var(--carly-measure);
+	min-width: 0;
+}
+:root:not(#carly) .sf-chat-reader.sf-dock > .sf-col {
+	align-items: center;
+}
+:root:not(#carly) .sf-chat-reader.sf-dock > .sf-col > *:not([data-role^='omp.editor']) {
+	width: 100%;
+	max-width: var(--carly-measure);
+	min-width: 0;
 }
