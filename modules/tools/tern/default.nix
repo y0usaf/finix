@@ -122,13 +122,40 @@
   };
 
   tuturu = {
-    ".local/state/tern/plugin-data/tuturu/sounds.toml".text = ''
-      alert = "${tuturuSounds}/alert.ogg"
-      yield = "${tuturuSounds}/yield.ogg"
-      done = "${tuturuSounds}/done.ogg"
-      only_unfocused = true
-      min_seconds = 30
-    '';
+    ".local/state/tern/plugin-data/tuturu/sounds.toml" = {
+      type = "copy";
+      clobber = true;
+      force = true;
+      permissions = "0644";
+      text = ''
+        alert = "alert.ogg"
+        yield = "yield.ogg"
+        done = "done.ogg"
+        only_unfocused = true
+        min_seconds = 30
+      '';
+    };
+    ".local/state/tern/plugin-data/tuturu/alert.ogg" = {
+      type = "copy";
+      clobber = true;
+      force = true;
+      permissions = "0644";
+      source = "${tuturuSounds}/alert.ogg";
+    };
+    ".local/state/tern/plugin-data/tuturu/yield.ogg" = {
+      type = "copy";
+      clobber = true;
+      force = true;
+      permissions = "0644";
+      source = "${tuturuSounds}/yield.ogg";
+    };
+    ".local/state/tern/plugin-data/tuturu/done.ogg" = {
+      type = "copy";
+      clobber = true;
+      force = true;
+      permissions = "0644";
+      source = "${tuturuSounds}/done.ogg";
+    };
   };
 
   ternLuaRelay = pkgs.writeShellScript "tern-lua-bridge" ''
@@ -2625,6 +2652,7 @@
         {
           select = "html.lay-rail.tabs-h .tb-tabs .tt .mk";
           set = [
+            ["display" "inline-flex !important"]
             ["flex" "none !important"]
           ];
         }
@@ -4414,6 +4442,12 @@
       ]);
       "plugins/ui-menu/snippets/width.css" = generators.sourceFile "width.css" (generators.cssSource [
         {
+          select = "html.lay-rail.tabs-h";
+          set = [
+            ["--grok-rail" "236px"]
+          ];
+        }
+        {
           select = "html.lay-rail.tabs-h #tabbar";
           set = [
             ["width" "236px !important"]
@@ -4484,7 +4518,7 @@
 
   files =
     lib.mapAttrs' (name: file: let
-      managed = lib.hasAttr name storeLinks;
+      managed = lib.hasAttr name storeLinks || lib.hasPrefix "plugins/ui-menu/" name;
     in
       lib.nameValuePair ".config/tern/${name}" {
         type = "copy";

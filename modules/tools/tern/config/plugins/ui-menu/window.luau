@@ -1,5 +1,5 @@
 local Rail = require("./rail")
-tern.css("ui-menu-base", tern.fs.read(tern.plugin.dir .. "/snippets/rail.css") .. tern.fs.read(tern.plugin.dir .. "/snippets/settings.css"))
+tern.css("ui-menu-base", tern.fs.read(tern.plugin.dir .. "/snippets/settings.css"))
 
 local TWEAKS = {
 	{
@@ -84,6 +84,7 @@ local TWEAKS = {
 		id = "account",
 		label = "hide account and peers",
 		group = "Chrome",
+		default = false,
 	},
 	{
 		id = "files",
