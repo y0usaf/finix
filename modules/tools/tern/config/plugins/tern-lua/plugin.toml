@@ -1,0 +1,6 @@
+schema = 1
+id = "tern-lua"
+name = "Tern Lua Bridge"
+version = "0.1.0"
+description = "Headless window.luau execution bridge for OMP Luau code-mode."
+window = "window.luau"

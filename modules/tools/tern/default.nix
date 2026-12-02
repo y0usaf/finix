@@ -3,7 +3,6 @@
   lib,
   pkgs,
   flakeInputs,
-  inputPackages,
   generators,
   ...
 }: let
@@ -132,6 +131,16 @@
     '';
   };
 
+  ternLuaRelay = pkgs.writeShellScript "tern-lua-bridge" ''
+    exec ${pkgs.bun}/bin/bun ${./config/plugins/tern-lua/relay.ts} "$@"
+  '';
+  ternLuaPlugin = pkgs.runCommand "tern-lua-plugin" {} ''
+    mkdir -p $out/bin
+    cp ${./config/plugins/tern-lua/plugin.toml} $out/plugin.toml
+    cp ${./config/plugins/tern-lua/window.luau} $out/window.luau
+    ln -s ${ternLuaRelay} $out/bin/tern-lua-bridge
+  '';
+
   pluginPaths = {
     "plugins/cmus.path" = lib.fileContents ./config/plugins/cmus.path;
     "plugins/ekko.path" = "${flakeInputs.tern-ekko}";
@@ -249,7 +258,7 @@
           ])
         ])
         generators.markdown));
-      "plugins/sam.path" = pkgs.writeText "sam.path" "${inputPackages.sam.plugin}\n";
+      "plugins/tern-lua.path" = pkgs.writeText "tern-lua.path" "${ternLuaPlugin}\n";
       "plugins/agent-tabs/plugin.toml" = ./config/plugins/agent-tabs/plugin.toml;
       "plugins/agent-tabs/window.luau" = ./config/plugins/agent-tabs/window.luau;
       "plugins/right-rail/plugin.toml" = ./config/plugins/right-rail/plugin.toml;
