@@ -132,17 +132,6 @@ let
       in
       mkSrcInfo locked (fetchTree args);
 
-  reuseNixpkgs = p:
-    if isAttrs p && p ? outPath && p ? legacyPackages && pathExists (p.outPath + "/pkgs/top-level/impure.nix") then
-      args:
-        if isAttrs args && attrNames args == [ "system" ] && p.legacyPackages ? ${args.system}
-        then p.legacyPackages.${args.system}
-        else import p args
-    else
-      import p;
-
-  importFlakeNix = file: builtins.scopedImport { import = reuseNixpkgs; } file;
-
   evalTree = { srcInfo, dir ? null, overrides ? {} }:
     let
       flakeDir = if dir != null && dir != "" then srcInfo.outPath + "/${dir}" else srcInfo.outPath;
@@ -175,7 +164,7 @@ let
       }
     else if hasFlake then
       let
-        flake = importFlakeNix (flakeDir + "/flake.nix");
+        flake = import (flakeDir + "/flake.nix");
         lockPath = flakeDir + "/flake.lock";
         hasLock = pathExists lockPath;
         flock =
@@ -200,7 +189,7 @@ let
         followInLock = nodeKey: steps:
           if steps == [] then
             if nodeKey == rootKey then self
-            else nodeVals.${nodeKey}
+            else evalFlakeNode nodeKey
           else
             let
               k = head steps;
@@ -226,13 +215,11 @@ let
 
         resolveRef = ref:
           if isString ref then
-            nodeVals.${ref}
+            evalFlakeNode ref
           else if isList ref then
             followPathFromRoot ref
           else
             throw "luin-pin: invalid flake.lock ref";
-
-        nodeVals = mapAttrs (nodeName: _: evalFlakeNode nodeName) fnodes;
 
         evalFlakeNode = nodeName:
           let
@@ -259,7 +246,7 @@ let
               }
             else if nodeHasFlake then
               let
-                nf = importFlakeNix (ndir + "/flake.nix");
+                nf = import (ndir + "/flake.nix");
                 nout = nf.outputs (nodeInputs // { self = nself; });
                 nself = nout // nodeSrc // {
                   inherit (nodeSrc) outPath;
