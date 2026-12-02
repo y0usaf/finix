@@ -322,21 +322,6 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 		},
 	});
 
-	pi.registerCommand("luau-toggle", {
-		description: "Toggle Luau-only code-mode vs full built-in tools",
-		handler: async (_args, ctx) => {
-			luauOnly = !luauOnly;
-			if (luauOnly) {
-				await syncActiveTools(ctx);
-				ctx.ui.notify("Luau-only code-mode enabled.", "info");
-			} else {
-				const all = pi.getAllTools().map(t => t.name);
-				await pi.setActiveTools(all);
-				ctx.ui.notify("Restored all OMP tools alongside lua.", "info");
-			}
-		},
-	});
-
 	pi.registerTranscriptPresenter(block => {
 		if (block.type !== "toolCall" || block.toolName !== "lua") return undefined;
 		if (block.isError) return "full";
