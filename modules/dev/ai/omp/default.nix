@@ -23,6 +23,7 @@
     "crest-reroute.ts" = ./crest-reroute.ts;
     "tools.ts" = ./tools.ts;
     goldfish = ./goldfish;
+    py-codemode = ./py-codemode;
     "message-helper.ts" = ./message-helper.ts;
     "chat-look.ts" = ./chat-look.ts;
     "box-commands.ts" = generators.sourceFile "box-commands.ts" (generators.ts.render (({
@@ -553,6 +554,8 @@ in {
     ".local/state/omp-secrets"
   ];
 
+  environment.variables.PY_CODEMODE_BIN = "${pkgs.python3}/bin/python3";
+
   environment.systemPackages = [
     pkgs.jq
     pkgs.age
@@ -636,6 +639,7 @@ in {
             "message-helper.ts"
             "ablit-system.ts"
             "tools.ts"
+            "py-codemode/extension.ts"
           ];
         };
       };

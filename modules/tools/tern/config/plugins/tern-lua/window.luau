@@ -1,5 +1,6 @@
 local RELAY = tern.getenv("TERN_LUA_RELAY_BIN") or (tern.plugin.dir .. "/bin/tern-lua-bridge")
 local relay_proc = nil
+local unloading = false
 local session_globals = {}
 local lua_queue = {}
 local lua_running = false
@@ -79,10 +80,30 @@ pump_lua = function()
 		pump_lua()
 	end
 
-	local fn, cerr = loadstring(tostring(item.code or ""), "=tern_lua")
-	if not fn then
-		finish(false, "syntax error: " .. tostring(cerr))
-		return
+	local fn = nil
+	if item.kind == "cx_call" then
+		fn = function()
+			local ns_name = tostring(item.ns or "")
+			local method_name = tostring(item.method or "")
+			local ns_obj = cx[ns_name]
+			if ns_obj == nil then error("unknown cx namespace: " .. ns_name, 2) end
+			local m = ns_obj[method_name]
+			if type(m) ~= "function" then error("unknown cx method: " .. ns_name .. "." .. method_name, 2) end
+			local call_args = type(item.args) == "table" and item.args or {}
+			local res = m(ns_obj, table.unpack(call_args))
+			return await(res)
+		end
+	else
+		local src = tostring(item.code or "")
+		local cerr = nil
+		fn, cerr = loadstring("return " .. src, "=tern_lua")
+		if not fn then
+			fn, cerr = loadstring(src, "=tern_lua")
+		end
+		if not fn then
+			finish(false, "syntax error: " .. tostring(cerr))
+			return
+		end
 	end
 
 	local timeout_ms = math.min(120000, math.max(500, tonumber(item.timeout_ms) or 30000))
@@ -96,12 +117,24 @@ pump_lua = function()
 		if type(x) ~= "userdata" and type(x) ~= "table" then return x end
 		local ok_m, nxt = pcall(function() return x.next end)
 		if not ok_m or type(nxt) ~= "function" then return x end
+		local done = false
+		local sync_val, sync_err = nil, nil
 		x:next(function(val, err, ncx)
 			if settled then return end
 			if ncx then cur_cx = ncx end
-			local rok, rerr = coroutine.resume(co, val, err)
-			if not rok then finish(false, tostring(rerr)) end
+			if not done then
+				done = true
+				sync_val, sync_err = val, err
+				if coroutine.status(co) == "suspended" then
+					local rok, rerr = coroutine.resume(co, val, err)
+					if not rok then finish(false, tostring(rerr)) end
+				end
+			end
 		end)
+		if done then
+			if sync_err ~= nil then error(tostring(sync_err), 2) end
+			return sync_val
+		end
 		local val, err = coroutine.yield()
 		if err ~= nil then error(tostring(err), 2) end
 		return val
@@ -115,6 +148,7 @@ pump_lua = function()
 
 	local env = setmetatable({
 		tern = tern,
+		args = item.args,
 		await = await_one,
 		await_all = await_all,
 		see = function(p) if type(p) == "string" and p ~= "" then table.insert(images, p) end end,
@@ -157,7 +191,7 @@ pump_lua = function()
 end
 
 local function start_relay(cx)
-	if relay_proc then return end
+	if relay_proc or unloading then return end
 	local ok_k, wk = pcall(function() return cx:window_key() end)
 	local wkey = (ok_k and wk and wk ~= "") and tostring(wk) or "main"
 	local ok, child = pcall(function()
@@ -174,9 +208,23 @@ local function start_relay(cx)
 					send_relay({ v = 1, id = msg.id, ok = true, text = "ok" })
 				elseif msg.type == "lua" then
 					table.insert(lua_queue, {
+						kind = "lua",
 						id = msg.id,
 						session_id = msg.session_id,
 						code = msg.code,
+						args = msg.args,
+						timeout_ms = msg.timeout_ms,
+						cx = active_cx,
+					})
+					pump_lua()
+				elseif msg.type == "cx_call" then
+					table.insert(lua_queue, {
+						kind = "cx_call",
+						id = msg.id,
+						session_id = msg.session_id,
+						ns = msg.ns,
+						method = msg.method,
+						args = msg.args,
 						timeout_ms = msg.timeout_ms,
 						cx = active_cx,
 					})
@@ -185,6 +233,9 @@ local function start_relay(cx)
 			end,
 			exit = function()
 				relay_proc = nil
+				if not unloading then
+					tern.timer(1000, function() start_relay(cx) end)
+				end
 			end,
 		})
 	end)
@@ -196,6 +247,7 @@ tern.on("window_start", function(cx)
 end)
 
 tern.on("unload", function()
+	unloading = true
 	if relay_proc then
 		pcall(function() relay_proc:kill("terminate") end)
 		relay_proc = nil
