@@ -23,7 +23,6 @@
     "crest-reroute.ts" = ./crest-reroute.ts;
     "tools.ts" = ./tools.ts;
     goldfish = ./goldfish;
-    luau-codemode = ./luau-codemode;
     "message-helper.ts" = ./message-helper.ts;
     "chat-look.ts" = ./chat-look.ts;
     "box-commands.ts" = generators.sourceFile "box-commands.ts" (generators.ts.render (({
@@ -554,10 +553,7 @@ in {
     ".local/state/omp-secrets"
   ];
 
-  environment.variables.LUAU_LUNE_BIN = "${pkgs.lune}/bin/lune";
-
   environment.systemPackages = [
-    pkgs.lune
     pkgs.jq
     pkgs.age
     pkgs.poppler-utils
@@ -640,7 +636,6 @@ in {
             "message-helper.ts"
             "ablit-system.ts"
             "tools.ts"
-            "luau-codemode/extension.ts"
           ];
         };
       };
