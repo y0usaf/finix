@@ -7,7 +7,6 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 const WIRE_V = 1;
 const WORKER_PATH = join(dirname(new URL(import.meta.url).pathname), "worker.luau");
 const PORTED_BUILTINS = ["read", "write", "edit", "grep", "find", "glob", "bash", "fetch", "web_search", "ast_grep", "ast_edit"];
-const COLLAPSED_SET = new Set([...PORTED_BUILTINS, "eval", "python"]);
 
 function detectImageMime(buf: Buffer): string | null {
 	if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "image/png";
@@ -254,9 +253,10 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 	async function syncActiveTools(ctx?: ExtensionContext): Promise<void> {
 		if (ctx?.agent?.name === "goldfish") return;
 		if (!luauOnly) return;
-		const keepExtra = new Set((process.env.LUAU_CODEMODE_KEEP || "").split(",").map(s => s.trim()).filter(Boolean));
+		const keepExtra = (process.env.LUAU_CODEMODE_KEEP || "").split(",").map(s => s.trim()).filter(Boolean);
 		const active = pi.getActiveTools();
-		const next = active.filter(n => n === "lua" || keepExtra.has(n) || !COLLAPSED_SET.has(n));
+		const allowed = new Set(["lua", ...keepExtra]);
+		const next = active.filter(n => allowed.has(n));
 		if (!next.includes("lua")) next.push("lua");
 		if (next.length !== active.length || next.some((x, i) => x !== active[i])) {
 			await pi.setActiveTools(next);
