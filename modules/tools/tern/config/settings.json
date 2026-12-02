@@ -26,7 +26,7 @@
   "frames_queued": 1,
   "renderer": "gpu",
   "carly": {
-    "model": "openai-codex/gpt-6.1-terra:high"
+    "model": "anthropic/claude-opus-5-5:high"
   },
   "keybinds": {
     "ctrl+delete": "close_tab",
