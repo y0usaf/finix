@@ -23,7 +23,6 @@ inputs: let
         ./dev/ai/omp/agy-session-idle-reap.patch
         ./dev/ai/omp/agy-warm-cancel.patch
         ./dev/ai/omp/helper-compaction.patch
-        ./dev/ai/omp/eval-only-nested-tools.patch
         ./dev/ai/omp/mcp-reliability.patch
         ./dev/ai/omp/agy-checkpoint-and-replay-budget.patch
         ./dev/ai/omp/ui-extension-hooks.patch
@@ -91,7 +90,7 @@ inputs: let
         Persistent {% if py %}Python{% endif %}{% if py and js %}/{% endif %}{% if js %}JS{% endif %} cell (subagents have separate kernels; top-level `await` works).
         {% if py %}Builtins: `print`, `log`, `phase`, `env`, `read(path, offset?, limit?)`, `write(path, content)`, `output(*ids, format?, query?, offset?, limit?)`, `wait(handles, timeout?, raise_errors?)`, `sh(cmd, timeout?)` (raises `ShellError`).{% endif %}
         {% if js %}Builtins: `print`, `log`, `phase`, `env`, `read`, `write`, `output`, `wait`, `sh`.{% endif %}
-        {% if nestedTools %}Tools (`await tool.<name>(**kwargs)`; `tool.help(name?)`, `tool.schema(name)`): {% for nestedTool in nestedTools sep ", " %}`{{ nestedTool.name }}`{% endfor %}.{% else %}{% if toolNames %}Tools (`await tool.<name>(**kwargs)`): {% for toolName in toolNames sep ", " %}`{{ toolName }}`{% endfor %}.{% endif %}{% endif %}
+        {% if toolNames %}Tools (`await tool.<name>(**kwargs)`): {% for toolName in toolNames sep ", " %}`{{ toolName }}`{% endfor %}.{% endif %}
         {% if firstCallPreludes %}{% for firstCallPrelude in firstCallPreludes %}Global `{{ firstCallPrelude.name }}`{% if firstCallPrelude.summary %}: {{ firstCallPrelude.summary }}{% endif %} (guide follows its first call).
         {% endfor %}{% endif %}
         {% if autoBackgroundEnabled %}Long cells move to background and deliver later.{% endif %}
