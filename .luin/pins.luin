@@ -138,6 +138,10 @@
     (url "github:can1357/oh-my-pi")
     (exclude-follow nixpkgs)
   )
+  (input sam
+    (url "github:y0usaf/sam")
+    (follows (nixpkgs "nixpkgs")))
+
   (input omp-bot
     (url "github:y0usaf/omp-bot")
     (type fetch)

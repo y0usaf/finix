@@ -3,6 +3,7 @@
   lib,
   pkgs,
   flakeInputs,
+  inputPackages,
   generators,
   ...
 }: let
@@ -248,6 +249,7 @@
           ])
         ])
         generators.markdown));
+      "plugins/sam.path" = pkgs.writeText "sam.path" "${inputPackages.sam.plugin}\n";
       "plugins/agent-tabs/plugin.toml" = ./config/plugins/agent-tabs/plugin.toml;
       "plugins/agent-tabs/window.luau" = ./config/plugins/agent-tabs/window.luau;
       "plugins/right-rail/plugin.toml" = ./config/plugins/right-rail/plugin.toml;
