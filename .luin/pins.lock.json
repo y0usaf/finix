@@ -864,13 +864,13 @@
       "url": "ssh://git@github.com/y0usaf/tern-script.git"
     },
     "tomoe": {
-      "lastModified": 1796060217,
+      "lastModified": 1796234801,
       "owner": "y0usaf",
       "repo": "tomoe",
-      "rev": "fb1e1dc352d414e0f761c144bddee6353b97bb01",
+      "rev": "c112ad6967b8c22fc42d1284b1daa942f5b57366",
       "type": "github",
       "pinType": "flake",
-      "narHash": "sha256-5GufSY6Kyg+WUDBI6wZaXjkBSbpmKiko68/NfA8fow4=",
+      "narHash": "sha256-YF1EfQHOdb3zXzNG5Xvj8IsBzemliE9bdJyVaAs4W8o=",
       "follows": {
         "nixpkgs": ["nixpkgs"]
       }
