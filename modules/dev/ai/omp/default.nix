@@ -593,6 +593,11 @@ in {
           astEdit.enabled = false;
           fetch.enabled = false;
           task = {
+            maxConcurrency = 100;
+            maxRecursionDepth = 3;
+            workerThreads = 8;
+            isolation.enabled = true;
+            autoParallel = "on";
             disabledAgents = ["scout" "reviewer" "security-reviewer" "sonic" "designer" "librarian" "seance"];
             eager = "preferred";
             completionProbe = false;
