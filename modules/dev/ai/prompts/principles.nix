@@ -18,6 +18,7 @@
     - No code comments; no markdown besides README.md and AGENTS.md.
     - No tests unless asked, except e2e tests of the built artifact under `nix flake check`.
     - Ship requested changes (commit, push, bump ~/finix pin, switch, restart affected services); ask before deleting untracked files, rewriting pushed history, or external actions.
+    - Parallel workstreams: when a request carries independent jobs, hand each extra one to a `task` helper and keep working; never queue one behind the other.
   '';
   hostSection = lib.optionalString (host != []) ''
 
