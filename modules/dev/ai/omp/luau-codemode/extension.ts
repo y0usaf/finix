@@ -6,7 +6,6 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
 const WIRE_V = 1;
 const WORKER_PATH = join(dirname(new URL(import.meta.url).pathname), "worker.luau");
-const PORTED_BUILTINS = ["read", "write", "edit", "grep", "find", "glob", "bash", "fetch", "web_search", "ast_grep", "ast_edit"];
 
 function detectImageMime(buf: Buffer): string | null {
 	if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "image/png";
@@ -24,6 +23,13 @@ function loadSeeImage(rawPath: string, cwd: string): { type: "image"; data: stri
 	const mimeType = detectImageMime(buf);
 	if (!mimeType) throw new Error(`Unsupported image format: ${rawPath}`);
 	return { type: "image", data: buf.toString("base64"), mimeType };
+}
+
+function toJsonSchema(p: unknown): unknown {
+	if (p && typeof (p as { toJsonSchema?: () => unknown }).toJsonSchema === "function") {
+		try { return (p as { toJsonSchema: () => unknown }).toJsonSchema(); } catch {}
+	}
+	return p;
 }
 
 function ternSocketPath(): string | null {
@@ -82,7 +88,14 @@ class LuneWorker {
 	#buf = "";
 	#seq = 0;
 	#readyPromise: Promise<void> | null = null;
-	#pendingEval: { id: string; resolve: (val: Record<string, unknown>) => void; reject: (err: Error) => void } | null = null;
+	#pendingEval: {
+		id: string;
+		resolve: (val: Record<string, unknown>) => void;
+		reject: (err: Error) => void;
+		pause: () => void;
+		resume: () => void;
+	} | null = null;
+	#inFlightHostCalls = 0;
 	#onHostCall: (req: Record<string, unknown>) => Promise<{ ok: boolean; text: string; images?: string[] }>;
 
 	constructor(onHostCall: (req: Record<string, unknown>) => Promise<{ ok: boolean; text: string; images?: string[] }>) {
@@ -91,7 +104,8 @@ class LuneWorker {
 
 	async ensureStarted(cwd: string, toolMeta: unknown[]): Promise<void> {
 		if (this.#child && this.#child.exitCode === null && !this.#child.killed && this.#readyPromise) {
-			return this.#readyPromise;
+			await this.#readyPromise;
+			return;
 		}
 		this.stop();
 		const luneBin = process.env.LUAU_LUNE_BIN || "lune";
@@ -127,9 +141,16 @@ class LuneWorker {
 							resolveReady();
 						} else if (msg.type === "host_call" && typeof msg.id === "string") {
 							const cid = msg.id;
-							void this.#onHostCall(msg).then(res => {
-								this.#write({ v: WIRE_V, type: "host_res", id: cid, ok: res.ok, text: res.text, images: res.images || [] });
-							});
+							this.#inFlightHostCalls++;
+							this.#pendingEval?.pause();
+							void this.#onHostCall(msg)
+								.then(res => {
+									this.#write({ v: WIRE_V, type: "host_res", id: cid, ok: res.ok, text: res.text, images: res.images || [] });
+								})
+								.finally(() => {
+									this.#inFlightHostCalls = Math.max(0, this.#inFlightHostCalls - 1);
+									if (this.#inFlightHostCalls === 0) this.#pendingEval?.resume();
+								});
 						} else if (msg.type === "eval_res" && this.#pendingEval && msg.id === this.#pendingEval.id) {
 							const p = this.#pendingEval;
 							this.#pendingEval = null;
@@ -156,28 +177,75 @@ class LuneWorker {
 		return this.#readyPromise;
 	}
 
+	syncTools(toolMeta: unknown[]): void {
+		this.#write({ v: WIRE_V, type: "init", tools: toolMeta });
+	}
+
 	#write(obj: Record<string, unknown>): void {
 		if (this.#child?.stdin?.writable) {
 			this.#child.stdin.write(`${JSON.stringify(obj)}\n`);
 		}
 	}
 
-	async evalCode(code: string, timeoutMs: number): Promise<Record<string, unknown>> {
+	async evalCode(code: string, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
 		const id = `e${++this.#seq}`;
 		return new Promise((resolveP, rejectP) => {
-			const timer = setTimeout(() => {
+			let remaining = timeoutMs;
+			let startedAt = Date.now();
+			let timer: ReturnType<typeof setTimeout> | null = null;
+			const clearTimer = () => {
+				if (timer !== null) {
+					clearTimeout(timer);
+					timer = null;
+				}
+			};
+			const arm = () => {
+				clearTimer();
+				startedAt = Date.now();
+				timer = setTimeout(() => {
+					if (this.#pendingEval?.id === id) {
+						cleanup();
+						this.#pendingEval = null;
+						this.stop();
+						rejectP(new Error(`Luau execution timed out after ${timeoutMs}ms (worker restarted)`));
+					}
+				}, Math.max(100, remaining));
+				timer.unref();
+			};
+			const pause = () => {
+				if (timer !== null) {
+					remaining = Math.max(100, remaining - (Date.now() - startedAt));
+					clearTimer();
+				}
+			};
+			const resume = () => {
+				if (this.#pendingEval?.id === id && timer === null) arm();
+			};
+			const onAbort = () => {
 				if (this.#pendingEval?.id === id) {
+					cleanup();
 					this.#pendingEval = null;
 					this.stop();
-					rejectP(new Error(`Luau execution timed out after ${timeoutMs}ms (worker restarted)`));
+					rejectP(new Error("Luau execution aborted"));
 				}
-			}, timeoutMs);
-			timer.unref();
+			};
+			const cleanup = () => {
+				clearTimer();
+				signal?.removeEventListener("abort", onAbort);
+			};
+			if (signal?.aborted) {
+				rejectP(new Error("Luau execution aborted"));
+				return;
+			}
+			signal?.addEventListener("abort", onAbort, { once: true });
 			this.#pendingEval = {
 				id,
-				resolve: v => { clearTimeout(timer); resolveP(v); },
-				reject: e => { clearTimeout(timer); rejectP(e); },
+				resolve: v => { cleanup(); resolveP(v); },
+				reject: e => { cleanup(); rejectP(e); },
+				pause,
+				resume,
 			};
+			arm();
 			this.#write({ v: WIRE_V, type: "eval", id, code });
 		});
 	}
@@ -190,6 +258,7 @@ class LuneWorker {
 		const c = this.#child;
 		this.#child = null;
 		this.#readyPromise = null;
+		this.#inFlightHostCalls = 0;
 		if (!c) return;
 		try { c.stdin?.end(); } catch {}
 		try { c.kill("SIGTERM"); } catch {}
@@ -198,27 +267,20 @@ class LuneWorker {
 
 export default function luauCodemode(pi: ExtensionAPI): void {
 	const sessionId = `omp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-	let builtinMap = new Map<string, { name: string; description: string; parameters: unknown; execute: Function }>();
-	let builtinsCwd = "";
 	let activeCtx: ExtensionContext | null = null;
 	let activeSignal: AbortSignal | undefined;
+	let activeImages: Array<{ type: "image"; data: string; mimeType: string }> = [];
+	let lastToolSig = "";
 
-	async function ensureBuiltins(ctx: ExtensionContext): Promise<void> {
-		if (builtinMap.size > 0 && builtinsCwd === ctx.cwd) return;
-		builtinsCwd = ctx.cwd;
-		const settings = await pi.pi.Settings.isolated();
-		const toolSession = {
-			cwd: ctx.cwd,
-			hasUI: false,
-			getSessionFile: () => null,
-			getSessionSpawns: () => null,
-			settings,
-		};
-		const created = await pi.pi.createTools(toolSession as never, PORTED_BUILTINS);
-		builtinMap = new Map();
-		for (const t of created) {
-			builtinMap.set(t.name, t as unknown as { name: string; description: string; parameters: unknown; execute: Function });
-		}
+	function nestedToolMeta() {
+		return pi
+			.getAllTools()
+			.filter(t => t.name !== "lua" && t.name !== "eval" && t.name !== "python" && t.name !== "report_issue")
+			.map(t => ({
+				name: t.name,
+				description: t.description,
+				parameters: toJsonSchema(t.parameters),
+			}));
 	}
 
 	const worker = new LuneWorker(async req => {
@@ -232,15 +294,21 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 		}
 		if (kind === "tool") {
 			const name = String(req.name || "");
-			const tool = builtinMap.get(name);
-			if (!tool) return { ok: false, text: `Unknown bridged tool: ${name}` };
+			if (!activeCtx?.callTool) {
+				return { ok: false, text: `Session callTool bridge unavailable for tool.${name}` };
+			}
 			try {
-				const res = await tool.execute(`luau-${Date.now()}`, (req.args || {}) as Record<string, unknown>, activeSignal, undefined, activeCtx);
+				const res = await activeCtx.callTool(name, (req.args || {}) as Record<string, unknown>, { signal: activeSignal });
 				const parts: string[] = [];
-				for (const block of (res?.content || []) as Array<{ type?: string; text?: string }>) {
-					if (block.type === "text" && typeof block.text === "string") parts.push(block.text);
+				for (const block of (res?.content || []) as Array<{ type?: string; text?: string; data?: string; mimeType?: string }>) {
+					if (block.type === "text" && typeof block.text === "string") {
+						parts.push(block.text);
+					} else if (block.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string") {
+						if (activeImages.length < 8) activeImages.push({ type: "image", data: block.data, mimeType: block.mimeType });
+					}
 				}
-				return { ok: true, text: parts.join("\n") || "(ok)" };
+				const isErr = (res as { isError?: boolean })?.isError === true;
+				return { ok: !isErr, text: parts.join("\n") || "(ok)" };
 			} catch (err) {
 				return { ok: false, text: err instanceof Error ? err.message : String(err) };
 			}
@@ -248,7 +316,7 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 		return { ok: false, text: `Unknown host_call kind: ${kind}` };
 	});
 
-	let luauOnly = process.env.LUAU_CODEMODE_COLLAPSE !== "0";
+	const luauOnly = process.env.LUAU_CODEMODE_COLLAPSE !== "0";
 
 	async function syncActiveTools(ctx?: ExtensionContext): Promise<void> {
 		if (ctx?.agent?.name === "goldfish") return;
@@ -267,7 +335,7 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 		name: "lua",
 		label: "lua",
 		description:
-			"Persistent Luau code-mode VM. Globals, _, _out persist across calls. Has sh(cmd), exec(prog, args), fs.*, json/yaml/toml, http, see(path), tool.<name>(args) for ported OMP tools (read/write/edit/grep/find/bash/fetch/web_search/ast_grep/ast_edit), and tern(code)/tern.outline() for Tern's live window.luau VM (all 17 cx.* namespaces + await). Call help() or help('tool.<name>') for schemas.",
+			"Persistent Luau code-mode VM and sole top-level tool. Globals, _, _out persist across calls. Has sh(cmd), exec(prog, args), fs.*, json/yaml/toml, http, see(path), tern(code)/tern.outline() for Tern's live window.luau VM (all 17 cx.* namespaces + await), AND tool.<name>(args) for EVERY live OMP tool (built-ins, ask, task, goldfish, message_helper, secret, web_fetch, web_crawl, zoom, MCP tools). Call help() or help('tool.<name>') for exact schemas.",
 		parameters: pi.typebox.Type.Object({
 			code: pi.typebox.Type.String({ description: "Luau source code to execute." }),
 			timeout_ms: pi.typebox.Type.Optional(pi.typebox.Type.Number({ description: "Timeout in ms (default 30000, max 120000)." })),
@@ -275,25 +343,16 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			activeCtx = ctx;
 			activeSignal = signal;
-			await ensureBuiltins(ctx);
-			const toSchema = (p: unknown) => {
-				if (p && typeof (p as { toJsonSchema?: () => unknown }).toJsonSchema === "function") {
-					try { return (p as { toJsonSchema: () => unknown }).toJsonSchema(); } catch {}
-				}
-				return p;
-			};
-			const allByName = new Map(pi.getAllTools().map(t => [t.name, t]));
-			const meta = Array.from(builtinMap.values()).map(t => {
-				const info = allByName.get(t.name);
-				return {
-					name: t.name,
-					description: info?.description || t.description,
-					parameters: toSchema(info?.parameters ?? t.parameters),
-				};
-			});
+			activeImages = [];
+			const meta = nestedToolMeta();
+			const sig = meta.map(m => m.name).sort().join(",");
 			await worker.ensureStarted(ctx.cwd, meta);
+			if (sig !== lastToolSig) {
+				lastToolSig = sig;
+				worker.syncTools(meta);
+			}
 			const timeoutMs = typeof params.timeout_ms === "number" ? Math.min(120_000, Math.max(500, params.timeout_ms)) : 30_000;
-			const res = await worker.evalCode(params.code, timeoutMs);
+			const res = await worker.evalCode(params.code, timeoutMs, signal);
 			const textParts: string[] = [];
 			if (typeof res.output === "string" && res.output) textParts.push(res.output);
 			if (typeof res.value === "string" && res.value) textParts.push(res.value);
@@ -301,8 +360,9 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 			const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
 				{ type: "text", text: textParts.join("\n") || "(ok)" },
 			];
+			for (const img of activeImages) content.push(img);
 			const imgs = Array.isArray(res.images) ? res.images.filter((x): x is string => typeof x === "string") : [];
-			for (const p of imgs.slice(0, 8)) {
+			for (const p of imgs.slice(0, Math.max(0, 8 - activeImages.length))) {
 				try {
 					content.push(loadSeeImage(p, ctx.cwd));
 				} catch (err) {
@@ -333,14 +393,21 @@ export default function luauCodemode(pi: ExtensionAPI): void {
 	pi.on("session_start", (_ev, ctx) => syncActiveTools(ctx));
 	pi.on("before_agent_start", async (_ev, ctx) => {
 		await syncActiveTools(ctx);
+		const parts: string[] = [];
+		if (ctx?.agent?.name !== "goldfish" && luauOnly) {
+			const names = nestedToolMeta().map(t => t.name).sort();
+			if (names.length > 0) {
+				parts.push(`[lua nested tools] Call via tool.<name>(args): ${names.join(", ")}. Run help('tool.<name>') for schemas.`);
+			}
+		}
 		if (ternSocketPath()) {
 			const out = await callTernBridge({ type: "outline", session_id: sessionId }, 1000);
 			if (out.ok && out.text) {
-				return {
-					systemPrompt: undefined,
-					additionalContext: `[Tern window outline]\n${out.text}`,
-				} as never;
+				parts.push(`[Tern window outline]\n${out.text}`);
 			}
+		}
+		if (parts.length > 0) {
+			return { additionalContext: parts.join("\n\n") } as never;
 		}
 		return undefined;
 	});
