@@ -19,7 +19,7 @@ diff --git a/packages/ai/src/providers/antigravity-cli/reconcile.ts b/packages/a
 index eb44d9f6ea..1bbc3f73b2 100644
 --- a/packages/ai/src/providers/antigravity-cli/reconcile.ts
 +++ b/packages/ai/src/providers/antigravity-cli/reconcile.ts
-@@ -83,48 +83,91 @@ export function transcriptDigest(messages: readonly Message[]): string {
+@@ -83,48 +83,110 @@ export function transcriptDigest(messages: readonly Message[]): string {
  	return hash.digest("hex");
  }
  
@@ -69,6 +69,14 @@ index eb44d9f6ea..1bbc3f73b2 100644
 +		}
 +	pushText(`</${tag}>`);
 +	return { blocks, bytes };
++}
++
++function hasMemoryHead(message: Message): boolean {
++	if (message.role !== "user") return false;
++	if (typeof message.content === "string") return message.content.startsWith("<memory");
++	if (!Array.isArray(message.content) || message.content.length === 0) return false;
++	const first = message.content[0];
++	return first?.type === "text" && first.text.startsWith("<memory");
 +}
 +
  export function replayPrompt(replay: readonly Message[]): ContentBlock[] {
@@ -122,10 +130,20 @@ index eb44d9f6ea..1bbc3f73b2 100644
 +		const kept: ContentBlock[][] = [];
 +		let used = 0;
 +		let omitted = 0;
-+		for (let i = split - 1; i >= 0; i--) {
++		let floor = 0;
++		let pinnedFirst: ContentBlock[] | undefined;
++		if (split > 0 && hasMemoryHead(replay[0]!)) {
++			const firstRendered = replayMessageBlocks(replay[0]!);
++			if (firstRendered.bytes <= historyBudget) {
++				pinnedFirst = firstRendered.blocks;
++				used += firstRendered.bytes;
++				floor = 1;
++			}
++		}
++		for (let i = split - 1; i >= floor; i--) {
 +			const rendered = replayMessageBlocks(replay[i]!);
 +			if (used + rendered.bytes > historyBudget) {
-+				omitted = i + 1;
++				omitted = i - floor + 1;
 +				break;
 +			}
 +			kept.push(rendered.blocks);
@@ -136,6 +154,7 @@ index eb44d9f6ea..1bbc3f73b2 100644
 -	for (const message of replay.slice(split)) {
 -		if (isInputMessage(message)) blocks.push(...inputBlocks(message));
 +		blocks.push({ type: "text", text: header });
++		if (pinnedFirst) blocks.push(...pinnedFirst);
 +		if (omitted > 0) {
 +			blocks.push({ type: "text", text: `[... ${omitted} earlier message(s) omitted to fit input limit ...]\n` });
 +		}

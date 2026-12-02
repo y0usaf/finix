@@ -18,7 +18,11 @@
     fi
     exec ${omp}/bin/omp "$@"
   '';
-  src = flakeInputs.omp-bot;
+  src = pkgs.applyPatches {
+    name = "omp-bot-src";
+    src = flakeInputs.omp-bot;
+    patches = [./omp-bot/grepmem.patch];
+  };
   looks = lib.importJSON ./omp-bot/looks.json;
   pokeballs = ./omp-bot/pokeballs;
   ball = name:

@@ -1,35 +1,4 @@
-{
-  config,
-  pkgs,
-  inputPackages,
-  ...
-}: let
-  user = config.user.name;
-  home = config.users.users.${user}.home;
-  dir = "${home}/.local/state/optchat";
-  inherit (inputPackages.oh-my-pi) omp;
-
-  service = pkgs.writeShellApplication {
-    name = "optchat";
-    runtimeInputs = [pkgs.coreutils pkgs.jq pkgs.util-linux];
-    text = ''
-      mkdir -p ${dir}/log ${dir}/images
-      [ -p ${dir}/optchatd.fifo ] || mkfifo ${dir}/optchatd.fifo
-      grant() {
-        ${config.system.build.ompBox}/bin/omp-box list --json | jq -e --arg p "$1" 'any(.[]; .path == $p)' >/dev/null \
-          || ${config.system.build.ompBox}/bin/omp-box add "$@" || echo "optchat: the box cannot reach $1 yet" >&2
-      }
-      grant ${dir} --ro
-      grant ${dir}/log --name optchat.log
-      grant ${dir}/images --name optchat.images
-      cd ${dir}
-      exec 9>${dir}/optchatd.lock
-      flock -n 9 || { echo "optchat: already running (${dir}/optchatd.lock is held)" >&2; exit 1; }
-      exec ${omp}/bin/omp --mode rpc --no-ui --no-session --no-extensions --tools "" --no-lsp --no-skills --no-rules --no-title \
-        -e ${./optchat}/service.ts <>${dir}/optchatd.fifo >/dev/null
-    '';
-  };
-
+{pkgs, ...}: let
   spend = pkgs.writeShellApplication {
     name = "optchat-spend";
     runtimeInputs = [pkgs.jq pkgs.util-linux];
@@ -50,20 +19,5 @@
   };
 in {
   user.persist.directories = [".local/state/optchat"];
-  finix.persistence.homeServices = ["optchat"];
-
   environment.systemPackages = [spend];
-
-  finit.services.optchat = {
-    description = "OptChat memory shared by omp chats";
-    inherit user;
-    reload-signal = "none";
-    log = true;
-    environment = {
-      HOME = home;
-      XDG_STATE_HOME = "${home}/.local/state";
-      OPTCHAT_IDLE_MS = "0";
-    };
-    command = "${service}/bin/optchat";
-  };
 }
