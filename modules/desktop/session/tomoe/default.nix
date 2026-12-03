@@ -128,6 +128,7 @@
     {
       browser = [defaults.browser];
       launcher = ["sh" "-c" defaults.launcher];
+      agent-prompt = ["tomoe-agent" "prompt"];
       files = ["pcmanfm"];
       volume-up = ["wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+"];
       volume-down = ["wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"];
