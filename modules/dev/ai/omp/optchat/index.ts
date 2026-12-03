@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
+	type EventRecord,
 	type ImageRef,
 	type Store,
 	bytes,
@@ -843,6 +844,9 @@ export function readMemory(store: Store, params: ReadParams): ToolBlock[] {
 	return [{ type: "text", text: textParts.join("\n\n") }, ...blocks];
 }
 
+const VIEW_TEXT_CHARS = 400;
+const VIEW_TOOL_NOTE_BYTES = 200;
+
 export function readLogTail(
 	store: Store,
 	sessionId: string,
@@ -858,7 +862,7 @@ export function readLogTail(
 		const jumped = opened.size > readCap;
 		let cur = jumped ? opened.size - readCap : 0;
 		let skipFirstPartial = jumped;
-		const entries: string[] = [];
+		const recs: EventRecord[] = [];
 		let carry = Buffer.alloc(0);
 		let scanned = 0;
 		while (cur < opened.size && scanned < readCap) {
@@ -882,25 +886,41 @@ export function readLogTail(
 			for (const raw of rawLines) {
 				if (!raw) continue;
 				const rec = parseEventRow(raw, sessionId);
-				if (!rec) continue;
-				if (rec.ts >= beforeTs) continue;
-				const compact = redact(rec.text).replace(/\s+/g, " ").trim().slice(0, 180);
-				if (!compact) continue;
-				const tool = rec.tool ? `(${rec.tool})` : "";
-				entries.push(`- [${when(rec.ts)}] ${rec.role}${tool}: ${compact}`);
+				if (!rec || rec.ts >= beforeTs) continue;
+				recs.push(rec);
 			}
 		}
-		if (entries.length === 0) return "";
+		if (recs.length === 0) return "";
+		const budget = maxBytes - (recs.some((rec) => rec.role === "tool") ? VIEW_TOOL_NOTE_BYTES : 0);
 		const kept: string[] = [];
 		let used = 0;
-		for (let i = entries.length - 1; i >= 0; i--) {
-			const line = entries[i]!;
+		let tools = 0;
+		let toolFrom = 0;
+		let toolTo = 0;
+		for (let i = recs.length - 1; i >= 0; i--) {
+			const rec = recs[i]!;
+			if (rec.role === "tool") {
+				if (tools++ === 0) toolTo = rec.ts;
+				toolFrom = rec.ts;
+				continue;
+			}
+			if (rec.role === "assistant" && rec.final === false) continue;
+			const flat = redact(rec.text).replace(/\s+/g, " ").trim();
+			if (!flat) continue;
+			const body = flat.length > VIEW_TEXT_CHARS ? `${flat.slice(0, VIEW_TEXT_CHARS)}\u2026` : flat;
+			const line = `- [${when(rec.ts)}] ${rec.role}: ${body}`;
 			const cost = bytes(line) + 1;
-			if (used + cost > maxBytes) break;
+			if (used + cost > budget) break;
 			kept.push(line);
 			used += cost;
 		}
+		if (kept.length === 0 && tools === 0) return "";
 		kept.reverse();
+		if (tools > 0) {
+			kept.push(
+				`- [${when(toolFrom)}..${when(toolTo)}] tool: ${tools} result${tools === 1 ? "" : "s"} elided; memory_search to recall.`,
+			);
+		}
 		return kept.join("\n");
 	} finally {
 		try {

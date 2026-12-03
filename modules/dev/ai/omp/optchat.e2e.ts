@@ -26,7 +26,11 @@ const CACHE_TTL_MS: number = extMod.CACHE_TTL_MS;
 want(CACHE_TTL_MS === 5 * 60_000, "CACHE_TTL_MS constant is 5 minutes", CACHE_TTL_MS);
 
 type Handler = (event: any, ctx: any) => Promise<any> | any;
-type Tool = { name: string; execute: (id: string, params: Record<string, unknown>) => Promise<{ content: { type: string; text?: string; data?: string; mimeType?: string }[] }> };
+type Tool = {
+	name: string;
+	loadMode?: string;
+	execute: (id: string, params: Record<string, unknown>) => Promise<{ content: { type: string; text?: string; data?: string; mimeType?: string }[] }>;
+};
 
 function mountExt(env: Record<string, string | undefined>) {
 	const saved: Record<string, string | undefined> = {};
@@ -218,6 +222,11 @@ try {
 	);
 	const ctx = makeCtx({ sessionId: "sess-live", sessionFile: path.join(root, "sess-live.jsonl"), modelRegistry: poisonedRegistry });
 	await emit("session_start", {}, ctx);
+	want(
+		tools.memory_search?.loadMode === "essential" && tools.memory_read?.loadMode === "essential",
+		"memory tools register with loadMode essential so omp declares them top-level instead of demoting them to bash tool commands",
+		{ search: tools.memory_search?.loadMode, read: tools.memory_read?.loadMode },
+	);
 
 	const bigOut = `HEAD_MARKER ${secretToken} ` + "x".repeat(2500) + " TAIL_MARKER";
 	const spilled = await emit("tool_result", { toolName: "bash", toolCallId: "tc-1", content: [{ type: "text", text: bigOut }] }, ctx);
@@ -310,7 +319,11 @@ try {
 	const idlePinCold = storeMod.readPin(lloydStore, idleSess)!;
 	want(idlePinCold.anchorTs > idlePin1.anchorTs, "idle gap > CACHE_TTL_MS rolls deep on next turn", { before: idlePin1.anchorTs, after: idlePinCold.anchorTs });
 	const idleColdView = idleOutCold.messages[0].content[0].text;
-	want(idleColdView.includes("IDLE_USER_0") && idleColdView.includes("memory_search"), "cold idle roll builds raw log tail + memory_search pointer", idleColdView);
+	want(
+		idleColdView.includes("IDLE_USER_5") && idleColdView.includes("IDLE_ASSISTANT_5") && idleColdView.includes("memory_search"),
+		"cold idle roll pins the newest turns in full instead of the oldest",
+		idleColdView,
+	);
 	want(storeMod.bytes(idleColdView) <= 4_400, "cold idle roll view stays capped", { bytes: storeMod.bytes(idleColdView) });
 
 	const errMsgs = [
@@ -408,6 +421,66 @@ try {
 	await trimInst.emit("session_start", {}, trimCtx);
 	const trimOut = await trimInst.emit("context", { messages: [{ role: "user", content: "Continue after trim", timestamp: now }] }, trimCtx);
 	want(trimOut.messages[0].content[0].text.includes("TRIMMED_FACT_ALPHA"), "raw log tail recovers trimmed messages directly from log/<session>.jsonl", trimOut.messages[0].content[0].text);
+
+	const pinSess = "sess-pin-priority";
+	const pinRec = (ts: number, role: string, text: string, extra: Record<string, unknown> = {}) =>
+		JSON.stringify({ v: 2, ts, role, session: pinSess, name: "Lloyd", text, ...extra });
+	const pinRows: string[] = [
+		pinRec(now - 400_000, "user", "ANCIENT_USER_FACT"),
+		pinRec(now - 399_000, "assistant", "ANCIENT_REPLY_FACT", { final: true }),
+	];
+	for (let i = 0; i < 12; i++) {
+		pinRows.push(
+			pinRec(now - 390_000 + i * 10_000, "user", `PAD_USER_${i} ` + "p".repeat(300)),
+			pinRec(now - 389_000 + i * 10_000, "assistant", `PAD_REPLY_${i} ` + "q".repeat(300), { final: true }),
+			pinRec(now - 388_500 + i * 10_000, "tool", `TOOLHEAD_ALPHA_${i} ` + "t".repeat(400), { tool: "py" }),
+		);
+	}
+	pinRows.push(
+		pinRec(now - 60_000, "user", "USER_REQUEST_KEEP about the wallpaper llamas following the cursor"),
+		pinRec(now - 50_000, "assistant", "FINAL_DECISION_KEEP " + "d".repeat(300) + " DECISION_TAIL_MARK", { final: true }),
+		pinRec(now - 45_000, "assistant", "CHATTER_NOT_A_DECISION I will grep the shader sources next.", { final: false }),
+		pinRec(now - 40_000, "tool", `TOOLHEAD_BETA ` + "t".repeat(400), { tool: "bash" }),
+		pinRec(now - 20_000, "user", "LATEST_USER_KEEP ship it"),
+		pinRec(now - 10_000, "assistant", "LATEST_REPLY_KEEP pushed 19ebe046 and switched", { final: true }),
+	);
+	fs.writeFileSync(path.join(lloydDir, "log", `${pinSess}.jsonl`), `${pinRows.join("\n")}\n`);
+	const pinCtx = makeCtx({ sessionId: pinSess, sessionFile: path.join(root, `${pinSess}.jsonl`) });
+	const pinInst = mountExt(env);
+	await pinInst.emit("session_start", {}, pinCtx);
+	const pinOut = await pinInst.emit("context", { messages: [{ role: "user", content: "Continue", timestamp: now }] }, pinCtx);
+	const pinView = pinOut.messages[0].content[0].text;
+	want(pinView.includes("USER_REQUEST_KEEP") && pinView.includes("LATEST_USER_KEEP"), "pinned view keeps user requests", pinView);
+	want(
+		pinView.includes("FINAL_DECISION_KEEP") && pinView.includes("DECISION_TAIL_MARK") && pinView.includes("LATEST_REPLY_KEEP"),
+		"pinned view keeps assistant decisions well past the old 180-char head",
+		pinView,
+	);
+	want(!pinView.includes("TOOLHEAD_ALPHA") && !pinView.includes("TOOLHEAD_BETA"), "raw tool-output heads never reach the pinned view", pinView);
+	want(
+		/tool: \d+ results? elided/.test(pinView) && pinView.includes("memory_search"),
+		"elided tool outputs collapse to one memory_search pointer line",
+		pinView,
+	);
+	want(!pinView.includes("CHATTER_NOT_A_DECISION"), "non-final assistant chatter is not pinned", pinView);
+	want(
+		!pinView.includes("ANCIENT_USER_FACT") && !pinView.includes("ANCIENT_REPLY_FACT"),
+		"oldest turns fall out of the budget instead of crowding out decisions",
+		pinView,
+	);
+	want(storeMod.bytes(pinView) <= 4_400, "priority pin view stays inside the existing byte budget", { bytes: storeMod.bytes(pinView) });
+	const pinAgain = await pinInst.emit(
+		"context",
+		{
+			messages: [
+				{ role: "user", content: "Continue", timestamp: now },
+				{ role: "assistant", content: [{ type: "text", text: "Working" }], stopReason: "toolUse", timestamp: now + 500 },
+				{ role: "toolResult", toolCallId: "z1", toolName: "bash", content: [{ type: "text", text: "ok" }], timestamp: now + 600 },
+			],
+		},
+		pinCtx,
+	);
+	want(pinAgain.messages[0].content[0].text === pinView, "priority view stays byte-identical mid-turn");
 
 	const agyCtx = makeCtx({ sessionId: "sess-agy", sessionFile: path.join(root, "sess-agy.jsonl"), provider: "antigravity-cli", modelId: "gemini-4" });
 	const agyInst = mountExt(env);

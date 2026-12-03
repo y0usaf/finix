@@ -65,6 +65,7 @@ export interface EventRecord {
 	text: string;
 	tool?: string;
 	ok?: boolean;
+	final?: boolean;
 	spill?: string;
 	images?: ImageRef[];
 	src?: number;
@@ -427,6 +428,7 @@ export function parseEventRow(raw: string, fallbackSession: string): EventRecord
 			text: redact(parsed.text),
 			tool: typeof parsed.tool === "string" ? parsed.tool : undefined,
 			ok: typeof parsed.ok === "boolean" ? parsed.ok : undefined,
+			final: typeof parsed.final === "boolean" ? parsed.final : undefined,
 			spill: typeof parsed.spill === "string" ? parsed.spill : undefined,
 			images: images && images.length > 0 ? images : undefined,
 		};

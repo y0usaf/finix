@@ -282,6 +282,7 @@ function rowsOf(store: Store, message: Logged, session: string, name: string, sp
 				role: "assistant",
 				session,
 				name,
+				final: message.stopReason !== "toolUse",
 				text: capText(text),
 				...(images.length ? { images } : {}),
 			});
@@ -383,6 +384,7 @@ export default function optchat(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "memory_search",
 		label: "Search memory",
+		loadMode: "essential",
 		description: `Search full conversation history and spilled tool logs using FTS5 BM25 keywords (mode="fts", default) or exact case-insensitive substring/hash/path match (mode="literal")${whose}. Returns compact [#eventId] hits; use memory_read to expand.`,
 		parameters: {
 			type: "object",
@@ -411,6 +413,7 @@ export default function optchat(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "memory_read",
 		label: "Read memory",
+		loadMode: "essential",
 		description: `Read an exact memory event by eventId (with optional before/after neighbors) or a spilled tool output by spillId (with byte offset/limit)${whose}.`,
 		parameters: {
 			type: "object",
