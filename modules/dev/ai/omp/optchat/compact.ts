@@ -303,7 +303,7 @@ async function resolveCompactionModel(
 		return undefined;
 	};
 
-	const override = process.env.OPTCHAT_MODEL?.trim() || "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1017";
+	const override = process.env.OPTCHAT_MODEL?.trim() || "openai-codex/gpt-6-luna";
 	if (override) {
 		const slash = override.indexOf("/");
 		const matchFn =
