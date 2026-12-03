@@ -128,7 +128,6 @@
     {
       browser = [defaults.browser];
       launcher = ["sh" "-c" defaults.launcher];
-      agent-prompt = ["tomoe-agent" "prompt"];
       files = ["pcmanfm"];
       volume-up = ["wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+"];
       volume-down = ["wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"];
@@ -280,7 +279,6 @@
       (binding ["alt"] "5" "obs" null)
       (binding ["alt"] "9" "power" "Blank/Restore All Outputs")
       (binding ["super"] "r" "launcher" "Run an Application")
-      (binding ["super"] "a" "agent-prompt" "Summon Desktop Agent")
       (binding ["alt"] "e" "files" "File Manager")
       (binding ["alt"] "q" "close-window" "Close Window")
       (binding ["alt" "shift"] "e" "quit" null)
