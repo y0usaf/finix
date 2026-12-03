@@ -26,8 +26,8 @@ in {
     description = "Shared coding-agent provider and model catalog.";
     default = {
       inherit defaultProvider defaultModel taskModel;
-      defaultThinkingLevel = "auto";
-      ompThinkingLevel = "auto";
+      defaultThinkingLevel = "high";
+      ompThinkingLevel = "high";
       advisorModel = lib.head advisorChain;
       judgeModel = neon;
       fallbackChains = {
