@@ -13,12 +13,17 @@ function want(ok: boolean, label: string, detail?: unknown): void {
 	if (!ok) throw new Error(`FAIL: ${label}${detail !== undefined ? `\n${typeof detail === "string" ? detail : JSON.stringify(detail, null, 2)}` : ""}`);
 }
 
+want(!fs.existsSync(path.join(ext, "compact.ts")), "compact.ts has been removed");
+
 const any: Record<string, unknown> = new Proxy(() => any, { get: () => () => any });
 
 const storeMod = await import(path.join(ext, "store.ts"));
 const indexMod = await import(path.join(ext, "index.ts"));
-const compactMod = await import(path.join(ext, "compact.ts"));
-const { default: optchat } = await import(path.join(ext, "extension.ts"));
+const extMod = await import(path.join(ext, "extension.ts"));
+const optchat = extMod.default;
+const CACHE_TTL_MS: number = extMod.CACHE_TTL_MS;
+
+want(CACHE_TTL_MS === 5 * 60_000, "CACHE_TTL_MS constant is 5 minutes", CACHE_TTL_MS);
 
 type Handler = (event: any, ctx: any) => Promise<any> | any;
 type Tool = { name: string; execute: (id: string, params: Record<string, unknown>) => Promise<{ content: { type: string; text?: string; data?: string; mimeType?: string }[] }> };
@@ -61,7 +66,7 @@ function mountExt(env: Record<string, string | undefined>) {
 		for (const fn of handlers[name] ?? []) out = await fn(event, ctx);
 		return out;
 	};
-	return { tools, emit, busHandlers, customEntries };
+	return { tools, emit, handlers, busHandlers, customEntries };
 }
 
 function makeCtx(opts: {
@@ -75,6 +80,7 @@ function makeCtx(opts: {
 	maxTokens?: number;
 	branch?: any[];
 	parentSession?: string;
+	modelRegistry?: unknown;
 }) {
 	let aborted = false;
 	return {
@@ -87,6 +93,7 @@ function makeCtx(opts: {
 			contextWindow: opts.contextWindow ?? 200_000,
 			maxTokens: opts.maxTokens ?? 16_000,
 		},
+		modelRegistry: opts.modelRegistry,
 		getSystemPrompt: () => "system prompt",
 		abort: () => {
 			aborted = true;
@@ -108,6 +115,10 @@ try {
 	fs.mkdirSync(path.join(lloydDir, "log"), { recursive: true });
 	fs.mkdirSync(path.join(wrenDir, "log"), { recursive: true });
 
+	const existingCheckpoint = JSON.stringify({ v: 2, epoch: 99, standing: "OLD_UNTOUCHED_CHECKPOINT", epochs: [] });
+	const checkpointFile = path.join(lloydDir, "checkpoint.json");
+	fs.writeFileSync(checkpointFile, existingCheckpoint);
+
 	const secretToken = "sk-live-secret99887766554433221100";
 	const bearerToken = "Bearer abcdefghijklmnop123456";
 	const ageKey = "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ";
@@ -119,7 +130,6 @@ try {
 	];
 	fs.writeFileSync(path.join(lloydDir, "main", "000000.jsonl"), `${legacyMainRows.join("\n")}\n{"torn":true,"incomplete":`);
 	fs.writeFileSync(path.join(lloydDir, "view.json"), JSON.stringify({ messages: 3, levels: [], seen: { "s-leg": 3 }, built: true }));
-	fs.writeFileSync(path.join(lloydDir, "view.txt"), `<chat>\n${"Legacy standing summary line about Tomoe Vulkan compositor. ".repeat(70)}\n</chat>`);
 
 	const legacyLogRows = [
 		JSON.stringify({ kind: "user", text: "Fix native/gfx_vk.c:3428 blur bug commit af06550", time: 1_700_000_001_000, name: "Lloyd" }),
@@ -143,29 +153,22 @@ try {
 	const syncRes = indexMod.syncIndex(lloydStore, 20);
 	want(syncRes.complete, "multi-pass legacy cutover completes despite torn main/000000.jsonl EOF", syncRes);
 	want(syncRes.passes >= 2, "actually exercised multi-pass sync", syncRes);
-	want(indexMod.isLegacyCutoverComplete(lloydStore), "legacy cutover reports complete");
+	delete process.env.OPTCHAT_SYNC_CHUNK_BYTES;
 
 	const db = indexMod.openDb(lloydStore);
 	const countRow = db.query("SELECT COUNT(*) as c FROM events").get() as { c: number };
 	want(countRow.c === 4, "zero duplicate events between main/*.jsonl and log/s-leg.jsonl", countRow);
 
-	const seeded = compactMod.ensureSeededCheckpoint(lloydStore);
-	want(seeded !== undefined && seeded.legacySeed === true, "checkpoint seeded from legacy view.txt with legacySeed=true", seeded);
-	want((seeded!.watermarkBySession["log/s-leg.jsonl"] ?? 0) > 0, "legacy log watermark set past skipped seen lines", seeded!.watermarkBySession);
-	delete process.env.OPTCHAT_SYNC_CHUNK_BYTES;
-
 	const env = {
 		OPTCHAT_DIR: lloydDir,
 		OPTCHAT_BOT: "Lloyd",
 		OPTCHAT_BOTS: botsDir,
-		OPTCHAT_IDLE_TTL_MS: "60000",
-		OPTCHAT_SOFT_CHARS: "500",
-		OPTCHAT_HARD_CHARS: "4000",
-		OPTCHAT_KEEP_CHARS: "300",
 		OPTCHAT_SPILL_THRESHOLD: "1000",
 	};
-	const { tools, emit } = mountExt(env);
+	const { tools, emit, handlers } = mountExt(env);
 	for (const [k, v] of Object.entries(env)) process.env[k] = v;
+
+	want((handlers.agent_end ?? []).length === 0, "no agent_end compaction handler is registered");
 
 	const ftsHit = (await tools.memory_search.execute("1", { query: "steam-frame-nixos 0.5.9" })).content[0]!.text!;
 	want(ftsHit.includes("Post-cutover tail event"), "FTS5 finds un-ingested post-cutover tail", ftsHit);
@@ -203,7 +206,17 @@ try {
 	const symOpt = (await tools.memory_search.execute("10", { query: "af06550", bot: "EvilOpt" })).content[0]!.text!;
 	want(symOpt.startsWith("No bot named"), "symlinked optchat directory rejected", symOpt);
 
-	const ctx = makeCtx({ sessionId: "sess-live", sessionFile: path.join(root, "sess-live.jsonl") });
+	let registryTouched = 0;
+	const poisonedRegistry = new Proxy(
+		{},
+		{
+			get() {
+				registryTouched++;
+				throw new Error("modelRegistry must never be called for compaction");
+			},
+		},
+	);
+	const ctx = makeCtx({ sessionId: "sess-live", sessionFile: path.join(root, "sess-live.jsonl"), modelRegistry: poisonedRegistry });
 	await emit("session_start", {}, ctx);
 
 	const bigOut = `HEAD_MARKER ${secretToken} ` + "x".repeat(2500) + " TAIL_MARKER";
@@ -232,9 +245,17 @@ try {
 		{ role: "assistant", content: [{ type: "text", text: "Turn 1 reply" }], stopReason: "stop", timestamp: now - 9_000 },
 		{ role: "user", content: "Turn 2 prompt", timestamp: now - 5_000 },
 	];
+	for (const m of msgs) await emit("message_end", { message: m }, ctx);
+	await emit("agent_end", {}, ctx);
+	want(registryTouched === 0, "agent_end makes zero model calls", { registryTouched });
+	want(!fs.existsSync(path.join(lloydDir, "spend.jsonl")), "spend.jsonl is never created");
+	want(fs.readFileSync(checkpointFile, "utf8") === existingCheckpoint, "existing checkpoint.json is left untouched");
+
 	const r1 = await emit("context", { messages: msgs }, ctx);
 	const firstView = r1.messages[0].content[0].text;
-	want(firstView.startsWith("<memory "), "first bot context prepends <memory> view", firstView.slice(0, 120));
+	want(firstView.startsWith("<memory>\n"), "first bot context prepends plain <memory> without epoch or timestamp attributes", firstView);
+	want(!firstView.includes("OLD_UNTOUCHED_CHECKPOINT"), "existing checkpoint.json is ignored by view rendering", firstView);
+	want(firstView.includes("memory_search") && firstView.includes("memory_read"), "view includes pointer to memory_search/memory_read", firstView);
 
 	msgs.push(
 		{ role: "assistant", content: [{ type: "text", text: "calling tool" }, { type: "toolCall", id: "c1", name: "bash", arguments: { cmd: "ls" } }], stopReason: "toolUse", timestamp: now - 4_000 },
@@ -244,30 +265,135 @@ try {
 	want(r2.messages[0].content[0].text === firstView, "warm mid-tool-loop keeps byte-identical <memory> prefix");
 
 	const pinBefore = storeMod.readPin(lloydStore, "sess-live")!;
-	storeMod.writePin(lloydStore, "sess-live", { ...pinBefore, lastActivityAt: now - 120_000 });
+	storeMod.writePin(lloydStore, "sess-live", { ...pinBefore, lastRequestAt: now - CACHE_TTL_MS - 10_000 });
 	const restarted = mountExt(env);
 	await restarted.emit("session_start", {}, ctx);
 	const rMidRestart = await restarted.emit("context", { messages: msgs }, ctx);
-	want(rMidRestart.messages[0].content[0].text === firstView, "mid-tool-loop after restart NEVER rolls even when idleMs >= IDLE_TTL_MS");
+	want(rMidRestart.messages[0].content[0].text === firstView, "mid-tool-loop after restart NEVER rolls even when idleMs > CACHE_TTL_MS");
+
+	msgs.push(
+		{ role: "assistant", content: [{ type: "text", text: "Turn 2 done" }], stopReason: "stop", timestamp: now - 2_000 },
+		{ role: "user", content: "Turn 3 warm follow-up", timestamp: now - 1_000 },
+	);
+	const r3 = await restarted.emit("context", { messages: msgs }, ctx);
+	want(r3.messages[0].content[0].text === firstView, "warm subsequent turn keeps byte-identical <memory> prefix");
+
+	const idleSess = "sess-idle";
+	const idleCtx = makeCtx({ sessionId: idleSess, sessionFile: path.join(root, `${idleSess}.jsonl`), contextWindow: 4_000, maxTokens: 1_000 });
+	const idleInst = mountExt(env);
+	await idleInst.emit("session_start", {}, idleCtx);
+	const idleMsgs: any[] = [];
+	for (let i = 0; i < 6; i++) {
+		const u = { role: "user", content: `IDLE_USER_${i} ` + "u".repeat(1200), timestamp: now - (20 - i * 2) * 1_000 };
+		const a = { role: "assistant", content: [{ type: "text", text: `IDLE_ASSISTANT_${i} ` + "a".repeat(1200) }], stopReason: "stop", timestamp: now - (19 - i * 2) * 1_000 };
+		idleMsgs.push(u, a);
+		await idleInst.emit("message_end", { message: u }, idleCtx);
+		await idleInst.emit("message_end", { message: a }, idleCtx);
+	}
+	const idleTurn1 = [...idleMsgs.slice(0, 6), { role: "user", content: "Warm turn before gap", timestamp: now - 5_000 }];
+	const idleOut1 = await idleInst.emit("context", { messages: idleTurn1 }, idleCtx);
+	const idlePin1 = storeMod.readPin(lloydStore, idleSess)!;
+
+	const idleTurn2 = [...idleTurn1, { role: "assistant", content: [{ type: "text", text: "Reply before gap" }], stopReason: "stop", timestamp: now - 4_000 }, { role: "user", content: "Still warm under TTL", timestamp: now - 2_000 }];
+	storeMod.writePin(lloydStore, idleSess, { ...idlePin1, lastRequestAt: now - (CACHE_TTL_MS - 30_000) });
+	const idleInstWarm = mountExt(env);
+	await idleInstWarm.emit("session_start", {}, idleCtx);
+	const idleOutWarm = await idleInstWarm.emit("context", { messages: idleTurn2 }, idleCtx);
+	want(idleOutWarm.messages[0].content[0].text === idleOut1.messages[0].content[0].text, "no idle roll while idleMs <= CACHE_TTL_MS");
+	want(storeMod.readPin(lloydStore, idleSess)!.anchorTs === idlePin1.anchorTs, "anchor unchanged while within CACHE_TTL_MS");
+
+	storeMod.writePin(lloydStore, idleSess, { ...storeMod.readPin(lloydStore, idleSess)!, lastRequestAt: now - CACHE_TTL_MS - 5_000 });
+	const idleInstCold = mountExt(env);
+	await idleInstCold.emit("session_start", {}, idleCtx);
+	const idleTurn3 = [...idleTurn2, { role: "assistant", content: [{ type: "text", text: "Reply 2" }], stopReason: "stop", timestamp: now - 1_500 }, { role: "user", content: "After cold idle gap", timestamp: now }];
+	const idleOutCold = await idleInstCold.emit("context", { messages: idleTurn3 }, idleCtx);
+	const idlePinCold = storeMod.readPin(lloydStore, idleSess)!;
+	want(idlePinCold.anchorTs > idlePin1.anchorTs, "idle gap > CACHE_TTL_MS rolls deep on next turn", { before: idlePin1.anchorTs, after: idlePinCold.anchorTs });
+	const idleColdView = idleOutCold.messages[0].content[0].text;
+	want(idleColdView.includes("IDLE_USER_0") && idleColdView.includes("memory_search"), "cold idle roll builds raw log tail + memory_search pointer", idleColdView);
+	want(storeMod.bytes(idleColdView) <= 4_400, "cold idle roll view stays capped", { bytes: storeMod.bytes(idleColdView) });
 
 	const errMsgs = [
-		{ role: "user", content: "Old turn ".repeat(40), timestamp: now - 20_000 },
-		{ role: "assistant", content: [{ type: "text", text: "Old reply ".repeat(40) }], stopReason: "stop", timestamp: now - 19_000 },
+		{ role: "user", content: "Old turn " + "o".repeat(1800), timestamp: now - 20_000 },
+		{ role: "assistant", content: [{ type: "text", text: "Old reply " + "r".repeat(1800) }], stopReason: "stop", timestamp: now - 19_000 },
 		{ role: "user", content: "Retry prompt", timestamp: now - 2_000 },
 		{ role: "assistant", content: [], stopReason: "error", errorMessage: "rate limit", timestamp: now - 1_000 },
 	];
-	const errCtx = makeCtx({ sessionId: "sess-err", sessionFile: path.join(root, "sess-err.jsonl") });
+	const errCtx = makeCtx({ sessionId: "sess-err", sessionFile: path.join(root, "sess-err.jsonl"), contextWindow: 4_000, maxTokens: 1_000 });
 	const errInst = mountExt(env);
 	await errInst.emit("session_start", {}, errCtx);
 	await errInst.emit("context", { messages: errMsgs.slice(0, 3) }, errCtx);
 	const errPin = storeMod.readPin(lloydStore, "sess-err")!;
-	storeMod.writePin(lloydStore, "sess-err", { ...errPin, anchorTs: errMsgs[0]!.timestamp, lastActivityAt: now - 120_000 });
+	storeMod.writePin(lloydStore, "sess-err", { ...errPin, anchorTs: errMsgs[0]!.timestamp, lastRequestAt: now - CACHE_TTL_MS - 10_000 });
 	const errInst2 = mountExt(env);
 	await errInst2.emit("session_start", {}, errCtx);
 	const errRoll = await errInst2.emit("context", { messages: errMsgs }, errCtx);
 	const errPinAfter = storeMod.readPin(lloydStore, "sess-err")!;
 	want(errPinAfter.anchorTs > errMsgs[0]!.timestamp, "errored assistant stopReason does NOT block rolling on retry", errPinAfter);
 	want(errRoll.messages.some((m: any) => JSON.stringify(m).includes("Retry prompt")), "retry prompt preserved after roll");
+
+	const hardSess = "sess-hard";
+	const hardCtx = makeCtx({ sessionId: hardSess, sessionFile: path.join(root, `${hardSess}.jsonl`), contextWindow: 8_000, maxTokens: 2_000 });
+	const hardInst = mountExt(env);
+	await hardInst.emit("session_start", {}, hardCtx);
+	const hardMsgs: any[] = [];
+	const appendTurn = async (idx: number, size: number) => {
+		const u = { role: "user", content: `HARD_TURN_${idx} ` + "h".repeat(size), timestamp: now - 100_000 + idx * 2_000 };
+		const a = { role: "assistant", content: [{ type: "text", text: `HARD_REPLY_${idx} ` + "k".repeat(size) }], stopReason: "stop", timestamp: now - 99_000 + idx * 2_000 };
+		hardMsgs.push(u, a);
+		await hardInst.emit("message_end", { message: u }, hardCtx);
+		await hardInst.emit("message_end", { message: a }, hardCtx);
+	};
+	await appendTurn(0, 800);
+	const hardProbe0 = [...hardMsgs, { role: "user", content: "Initial warm turn", timestamp: now - 95_000 }];
+	const hardOut0 = await hardInst.emit("context", { messages: hardProbe0 }, hardCtx);
+	const hardPin0 = storeMod.readPin(lloydStore, hardSess)!;
+	want(hardPin0.anchorTs === hardMsgs[0]!.timestamp, "initial turn pins at start of session", hardPin0);
+
+	for (let i = 1; i < 7; i++) await appendTurn(i, 800);
+	const hardProbe1 = [...hardMsgs, { role: "user", content: "Warm turn around 60% (above 45%, below 85%)", timestamp: now - 50_000 }];
+	const hardOut1 = await hardInst.emit("context", { messages: hardProbe1 }, hardCtx);
+	const hardPin1 = storeMod.readPin(lloydStore, hardSess)!;
+	want(hardPin1.anchorTs === hardPin0.anchorTs, "warm session below 85% keeps initial anchor without rolling", hardPin1);
+	want(hardOut1.messages[0].content[0].text === hardOut0.messages[0].content[0].text, "warm session below 85% keeps byte-identical view");
+
+	for (let i = 6; i < 16; i++) await appendTurn(i, 800);
+	const hardProbe2 = [...hardMsgs, { role: "user", content: "Warm turn past 85% hard trigger", timestamp: now - 10_000 }];
+	const hardOut2 = await hardInst.emit("context", { messages: hardProbe2 }, hardCtx);
+	const hardPin2 = storeMod.readPin(lloydStore, hardSess)!;
+	want(hardPin2.anchorTs > hardPin1.anchorTs, "warm session past 85% of limit triggers hard roll", { before: hardPin1.anchorTs, after: hardPin2.anchorTs });
+	want(hardOut2.messages.length < hardProbe2.length && hardOut2.messages.length >= 3, "hard roll cuts deep with hysteresis (~45% kept, not per-turn 1-message drop)", { kept: hardOut2.messages.length, total: hardProbe2.length });
+	const hardView2 = hardOut2.messages[0].content[0].text;
+	want(hardView2.includes("HARD_TURN_") && hardView2.includes("memory_search"), "hard roll view contains raw tail from log + pointer", hardView2.slice(0, 300));
+	want(storeMod.bytes(hardView2) <= 4_400, "hard roll tail view is strictly capped", { bytes: storeMod.bytes(hardView2) });
+
+	const hardProbe3 = [
+		...hardProbe2,
+		{ role: "assistant", content: [{ type: "text", text: "Post-roll reply" }], stopReason: "stop", timestamp: now - 5_000 },
+		{ role: "user", content: "Next warm turn after deep cut", timestamp: now - 1_000 },
+	];
+	const hardOut3 = await hardInst.emit("context", { messages: hardProbe3 }, hardCtx);
+	want(hardOut3.messages[0].content[0].text === hardView2, "turns after deep hard roll stay warm and byte-identical (no sliding window)");
+	want(storeMod.readPin(lloydStore, hardSess)!.anchorTs === hardPin2.anchorTs, "anchor stays pinned after deep hard roll");
+
+	const denseSess = "sess-dense";
+	const denseCtx = makeCtx({ sessionId: denseSess, sessionFile: path.join(root, `${denseSess}.jsonl`), contextWindow: 8_000, maxTokens: 2_000 });
+	const denseInst = mountExt(env);
+	await denseInst.emit("session_start", {}, denseCtx);
+	const denseMsgs: any[] = [
+		{ role: "user", content: "Dense turn 1 " + "d".repeat(600), timestamp: now - 10_000 },
+		{ role: "assistant", content: [{ type: "text", text: "Dense reply 1 " + "e".repeat(600) }], stopReason: "stop", timestamp: now - 9_000 },
+		{ role: "user", content: "Dense turn 2 " + "f".repeat(600), timestamp: now - 8_000 },
+	];
+	await denseInst.emit("context", { messages: denseMsgs }, denseCtx);
+	const densePin1 = storeMod.readPin(lloydStore, denseSess)!;
+	denseMsgs.push(
+		{ role: "assistant", content: [{ type: "text", text: "Dense reply 2 " + "g".repeat(600) }], stopReason: "stop", usage: { totalTokens: 5_500 }, timestamp: densePin1.pinnedAt + 500 },
+		{ role: "user", content: "Dense turn 3", timestamp: densePin1.pinnedAt + 1_000 },
+	);
+	await denseInst.emit("context", { messages: denseMsgs }, denseCtx);
+	const densePin2 = storeMod.readPin(lloydStore, denseSess)!;
+	want(densePin2.anchorTs > densePin1.anchorTs, "provider usage.totalTokens scaling advances anchor even when chars/4 underestimates", { before: densePin1.anchorTs, after: densePin2.anchorTs });
 
 	const trimSess = "sess-trim";
 	fs.writeFileSync(
@@ -281,18 +407,20 @@ try {
 	const trimInst = mountExt(env);
 	await trimInst.emit("session_start", {}, trimCtx);
 	const trimOut = await trimInst.emit("context", { messages: [{ role: "user", content: "Continue after trim", timestamp: now }] }, trimCtx);
-	want(trimOut.messages[0].content[0].text.includes("TRIMMED_FACT_ALPHA"), "extractive delta recovers trimmed messages directly from log/<session>.jsonl", trimOut.messages[0].content[0].text);
+	want(trimOut.messages[0].content[0].text.includes("TRIMMED_FACT_ALPHA"), "raw log tail recovers trimmed messages directly from log/<session>.jsonl", trimOut.messages[0].content[0].text);
 
-	const agyEnv = { ...env, OPTCHAT_AGY_LIMIT_BYTES: "26000", OPTCHAT_KEEP_CHARS: "20000" };
 	const agyCtx = makeCtx({ sessionId: "sess-agy", sessionFile: path.join(root, "sess-agy.jsonl"), provider: "antigravity-cli", modelId: "gemini-4" });
-	const agyInst = mountExt(agyEnv);
-	for (const [k, v] of Object.entries(agyEnv)) process.env[k] = v;
+	const agyInst = mountExt(env);
 	await agyInst.emit("session_start", {}, agyCtx);
 	const agyMsgs = [
-		{ role: "user", content: "A".repeat(4000), timestamp: now - 30_000 },
-		{ role: "assistant", content: [{ type: "text", text: "B".repeat(4000) }], stopReason: "stop", timestamp: now - 25_000 },
-		{ role: "user", content: "C".repeat(4000), timestamp: now - 20_000 },
-		{ role: "assistant", content: [{ type: "text", text: "D".repeat(4000) }], stopReason: "stop", timestamp: now - 15_000 },
+		{ role: "user", content: "A".repeat(16_000), timestamp: now - 50_000 },
+		{ role: "assistant", content: [{ type: "text", text: "B".repeat(16_000) }], stopReason: "stop", timestamp: now - 45_000 },
+		{ role: "user", content: "C".repeat(16_000), timestamp: now - 40_000 },
+		{ role: "assistant", content: [{ type: "text", text: "D".repeat(16_000) }], stopReason: "stop", timestamp: now - 35_000 },
+		{ role: "user", content: "E".repeat(16_000), timestamp: now - 30_000 },
+		{ role: "assistant", content: [{ type: "text", text: "F".repeat(16_000) }], stopReason: "stop", timestamp: now - 25_000 },
+		{ role: "user", content: "G".repeat(16_000), timestamp: now - 20_000 },
+		{ role: "assistant", content: [{ type: "text", text: "H".repeat(16_000) }], stopReason: "stop", timestamp: now - 15_000 },
 		{ role: "user", content: "Current agy turn", timestamp: now },
 	];
 	const agyOut = await agyInst.emit("context", { messages: agyMsgs }, agyCtx);
@@ -301,7 +429,6 @@ try {
 
 	const emgCtx = makeCtx({ sessionId: "sess-emg", sessionFile: path.join(root, "sess-emg.jsonl"), contextWindow: 1600, maxTokens: 400 });
 	const emgInst = mountExt(env);
-	for (const [k, v] of Object.entries(env)) process.env[k] = v;
 	await emgInst.emit("session_start", {}, emgCtx);
 	const emgMsgs = [
 		{ role: "user", content: "URGENT_TURN_PROMPT", timestamp: now - 10_000 },
@@ -313,68 +440,34 @@ try {
 	];
 	const emgOut = await emgInst.emit("context", { messages: emgMsgs }, emgCtx);
 	const emgDump = JSON.stringify(emgOut.messages);
-	want(emgDump.includes("URGENT_TURN_PROMPT") && emgDump.includes("ASK_ANSWER_KEEP"), "emergencyGuard folds mid-turn AND reattaches current user prompt + ask answer", emgDump.slice(0, 600));
-	want(!emgCtx.aborted(), "emergencyGuard fits without aborting");
-
-	await compactMod.triggerBackgroundCompaction(lloydStore, { model: { provider: "mock", id: "m" } }, {
-		minChars: 50,
-		complete: async () => ({
-			provider: "mock",
-			model: "compact-1",
-			stopReason: "stop",
-			content: [{ type: "text", text: JSON.stringify({ standing: "Normalized standing context covering Tomoe Vulkan, GrepMem, and finix architecture details for long-term durability across all sessions.", epoch: { label: "cutover", summary: "Migrated from OptChat to GrepMem." } }) }],
-			usage: { input: 100, cacheRead: 20, cacheWrite: 0, output: 40, cost: { total: 0.001 } },
-		}),
-	});
-	const cp1 = storeMod.readCheckpoint(lloydStore)!;
-	want(cp1.epoch === 1 && cp1.legacySeed === undefined && cp1.standing.includes("Normalized standing"), "first compaction normalizes legacySeed without tripping anti-drift", cp1);
-	want(fs.existsSync(lloydStore.spend) && fs.readFileSync(lloydStore.spend, "utf8").includes('"line":"E1"'), "spend.jsonl logs compaction usage");
-
-	const prevStanding = "Durable standing facts: ".repeat(15);
-	storeMod.writeCheckpoint(lloydStore, { ...cp1, standing: prevStanding, updatedAt: cp1.updatedAt + 1 }, cp1.updatedAt);
-	fs.appendFileSync(path.join(lloydDir, "log", "s-leg.jsonl"), `${JSON.stringify({ v: 2, ts: now, role: "user", session: "s-leg", name: "Lloyd", text: "More events ".repeat(20) })}\n`);
-	await compactMod.triggerBackgroundCompaction(lloydStore, { model: { provider: "mock", id: "m" } }, {
-		minChars: 50,
-		complete: async () => ({
-			provider: "mock",
-			model: "compact-1",
-			stopReason: "stop",
-			content: [{ type: "text", text: JSON.stringify({ standing: "too short", epoch: { label: "drift", summary: "Attempted standing shrink." } }) }],
-			usage: { input: 80, cacheRead: 0, cacheWrite: 0, output: 20, cost: { total: 0.0005 } },
-		}),
-	});
-	const cp2 = storeMod.readCheckpoint(lloydStore)!;
-	want(cp2.epoch === 2 && cp2.standing === prevStanding, "anti-drift guard prevents >50% standing shrinkage after legacySeed cleared", cp2);
+	want(emgDump.includes("URGENT_TURN_PROMPT") && emgDump.includes("ASK_ANSWER_KEEP"), "emergencyRoll folds mid-turn AND reattaches current user prompt + ask answer", emgDump.slice(0, 600));
+	want(!emgCtx.aborted(), "emergencyRoll fits without aborting");
 
 	const intDir = path.join(root, "interactive-optchat");
 	fs.mkdirSync(intDir, { recursive: true });
 	const intStore = storeMod.open(intDir);
-	storeMod.writeCheckpoint(intStore, {
-		v: 2,
-		epoch: 3,
-		throughTs: now,
-		updatedAt: now,
-		watermarkBySession: {},
-		standing: "Interactive standing fact",
-		epochs: [],
-	});
 	const intInst = mountExt({ OPTCHAT_DIR: intDir, OPTCHAT_BOT: undefined, OPTCHAT_BOTS: undefined });
 	const intCtx = makeCtx({ sessionId: "int-1", sessionFile: path.join(root, "int-1.jsonl"), branch: intInst.customEntries });
 	await intInst.emit("session_start", {}, intCtx);
-	const intRes = await intInst.emit("context", { messages: [{ role: "user", content: "Hello interactive", timestamp: now }] }, intCtx);
-	want(intRes && intRes.messages[0].content[0].text.includes("Interactive standing fact"), "interactive mode activates without STORE.main and injects <memory>", intRes);
-	storeMod.writeCheckpoint(intStore, {
-		v: 2,
-		epoch: 4,
-		throughTs: now + 1000,
-		updatedAt: now + 1000,
-		watermarkBySession: {},
-		standing: "Refreshed interactive fact",
-		epochs: [],
-	});
+	const intRes1 = await intInst.emit("context", { messages: [{ role: "user", content: "Hello interactive", timestamp: now }] }, intCtx);
+	const intView1 = intRes1.messages[0].content[0].text;
+	want(intView1.startsWith("<memory>\n") && intView1.includes("memory_search"), "interactive mode injects static <memory> pointer without checkpoint.json", intView1);
+	const intRes1b = await intInst.emit(
+		"context",
+		{
+			messages: [
+				{ role: "user", content: "Hello interactive", timestamp: now },
+				{ role: "assistant", content: [{ type: "text", text: "Hi!" }], stopReason: "stop", timestamp: now + 500 },
+				{ role: "user", content: "Second interactive turn", timestamp: now + 1000 },
+			],
+		},
+		intCtx,
+	);
+	want(intRes1b.messages[0].content[0].text === intView1, "interactive mode view stays byte-identical across turns");
+	await intInst.emit("message_end", { message: { role: "user", content: "INTERACTIVE_LOG_FACT_77", timestamp: now + 1200 } }, intCtx);
 	await intInst.emit("session_compact", {}, intCtx);
 	const intRes2 = await intInst.emit("context", { messages: [{ role: "user", content: "After compact", timestamp: now + 2000 }] }, intCtx);
-	want(intRes2.messages[0].content[0].text.includes("Refreshed interactive fact"), "interactive mode refreshes pin on session_compact", intRes2);
+	want(intRes2.messages[0].content[0].text.includes("INTERACTIVE_LOG_FACT_77"), "interactive mode refreshes pin with raw log tail on session_compact", intRes2);
 
 	const busyDir = path.join(root, "busy-store");
 	fs.mkdirSync(path.join(busyDir, "log"), { recursive: true });
@@ -451,155 +544,6 @@ try {
 	const raceCount = (raceDb.query("SELECT COUNT(*) AS n FROM events").get() as { n: number }).n;
 	want(raceCount === 40, "concurrent syncIndex processes produce zero duplicate events and do not regress offsets", { raceCount });
 	indexMod.closeDb(raceStore);
-
-	const modelDir = path.join(root, "model-store");
-	fs.mkdirSync(path.join(modelDir, "log"), { recursive: true });
-	fs.writeFileSync(
-		path.join(modelDir, "log", "m1.jsonl"),
-		`${JSON.stringify({ v: 2, ts: now, role: "user", session: "m1", name: "Lloyd", text: "Model selection event ".repeat(20) })}\n`,
-	);
-	class BoundModelRegistry {
-		#models: { provider: string; id: string }[];
-		#keys: Record<string, string>;
-		#availableMode: boolean;
-		constructor(models: { provider: string; id: string }[], keys: Record<string, string>, availableMode = false) {
-			this.#models = models;
-			this.#keys = keys;
-			this.#availableMode = availableMode;
-		}
-		getAll() {
-			return this.#models;
-		}
-		getAvailable() {
-			return this.#availableMode ? this.#models : this.#models;
-		}
-		async getApiKey(m: any) {
-			return this.#keys[m?.provider ?? ""];
-		}
-	}
-	class GetAllOnlyRegistry {
-		#models: { provider: string; id: string }[];
-		#keys: Record<string, string>;
-		constructor(models: { provider: string; id: string }[], keys: Record<string, string>) {
-			this.#models = models;
-			this.#keys = keys;
-		}
-		getAll() {
-			return this.#models;
-		}
-		async getApiKey(m: any) {
-			return this.#keys[m?.provider ?? ""];
-		}
-	}
-	const modelStore = storeMod.open(modelDir);
-	let pickedModel: any = null;
-	let pickedKey: string | undefined;
-	await compactMod.triggerBackgroundCompaction(
-		modelStore,
-		{
-			model: { provider: "fallback-prov", id: "fallback-model" },
-			modelRegistry: new GetAllOnlyRegistry(
-				[
-					{ provider: "google", id: "gemini-2.5-flash" },
-					{ provider: "anthropic", id: "claude-haiku-4-5" },
-				],
-				{ anthropic: "sk-ant-valid" },
-			),
-		},
-		{
-			minChars: 50,
-			complete: async (m, _input, opts) => {
-				pickedModel = m;
-				pickedKey = opts.apiKey;
-				return {
-					provider: "anthropic",
-					model: "claude-haiku-4-5",
-					stopReason: "stop",
-					content: [{ type: "text", text: JSON.stringify({ standing: "Model selection standing.", epoch: { label: "auth", summary: "Picked authenticated model." } }) }],
-				};
-			},
-		},
-	);
-	want(pickedModel?.provider === "anthropic" && pickedKey === "sk-ant-valid", "resolveCompactionModel skips unauthenticated preferred model from getAll()", { pickedModel, pickedKey });
-
-	fs.appendFileSync(
-		path.join(modelDir, "log", "m1.jsonl"),
-		`${JSON.stringify({ v: 2, ts: now + 10, role: "user", session: "m1", name: "Lloyd", text: "Fallback model event ".repeat(20) })}\n`,
-	);
-	pickedModel = null;
-	await compactMod.triggerBackgroundCompaction(
-		modelStore,
-		{
-			model: { provider: "active-prov", id: "active-model" },
-			modelRegistry: new BoundModelRegistry(
-				[{ provider: "google", id: "gemini-2.5-flash" }],
-				{ "active-prov": "active-key" },
-				true,
-			),
-		},
-		{
-			minChars: 50,
-			complete: async (m, _input, opts) => {
-				pickedModel = m;
-				pickedKey = opts.apiKey;
-				return {
-					provider: "active-prov",
-					model: "active-model",
-					stopReason: "stop",
-					content: [{ type: "text", text: JSON.stringify({ standing: "Fallback standing.", epoch: { label: "fallback", summary: "Fell back to ctx.model." } }) }],
-				};
-			},
-		},
-	);
-	want(pickedModel?.provider === "active-prov" && pickedKey === "active-key", "resolveCompactionModel falls back to ctx.model when no preferred model has credentials", { pickedModel, pickedKey });
-	indexMod.closeDb(modelStore);
-
-	if (process.getuid?.() !== 0) {
-		const roDir = path.join(root, "ro-store");
-		fs.mkdirSync(path.join(roDir, "log"), { recursive: true });
-		fs.mkdirSync(path.join(roDir, "cache"), { recursive: true });
-		fs.writeFileSync(
-			path.join(roDir, "log", "ro1.jsonl"),
-			`${JSON.stringify({ v: 2, ts: now, role: "user", session: "ro1", name: "Lloyd", text: "Read only store test ".repeat(20) })}\n`,
-		);
-		const roStore = storeMod.open(roDir);
-		indexMod.syncIndex(roStore, 8);
-		fs.chmodSync(roDir, 0o500);
-		try {
-			const seeded = compactMod.ensureSeededCheckpoint(roStore);
-			want(seeded === undefined, "ensureSeededCheckpoint returns undefined when checkpoint write fails on read-only store", seeded);
-		} finally {
-			fs.chmodSync(roDir, 0o700);
-		}
-		const seededOk = compactMod.ensureSeededCheckpoint(roStore);
-		want(seededOk !== undefined, "ensureSeededCheckpoint succeeds once writable");
-		fs.chmodSync(roDir, 0o500);
-		let roCalls = 0;
-		try {
-			for (let i = 0; i < 4; i++) {
-				await compactMod.triggerBackgroundCompaction(
-					roStore,
-					{ model: { provider: "mock", id: "m" } },
-					{
-						minChars: 50,
-						complete: async () => {
-							roCalls++;
-							return {
-								provider: "mock",
-								model: "m",
-								stopReason: "stop",
-								content: [{ type: "text", text: JSON.stringify({ standing: "Unwritable standing.", epoch: { label: "ro", summary: "Cannot persist." } }) }],
-							};
-						},
-					},
-				);
-			}
-			want(roCalls === 3, "writeCheckpoint failure triggers circuit breaker backoff after 3 failures instead of unbounded retries", { roCalls });
-		} finally {
-			fs.chmodSync(roDir, 0o700);
-			indexMod.closeDb(roStore);
-		}
-	}
 
 	indexMod.closeDb(lloydStore);
 	indexMod.closeDb(storeMod.open(wrenDir));

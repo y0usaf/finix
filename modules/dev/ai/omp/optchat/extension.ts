@@ -1,8 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { ensureSeededCheckpoint, triggerBackgroundCompaction, waitInFlight } from "./compact.ts";
-import { type ReadParams, type SearchParams, readExtractiveDelta, readMemory, searchMemory, syncIndex } from "./index.ts";
+import { type ReadParams, type SearchParams, readLogTail, readMemory, searchMemory, syncIndex } from "./index.ts";
 import {
 	DIR,
 	type EventRecord,
@@ -13,8 +12,6 @@ import {
 	capText,
 	makeSpillId,
 	open,
-	readCheckpoint,
-	readLegacyViewExcerpt,
 	readPin,
 	redact,
 	renderMemoryView,
@@ -26,15 +23,22 @@ import {
 	writeSpill,
 } from "./store.ts";
 
+export const CACHE_TTL_MS = 5 * 60_000;
+
 const PIN = "optchat-pin";
 const LIFECYCLE = "task:subagent:lifecycle";
 const PRIME = 20_000;
 const IMAGE = 4_800;
+const DEFAULT_LIMIT_TOKENS = 128_000;
+const HARD_ROLL_RATIO = 0.85;
+const HARD_KEEP_RATIO = 0.45;
+const IDLE_KEEP_RATIO = 0.2;
+const IDLE_KEEP_MAX_TOKENS = 8_000;
 const MAX_HISTORICAL_PART_CHARS = 16_000;
+const AGY_LIMIT_BYTES = 120_000;
 const AGY_OVERHEAD_BYTES = 2_048;
 const AGY_HEADROOM_BYTES = 16_000;
-const SYNC_WAIT_MS = 2_000;
-const MAX_DELTA_BYTES = 4_096;
+const MAX_TAIL_BYTES = 4_096;
 const SPILL_HEAD_CHARS = 2_000;
 const SPILL_TAIL_CHARS = 1_000;
 const SPILL_SKIP_TOOLS = new Set(["memory_search", "memory_read", "ask"]);
@@ -230,7 +234,14 @@ function branchPins(ctx: ExtensionContext): PinState[] {
 			.getBranch()
 			.filter((entry) => entry.type === "custom" && entry.customType === PIN)
 			.map((entry) => (entry as { data?: PinState }).data)
-			.filter((p): p is PinState => Boolean(p) && typeof p?.view === "string" && typeof p.pinnedAt === "number");
+			.filter(
+				(p): p is PinState =>
+					Boolean(p) &&
+					p!.v === 3 &&
+					typeof p!.view === "string" &&
+					typeof p!.pinnedAt === "number" &&
+					typeof p!.lastRequestAt === "number",
+			);
 	} catch {
 		return [];
 	}
@@ -309,18 +320,19 @@ function rowsOf(store: Store, message: Logged, session: string, name: string, sp
 	return out.map((rec) => `${JSON.stringify(rec)}\n`);
 }
 
-function chooseAnchor(messages: Logged[], ts: number, keepChars: number): number {
+function chooseAnchor(messages: Logged[], ts: number, keepTokens: number, tokenScale = 1): number {
 	const capIndex = ts >= 0 ? ts : messages.length - 1;
 	if (capIndex <= 0) return 0;
-	let size = 0;
-	for (let k = capIndex; k < messages.length; k++) size += sized(messages[k]);
+	const cost = (m: Logged) => Math.ceil(tokensOf(m) * tokenScale);
+	let tokens = 0;
+	for (let k = capIndex; k < messages.length; k++) tokens += cost(messages[k]!);
 	let pick = capIndex;
 	let pending = 0;
 	for (let k = capIndex - 1; k >= 0; k--) {
-		pending += sized(messages[k]);
+		pending += cost(messages[k]!);
 		if (messages[k]!.role === "user") {
-			if (size + pending > keepChars) break;
-			size += pending;
+			if (tokens + pending > keepTokens) break;
+			tokens += pending;
 			pending = 0;
 			pick = k;
 		}
@@ -432,18 +444,16 @@ export default function optchat(pi: ExtensionAPI): void {
 		if (rows.length > 0) safeAppend(file, rows.join(""));
 	}
 
-	function buildInteractivePin(sessionId: string): PinState {
-		const checkpoint = readCheckpoint(store);
-		const legacyFallback = checkpoint ? undefined : readLegacyViewExcerpt(store);
-		const view = renderMemoryView(checkpoint, undefined, legacyFallback);
+	function buildInteractivePin(sessionId: string, includeTail = false): PinState {
+		const tail = includeTail ? readLogTail(store, sessionId, Number.POSITIVE_INFINITY, MAX_TAIL_BYTES) : "";
+		const view = renderMemoryView(tail);
 		const now = Date.now();
 		return {
-			v: 2,
+			v: 3,
 			sessionId,
-			epoch: checkpoint?.epoch ?? 0,
 			anchorTs: 0,
 			pinnedAt: now,
-			lastActivityAt: now,
+			lastRequestAt: now,
 			view,
 		};
 	}
@@ -453,7 +463,7 @@ export default function optchat(pi: ExtensionAPI): void {
 		if (currentPin && currentPin.sessionId === sessionId) return currentPin;
 		let pin = branchPins(ctx).at(-1) ?? readPin(store, sessionId);
 		if (!pin) {
-			pin = (fork && views.get(fork.parent)) ?? buildInteractivePin(sessionId);
+			pin = (fork && views.get(fork.parent)) ?? buildInteractivePin(sessionId, false);
 			pi.appendEntry(PIN, pin);
 		}
 		currentPin = pin;
@@ -481,7 +491,6 @@ export default function optchat(pi: ExtensionAPI): void {
 		}
 		try {
 			syncIndex(store, 1);
-			ensureSeededCheckpoint(store);
 		} catch {}
 	}
 
@@ -491,7 +500,7 @@ export default function optchat(pi: ExtensionAPI): void {
 	pi.on("session_compact", async (_event, ctx) => {
 		if (!active(ctx) || botName !== undefined) return;
 		const sessionId = ctx.sessionManager.getSessionId();
-		const next = buildInteractivePin(sessionId);
+		const next = buildInteractivePin(sessionId, true);
 		currentPin = next;
 		views.set(sessionId, next);
 		pi.appendEntry(PIN, next);
@@ -562,18 +571,22 @@ export default function optchat(pi: ExtensionAPI): void {
 		}
 	});
 
-	pi.on("agent_end", async (_event, ctx) => {
-		if (!active(ctx)) return;
-		void triggerBackgroundCompaction(store, ctx as unknown as Parameters<typeof triggerBackgroundCompaction>[1]);
-	});
-
 	pi.on("before_provider_request", async (event, ctx) => {
+		if (active(ctx) && botName !== undefined && currentPin) {
+			const now = Date.now();
+			currentPin = { ...currentPin, lastRequestAt: now };
+			views.set(currentPin.sessionId, currentPin);
+			if (now - lastPinDiskTouchAt >= 15_000) {
+				writePin(store, currentPin.sessionId, currentPin);
+				lastPinDiskTouchAt = now;
+			}
+		}
 		if (fork === undefined) return undefined;
 		const meta = (event.payload as { metadata?: { user_id?: unknown } } | undefined)?.metadata;
 		if (typeof meta?.user_id === "string") meta.user_id = meta.user_id.replaceAll(fork.self, fork.parent);
 		if (!primed) {
 			primed = true;
-			const key = `${fork.parent}\0${ctx.agent?.name}\0${ctx.model?.provider}/${ctx.model?.id}\0${interactivePinned(ctx).epoch}`;
+			const key = `${fork.parent}\0${ctx.agent?.name}\0${ctx.model?.provider}/${ctx.model?.id}\0${interactivePinned(ctx).pinnedAt}`;
 			const lead = leads.get(key);
 			if (lead) await Promise.race([lead, Bun.sleep(PRIME)]);
 			else {
@@ -588,11 +601,6 @@ export default function optchat(pi: ExtensionAPI): void {
 	async function botContext(messages: Logged[], sessionId: string, ctx: ExtensionContext): Promise<Logged[]> {
 		if (messages.length === 0) return messages;
 		const now = Date.now();
-		const idleTtlMs = envNum("OPTCHAT_IDLE_TTL_MS", 5 * 60_000);
-		const softChars = envNum("OPTCHAT_SOFT_CHARS", 60_000);
-		const hardChars = envNum("OPTCHAT_HARD_CHARS", 220_000);
-		const keepChars = envNum("OPTCHAT_KEEP_CHARS", 48_000);
-		const agyLimit = envNum("OPTCHAT_AGY_LIMIT_BYTES", 120_000);
 
 		let pin = currentPin && currentPin.sessionId === sessionId ? currentPin : readPin(store, sessionId);
 		let at = -1;
@@ -610,18 +618,25 @@ export default function optchat(pi: ExtensionAPI): void {
 			(mustRoll || at < ts) &&
 			!messages.slice(lastUser + 1).some((m) => replied(m) || m.role === "toolResult");
 
-		const idleMs = pin ? Math.max(0, now - pin.lastActivityAt) : Number.POSITIVE_INFINITY;
+		const idleMs = pin ? Math.max(0, now - pin.lastRequestAt) : Number.POSITIVE_INFINITY;
 		const firstAfterStart = isFirstAfterStart;
 		isFirstAfterStart = false;
 
-		const isAgyCold = ctx.model?.provider === "antigravity-cli" && (idleMs >= idleTtlMs || firstAfterStart);
-		const trailingBytes = ts >= 0 ? replayTrailingBytes(messages.slice(ts)) : 0;
-		const historyBudget = Math.max(0, agyLimit - trailingBytes - AGY_OVERHEAD_BYTES - AGY_HEADROOM_BYTES);
+		const span = ctx.model?.contextWindow ?? 0;
+		const limit = span > 0 ? Math.max(1, span - Math.min(ctx.model?.maxTokens ?? span, Math.floor(span / 4))) : DEFAULT_LIMIT_TOKENS;
+		const systemTokens = tokensOf(ctx.getSystemPrompt?.() ?? "");
 
-		let tailChars = 0;
-		if (!mustRoll) {
-			for (let k = at; k < messages.length; k++) tailChars += sized(messages[k]);
-		}
+		const hardTriggerTokens = Math.floor(limit * HARD_ROLL_RATIO);
+		const hardTargetTokens = Math.floor(limit * HARD_KEEP_RATIO);
+		const idleTargetTokens = Math.min(Math.floor(limit * IDLE_KEEP_RATIO), IDLE_KEEP_MAX_TOKENS);
+
+		const viewOverhead = (target: number) => Math.min(Math.ceil((MAX_TAIL_BYTES + 256) / 4), Math.floor(target * 0.2));
+		const hardKeepBudget = Math.max(0, hardTargetTokens - systemTokens - viewOverhead(hardTargetTokens));
+		const idleKeepBudget = Math.max(0, idleTargetTokens - systemTokens - viewOverhead(idleTargetTokens));
+
+		const isAgyCold = ctx.model?.provider === "antigravity-cli" && (idleMs > CACHE_TTL_MS || firstAfterStart);
+		const trailingBytes = ts >= 0 ? replayTrailingBytes(messages.slice(ts)) : 0;
+		const historyBudget = Math.max(0, AGY_LIMIT_BYTES - trailingBytes - AGY_OVERHEAD_BYTES - AGY_HEADROOM_BYTES);
 
 		const coldByteOverflow =
 			!mustRoll &&
@@ -631,24 +646,26 @@ export default function optchat(pi: ExtensionAPI): void {
 			at < ts &&
 			bytes(pin!.view) + replayHistoryBytes(messages.slice(at, ts)) > historyBudget;
 
-		const idleRoll = !mustRoll && idleMs >= idleTtlMs && tailChars > softChars;
-		const hardRoll = !mustRoll && tailChars > hardChars;
-
-		const span = ctx.model?.contextWindow ?? 0;
-		const limit = span > 0 ? span - Math.min(ctx.model?.maxTokens ?? span, span / 4) : 0;
-		const systemTokens = span > 0 ? tokensOf(ctx.getSystemPrompt?.() ?? "") : 0;
-
-		let emergencyGuard = false;
-		if (!mustRoll && span > 0) {
+		let currentNeed = 0;
+		let tokenScale = 1;
+		if (!mustRoll) {
 			const candidateOut = frame(messages, at, pin!.view, pin!.pinnedAt);
-			const need = estimateTokens(candidateOut, systemTokens, pin!.pinnedAt);
-			if (need > limit) emergencyGuard = true;
+			currentNeed = estimateTokens(candidateOut, systemTokens, pin!.pinnedAt);
+			let rawMsgTokens = 0;
+			for (let k = at; k < messages.length; k++) rawMsgTokens += tokensOf(messages[k]);
+			const msgNeed = Math.max(0, currentNeed - systemTokens - tokensOf(pin!.view));
+			if (rawMsgTokens > 0 && msgNeed > rawMsgTokens) tokenScale = msgNeed / rawMsgTokens;
 		}
 
-		const shouldRoll = mustRoll || emergencyGuard || (isNewTurn && (coldByteOverflow || idleRoll || hardRoll));
+		const emergencyRoll = !mustRoll && currentNeed > limit;
+		const hardRoll = !mustRoll && isNewTurn && currentNeed > hardTriggerTokens;
+		const idleAnchor = !mustRoll && isNewTurn && idleMs > CACHE_TTL_MS ? chooseAnchor(messages, ts, idleKeepBudget, tokenScale) : -1;
+		const idleRoll = idleAnchor > at;
+
+		const shouldRoll = mustRoll || emergencyRoll || hardRoll || idleRoll || coldByteOverflow;
 
 		if (!shouldRoll && pin) {
-			pin = { ...pin, lastActivityAt: now };
+			pin = { ...pin, lastRequestAt: now };
 			currentPin = pin;
 			views.set(sessionId, pin);
 			if (now - lastPinDiskTouchAt >= 15_000) {
@@ -658,18 +675,13 @@ export default function optchat(pi: ExtensionAPI): void {
 			return frame(messages, at, pin.view, pin.pinnedAt);
 		}
 
-		await waitInFlight(store, SYNC_WAIT_MS);
-		const checkpoint = readCheckpoint(store);
-		const legacyFallback = checkpoint ? undefined : readLegacyViewExcerpt(store);
-		const watermark = checkpoint?.watermarkBySession?.[`log/${sessionId}.jsonl`] ?? 0;
-
 		const buildViewFor = (anchorIdx: number): string => {
 			const beforeTs = messages[anchorIdx]?.timestamp ?? Number.POSITIVE_INFINITY;
-			const delta = readExtractiveDelta(store, sessionId, watermark, beforeTs, MAX_DELTA_BYTES);
-			return renderMemoryView(checkpoint, delta, legacyFallback);
+			const tail = readLogTail(store, sessionId, beforeTs, MAX_TAIL_BYTES);
+			return renderMemoryView(tail);
 		};
 
-		let newAnchor = chooseAnchor(messages, ts, keepChars);
+		let newAnchor = idleRoll ? idleAnchor : chooseAnchor(messages, ts, hardKeepBudget, tokenScale);
 		let view = buildViewFor(newAnchor);
 
 		if (isAgyCold && ts >= 0) {
@@ -680,45 +692,42 @@ export default function optchat(pi: ExtensionAPI): void {
 		}
 
 		let out = frame(messages, newAnchor, view, now);
-		if (span > 0) {
-			let need = estimateTokens(out, systemTokens, now);
-			if (need > limit && ts >= 0 && newAnchor < ts) {
-				newAnchor = ts;
+		let need = estimateTokens(out, systemTokens, now);
+		if (need > limit && ts >= 0 && newAnchor < ts) {
+			newAnchor = ts;
+			view = buildViewFor(newAnchor);
+			out = frame(messages, newAnchor, view, now);
+			need = estimateTokens(out, systemTokens, now);
+		}
+		if (need > limit) {
+			const floor = Math.max(newAnchor, Math.max(0, ts));
+			let fold = -1;
+			let rest = systemTokens + tokensOf(frame(messages, messages.length, view, now)[0] ?? "");
+			for (let k = messages.length - 1; k > floor; k--) {
+				rest += tokensOf(messages[k]);
+				if (rest > limit) break;
+				if (replied(messages[k]!) && (fold < 0 || rest <= limit / 2)) fold = k;
+			}
+			if (fold >= 0) {
+				newAnchor = fold;
 				view = buildViewFor(newAnchor);
 				out = frame(messages, newAnchor, view, now);
 				need = estimateTokens(out, systemTokens, now);
 			}
-			if (need > limit) {
-				const floor = Math.max(newAnchor, Math.max(0, ts));
-				let fold = -1;
-				let rest = systemTokens + tokensOf(frame(messages, messages.length, view, now)[0] ?? "");
-				for (let k = messages.length - 1; k > floor; k--) {
-					rest += tokensOf(messages[k]);
-					if (rest > limit) break;
-					if (replied(messages[k]!) && (fold < 0 || rest <= limit / 2)) fold = k;
-				}
-				if (fold >= 0) {
-					newAnchor = fold;
-					view = buildViewFor(newAnchor);
-					out = frame(messages, newAnchor, view, now);
-					need = estimateTokens(out, systemTokens, now);
-				}
-				if (need > limit) {
-					ctx.abort?.();
-					throw new Error(
-						`optchat: ${botName} would send about ${need} tokens to ${ctx.model?.provider}/${ctx.model?.id}, past the ${limit} its context window leaves after its output, even with its current run folded`,
-					);
-				}
+			if (span > 0 && need > limit) {
+				ctx.abort?.();
+				throw new Error(
+					`optchat: ${botName} would send about ${need} tokens to ${ctx.model?.provider}/${ctx.model?.id}, past the ${limit} its context window leaves after its output, even with its current run folded`,
+				);
 			}
 		}
 
 		const nextPin: PinState = {
-			v: 2,
+			v: 3,
 			sessionId,
-			epoch: checkpoint?.epoch ?? 0,
 			anchorTs: messages[newAnchor]?.timestamp ?? 0,
 			pinnedAt: now,
-			lastActivityAt: now,
+			lastRequestAt: now,
 			view,
 		};
 		currentPin = nextPin;

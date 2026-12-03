@@ -5,9 +5,9 @@ import * as path from "node:path";
 
 export const DIR = process.env.OPTCHAT_DIR || path.join(os.homedir(), ".local/state/optchat");
 export const CAP = 30_000;
-export const LEGACY_EXCERPT_CHARS = 6_000;
 export const NAME = /^[\w-][\w.-]*$/;
 
+const MEMORY_POINTER = "Older history and spilled tool output are indexed; use memory_search / memory_read to recall exact details.";
 const IMAGE_FILE = /^[0-9a-f]{64}\.[a-z0-9]+$/;
 const SPILL_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const IMAGE_EXT: Record<string, string> = {
@@ -70,32 +70,12 @@ export interface EventRecord {
 	src?: number;
 }
 
-export interface Epoch {
-	id: number;
-	fromTs: number;
-	toTs: number;
-	label: string;
-	summary: string;
-}
-
-export interface Checkpoint {
-	v: 2;
-	epoch: number;
-	throughTs: number;
-	updatedAt: number;
-	watermarkBySession: Record<string, number>;
-	legacySeed?: boolean;
-	standing: string;
-	epochs: Epoch[];
-}
-
 export interface PinState {
-	v: 2;
+	v: 3;
 	sessionId: string;
-	epoch: number;
 	anchorTs: number;
 	pinnedAt: number;
-	lastActivityAt: number;
+	lastRequestAt: number;
 	view: string;
 }
 
@@ -105,13 +85,8 @@ export interface Store {
 	main: string;
 	images: string;
 	spills: string;
-	checkpoint: string;
-	viewJson: string;
-	viewText: string;
-	spend: string;
 	cacheDir: string;
 	dbPath: string;
-	lockPath: string;
 }
 
 export function resolveCacheDir(): string {
@@ -140,13 +115,8 @@ export function open(dir: string): Store {
 		main: path.join(dir, "main"),
 		images: path.join(dir, "images"),
 		spills: path.join(dir, "spills"),
-		checkpoint: path.join(dir, "checkpoint.json"),
-		viewJson: path.join(dir, "view.json"),
-		viewText: path.join(dir, "view.txt"),
-		spend: path.join(dir, "spend.jsonl"),
 		cacheDir,
 		dbPath: path.join(cacheDir, `${hash}.sqlite`),
-		lockPath: path.join(cacheDir, `${hash}.compact.lock`),
 	};
 }
 
@@ -407,12 +377,11 @@ export function readPin(store: Store, sessionId: string): PinState | undefined {
 		const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<PinState>;
 		if (
 			parsed &&
-			parsed.v === 2 &&
+			parsed.v === 3 &&
 			typeof parsed.sessionId === "string" &&
-			typeof parsed.epoch === "number" &&
 			typeof parsed.anchorTs === "number" &&
 			typeof parsed.pinnedAt === "number" &&
-			typeof parsed.lastActivityAt === "number" &&
+			typeof parsed.lastRequestAt === "number" &&
 			typeof parsed.view === "string"
 		) {
 			return parsed as PinState;
@@ -425,63 +394,10 @@ export function writePin(store: Store, sessionId: string, pin: PinState): boolea
 	return safeWriteAtomic(pinPath(store, sessionId), JSON.stringify(pin));
 }
 
-export function readCheckpoint(store: Store): Checkpoint | undefined {
-	try {
-		const parsed = JSON.parse(fs.readFileSync(store.checkpoint, "utf8")) as Partial<Checkpoint>;
-		if (
-			parsed &&
-			parsed.v === 2 &&
-			typeof parsed.epoch === "number" &&
-			typeof parsed.throughTs === "number" &&
-			typeof parsed.updatedAt === "number" &&
-			parsed.watermarkBySession &&
-			typeof parsed.watermarkBySession === "object" &&
-			typeof parsed.standing === "string" &&
-			Array.isArray(parsed.epochs)
-		) {
-			return parsed as Checkpoint;
-		}
-	} catch {}
-	return undefined;
-}
-
-export function writeCheckpoint(store: Store, next: Checkpoint, expectedUpdatedAt?: number): boolean {
-	if (expectedUpdatedAt !== undefined) {
-		const current = readCheckpoint(store);
-		if (current && current.updatedAt !== expectedUpdatedAt) return false;
-	}
-	return safeWriteAtomic(store.checkpoint, JSON.stringify(next));
-}
-
-export function readLegacyViewExcerpt(store: Store): string {
-	try {
-		const raw = fs.readFileSync(store.viewText, "utf8").trim();
-		if (!raw) return "";
-		const cleaned = redact(raw.replace(/^<chat>\s*/i, "").replace(/\s*<\/chat>$/i, "").trim());
-		if (!cleaned) return "";
-		if (cleaned.length <= LEGACY_EXCERPT_CHARS) return cleaned;
-		return `...\n${cleaned.slice(cleaned.length - LEGACY_EXCERPT_CHARS)}`;
-	} catch {
-		return "";
-	}
-}
-
-export function renderMemoryView(checkpoint: Checkpoint | undefined, delta?: string, legacyFallback?: string): string {
-	const epoch = checkpoint?.epoch ?? 0;
-	const through = checkpoint ? when(checkpoint.throughTs) : when(Date.now());
-	const parts: string[] = [];
-	const standing = checkpoint?.standing?.trim() || legacyFallback?.trim() || "";
-	if (standing) parts.push(`## Standing\n${standing}`);
-	if (checkpoint && checkpoint.epochs.length > 0) {
-		const lines = checkpoint.epochs.map((ep) => `- [E${ep.id} ${when(ep.fromTs)}..${when(ep.toTs)}] ${ep.label}: ${ep.summary}`);
-		parts.push(`## Epochs\n${lines.join("\n")}`);
-	}
-	if (delta && delta.trim()) {
-		parts.push(`## Recent Uncompacted\n${delta.trim()}`);
-	}
-	if (parts.length === 0) return "";
-	parts.push(`Recall exact history or spilled tool output with memory_search / memory_read.`);
-	return `<memory epoch="${epoch}" through="${through}">\n${parts.join("\n\n")}\n</memory>`;
+export function renderMemoryView(tail?: string): string {
+	const body = tail?.trim() ?? "";
+	if (!body) return `<memory>\n${MEMORY_POINTER}\n</memory>`;
+	return `<memory>\n${body}\n\n${MEMORY_POINTER}\n</memory>`;
 }
 
 export function parseEventRow(raw: string, fallbackSession: string): EventRecord | undefined {

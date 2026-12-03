@@ -623,43 +623,6 @@ export function syncIndex(store: Store, maxPasses = 1): { complete: boolean; pas
 	return { complete: !more, passes };
 }
 
-export function isLegacyCutoverComplete(store: Store): boolean {
-	const db = openDb(store);
-	if (getLegacyState(db, "main_complete") !== "1") return false;
-	const logFiles = listJsonlFiles(store.log, "log");
-	const check = db.query("SELECT skip_done FROM legacy_seen WHERE session = ?");
-	for (const relPath of logFiles) {
-		const sess = path.basename(relPath, ".jsonl");
-		const row = check.get(sess) as { skip_done?: number } | null;
-		if (row && row.skip_done !== 1) return false;
-	}
-	return true;
-}
-
-export function getLegacyWatermarks(store: Store): Record<string, number> {
-	const db = openDb(store);
-	const out: Record<string, number> = {};
-	for (const relPath of listJsonlFiles(store.main, "main")) {
-		const opened = openContainedFile(store.dir, relPath);
-		if (!opened) continue;
-		out[relPath] = opened.size;
-		try {
-			fs.closeSync(opened.fd);
-		} catch {}
-	}
-	const rows = db.query("SELECT session, legacy_skip_offset, skip_done FROM legacy_seen").all() as {
-		session: string;
-		legacy_skip_offset: number;
-		skip_done: number;
-	}[];
-	for (const row of rows) {
-		if (row.skip_done === 1) {
-			out[`log/${row.session}.jsonl`] = row.legacy_skip_offset;
-		}
-	}
-	return out;
-}
-
 function parseTimeFilter(value: string | number | undefined): number | undefined {
 	if (value === undefined || value === null || value === "") return undefined;
 	if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -880,10 +843,9 @@ export function readMemory(store: Store, params: ReadParams): ToolBlock[] {
 	return [{ type: "text", text: textParts.join("\n\n") }, ...blocks];
 }
 
-export function readExtractiveDelta(
+export function readLogTail(
 	store: Store,
 	sessionId: string,
-	watermarkOffset: number,
 	beforeTs: number,
 	maxBytes = 4_096,
 ): string {
@@ -891,11 +853,10 @@ export function readExtractiveDelta(
 	const opened = openContainedFile(store.dir, relPath);
 	if (!opened) return "";
 	try {
-		const clampedWatermark = Math.max(0, Math.min(opened.size, watermarkOffset));
-		if (clampedWatermark >= opened.size) return "";
+		if (opened.size === 0) return "";
 		const readCap = 2 * 1024 * 1024;
-		const jumped = opened.size - clampedWatermark > readCap;
-		let cur = jumped ? opened.size - readCap : clampedWatermark;
+		const jumped = opened.size > readCap;
+		let cur = jumped ? opened.size - readCap : 0;
 		let skipFirstPartial = jumped;
 		const entries: string[] = [];
 		let carry = Buffer.alloc(0);
