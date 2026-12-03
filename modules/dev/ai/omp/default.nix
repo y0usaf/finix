@@ -662,5 +662,6 @@ in {
       ".omp/agent/AGENTS.md".text = config.user.dev.prompts.agentsMd.host;
       ".omp/agent/SYSTEM.md".text = prompts.systemPrompt;
       ".omp/agent/agents/task.md".text = prompts.taskAgent;
+      ".omp/agent/skills/visual-design/SKILL.md".text = builtins.readFile ./skills/visual-design/SKILL.md;
     };
 }
