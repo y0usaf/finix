@@ -18,6 +18,15 @@ Design is deciding what deserves attention, in what order, at what size, and wit
 **Kill the reflex.** Centred hero, three equal cards, tracked-caps eyebrow, purple gradient, neon on near-black, emoji as icons — that is the prior, not a decision. When the axis is free, decide by a rule instead of a preference: draw the register from a set you did not reach for first, then run the **mirror test** — would a neighbouring brief in this category receive this exact combination? If yes, change one structural decision and say which. Aim for a **signature**: one thing the viewer remembers (a 4× type jump, a full-bleed subject, one real number set huge because it is the point, a single authored motion moment).
 **Two named tests.** *Memory test*: someone leaves after one frame — what do they describe an hour later? "A mood" means uncommitted. *Skeleton test*: strip the copy — does the bare structure still say what this is?
 
+## 0.5 Creative Divergence (Raise the Ceiling)
+Anti-slop raises the floor; it does not raise the ceiling. Pure constraint without divergence produces polite, forgettable SaaS minimalism. When a brief asks for original craft or a signature look, run this protocol before laying out a single box:
+
+1. **Ban the default idiom.** Name the 2–3 most predictable patterns for the domain (cards for a dashboard, bar charts for a budget, sidebar+table for a tool) and forbid them.
+2. **Invent a physical or graphic metaphor.** Generate 3 structurally distinct metaphors (e.g., fused metaball liquid vessels, topographic elevation contours, oscilloscope trace, frosted optical lens, tactile hardware dial) and commit 100% to the sharpest one. Never hedge by mixing two.
+3. **Cross-domain aesthetic collision.** Never borrow a look from another app in the same category. Collide the domain with one *non-software* visual grammar: Swiss International print, 1970s aerospace flight manuals, 90s WipEout/Designers Republic industrial graphics, Japanese transit signage, botanical/anatomical plates, or Braun/Sony hardware.
+4. **Use real visual primitives, not just `<div>` boxes.** Reach for SVG filters (gooey metaballs, displacement), Canvas/WebGL shaders, procedural vector geometry, hairline coordinate grids, and architectural typography (vertical, oversized, bleeding off edges, layered behind diagrams) as first-class UI.
+5. **Diverge → Render → Kill → Mutate.** For exploratory work, produce 3 structurally different directions (different metaphors, not palette swaps), render all 3, kill the safe/average ones on sight, and push the boldest one further until it feels inevitable.
+
 ## 1. Reference-First Dissection
 Never improvise from a vibe. If a reference exists — a screenshot, a competitor, the live product, the user's current UI — dissect it before drawing. If none exists, source one real screen from the medium you are working in, not "a modern SaaS look".
 - **Measure, don't vibe.** Read actual values: type sizes and the ratio between them, container width and gutters, column count, spacing steps, radii, border weights, accent footprint as a fraction of the surface, durations, easings, contrast pairs.
