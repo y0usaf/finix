@@ -3347,7 +3347,7 @@ in {
   config.user.files.".config/tomoe/init.lisp".text = lib.concatStringsSep "\n" [
     ''
       (in-package #:tomoe-user)
-      (load-policy "desktop" :only '("commands" "drag" "screenshot-theme" "config-error" "screencast" "screenshot-clipboard"))
+      (load-policy "desktop" :only '("commands" "drag" "screenshot-theme" "config-error" "screencast" "screenshot-clipboard" "agent-overlay"))
       (defun policy-known-settings (plist)
         "PLIST without the settings the running Tomoe does not know: a config is
       loaded by whatever build is running, and a setting that build lacks would refuse
@@ -4285,6 +4285,13 @@ in {
                                     [(kw "surface1") [hud--c p (kw "color8")]]
                                     [(kw "subtext0") [hud--mix [hud--c p (kw "bg")] [hud--c p (kw "fg")] 0.78]]
                                   ])
+                                ]
+                              ]
+                              [
+                                [
+                                  publish-state
+                                  (kw "agent-look")
+                                  [list (kw "font") (str "Nib") (kw "radius") 999 (kw "rim-width") 2 (kw "window-radius") 0]
                                 ]
                               ]
                             ])
