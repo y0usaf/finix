@@ -18,8 +18,8 @@
   agyOpus = "antigravity-cli/claude-opus-5-5";
   opus = "anthropic/claude-opus-5-5";
   sol = "openai-codex/gpt-6.2-sol:high";
-  mainChain = [agyOpus opus sol flash];
-  advisorChain = [neon agyOpus opus sol flash];
+  mainChain = [opus sol flash agyOpus];
+  advisorChain = [neon opus sol flash agyOpus];
 in {
   options.user.dev.modelCatalog = lib.mkOption {
     type = lib.types.attrsOf lib.types.anything;
