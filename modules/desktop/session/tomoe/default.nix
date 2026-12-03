@@ -3347,7 +3347,7 @@ in {
   config.user.files.".config/tomoe/init.lisp".text = lib.concatStringsSep "\n" [
     ''
       (in-package #:tomoe-user)
-      (load-policy "desktop" :only '("commands" "drag" "screenshot-theme" "config-error" "screencast" "screenshot-clipboard" "agent-overlay" "agent-shell"))
+      (load-policy "desktop" :only '("commands" "drag" "screenshot-theme" "config-error" "screencast" "screenshot-clipboard" "agent-overlay"))
       (defun policy-known-settings (plist)
         "PLIST without the settings the running Tomoe does not know: a config is
       loaded by whatever build is running, and a setting that build lacks would refuse
