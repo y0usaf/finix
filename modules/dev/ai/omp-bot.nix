@@ -74,11 +74,7 @@
     fi
     exec ${omp}/bin/omp "$@"
   '';
-  src = pkgs.applyPatches {
-    name = "omp-bot-src";
-    src = flakeInputs.omp-bot;
-    patches = [./omp-bot/grepmem.patch];
-  };
+  src = flakeInputs.omp-bot;
   tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils];
   botGuards = pkgs.runCommand "omp-bot-guards" {} ''
     mkdir -p $out/bin
@@ -252,7 +248,6 @@ in {
     ompBotAuto
     ompBotBoxExec
     (command "omp-bot-ctl")
-    (command "omp-bot-msg")
     ompBoard
     pkgs.age
     pkgs.gnutar
