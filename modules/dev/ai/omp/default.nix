@@ -663,5 +663,6 @@ in {
       ".omp/agent/SYSTEM.md".text = prompts.systemPrompt;
       ".omp/agent/agents/task.md".text = prompts.taskAgent;
       ".omp/agent/skills/visual-design/SKILL.md".text = builtins.readFile ./skills/visual-design/SKILL.md;
+      ".omp/agent/skills/creative-direction/SKILL.md".text = builtins.readFile ./skills/creative-direction/SKILL.md;
     };
 }
