@@ -35,4 +35,4 @@ jq -S --arg v "$v" --slurpfile sri "$tmp/sri.json" '
         }
       }) | from_entries)
     }
-' "$tmp/mods.json" > "$dir/beatmods.json"
+' "$tmp/mods.json" > "$dir/beatmods-lock.json"

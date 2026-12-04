@@ -1,7 +1,4 @@
-{
-  inputPackages,
-  ...
-}: let
+{inputPackages, ...}: let
   agent = inputPackages.tomoe-agent.default;
   pulp = inputPackages.tomoe-pulp.default;
 in {

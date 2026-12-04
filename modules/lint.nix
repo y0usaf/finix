@@ -235,8 +235,6 @@
     lint = {
       schema = schema "finix" (lib.concatMap (host: lib.optionAttrSetToDocList host.options) (builtins.attrValues hosts));
       enabled = ["unused-option" "never-enabled-option" "constant-option" "duplicate-definitions" "singleton-attrset" "singleton-list" "templated-bindings" "scattered-documentation" "unformatted-file" "wrapped-prose" "repeated-dynamic-path" "repeated-let-value" "per-system-input-lookup" "unfiltered-src"];
-      generated = ["modules/hosts/steam-frame/beat-saber/beatmods.json"];
-      disabled = ["hand-maintained-data-file"];
       constant-option = {
         readers = 3;
         defined = lib.unique (lib.concatMap (host: map (o: lib.showOption o.loc) (lib.filter (o: lib.any (file: lib.hasPrefix (toString inputs.self) (toString file) || toString file == "<unknown-file>") o.declarations && o.definitionsWithLocations != []) (lib.collect lib.isOption host.options))) (builtins.attrValues hosts));
@@ -256,7 +254,6 @@
         "finix"
         "nixpkgs-librewolf"
       ];
-      machine-local-default.allow = ["/home/steamos"];
       per-system-input-lookup.argument = "inputPackages";
       singleton-attrset.exempt = ["flake.nix"];
       singleton-list.exempt = ["flake.nix"];

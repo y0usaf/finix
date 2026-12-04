@@ -23,10 +23,17 @@
     ++ map (bot: {
       inherit bot;
       root = false;
-    }) board.boxedBots;
-  boardEmit = lib.concatMapStrings (entry: ''
-    emit ${lib.escapeShellArg entry.bot} ${if entry.root then "1" else "0"}
-  '') boardIdentities;
+    })
+    board.boxedBots;
+  boardEmit =
+    lib.concatMapStrings (entry: ''
+      emit ${lib.escapeShellArg entry.bot} ${
+        if entry.root
+        then "1"
+        else "0"
+      }
+    '')
+    boardIdentities;
   boardTokens = pkgs.writeShellScript "omp-board-tokens" ''
     set -eu
     export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.jq]}
@@ -188,88 +195,92 @@ in {
 
   config = {
     user.persist = {
-    directories = [
-      ".local/state/omp-bot"
-      ".local/state/omp-board"
-      ".config/omp-board"
-    ];
-    directorySources = [persistPaths];
-  };
-  finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd"];
-  finit.tasks.omp-board-tokens = {
-    description = "generate omp board tokens, ACLs, and per-bot token files";
-    user = userName;
-    group = "users";
-    log = true;
-    conditions = lib.optional (config.finix.persistence.homeCondition != null) config.finix.persistence.homeCondition;
-    environment.HOME = home;
-    command = "${boardTokens}";
-  };
-  finit.services.omp-boardd = {
-    description = "omp universal coordination board";
-    user = userName;
-    group = "users";
-    reload-signal = "HUP";
-    respawn = true;
-    log = true;
-    conditions = [
-      config.user.runtimeDirReady
-      "task/omp-board-tokens/success"
-    ];
-    environment = {
-      HOME = home;
-      XDG_RUNTIME_DIR = config.user.runtimeDir;
+      directories = [
+        ".local/state/omp-bot"
+        ".local/state/omp-board"
+        ".config/omp-board"
+      ];
+      directorySources = [persistPaths];
     };
-    command = "${ompBoardd}/bin/omp-boardd --dir ${lib.escapeShellArg board.stateDir} --sock ${lib.escapeShellArg board.socket} --tcp 127.0.0.1:${toString board.port} --config ${lib.escapeShellArg "${board.stateDir}/tokens.json"}";
-  };
-  finit.services.omp-bot-auto = {
-    description = "omp-bot-auto scheduler daemon";
-    user = userName;
-    group = "users";
-    reload-signal = "none";
-    respawn = true;
-    log = true;
-    conditions = [
-      "net/lo/up"
-      config.user.runtimeDirReady
-      "task/omp-board-tokens/success"
-    ];
-    environment = {
-      HOME = home;
-      XDG_RUNTIME_DIR = config.user.runtimeDir;
-      OMP_BOT_STATE = "${home}/.local/state/omp-bot";
-      OMP_BOARD_TOKEN_FILE = "${board.stateDir}/tokens/omp-bot-auto";
+    finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd"];
+    finit = {
+      tasks.omp-board-tokens = {
+        description = "generate omp board tokens, ACLs, and per-bot token files";
+        user = userName;
+        group = "users";
+        log = true;
+        conditions = lib.optional (config.finix.persistence.homeCondition != null) config.finix.persistence.homeCondition;
+        environment.HOME = home;
+        command = "${boardTokens}";
+      };
+      services = {
+        omp-boardd = {
+          description = "omp universal coordination board";
+          user = userName;
+          group = "users";
+          reload-signal = "HUP";
+          respawn = true;
+          log = true;
+          conditions = [
+            config.user.runtimeDirReady
+            "task/omp-board-tokens/success"
+          ];
+          environment = {
+            HOME = home;
+            XDG_RUNTIME_DIR = config.user.runtimeDir;
+          };
+          command = "${ompBoardd}/bin/omp-boardd --dir ${lib.escapeShellArg board.stateDir} --sock ${lib.escapeShellArg board.socket} --tcp 127.0.0.1:${toString board.port} --config ${lib.escapeShellArg "${board.stateDir}/tokens.json"}";
+        };
+        omp-bot-auto = {
+          description = "omp-bot-auto scheduler daemon";
+          user = userName;
+          group = "users";
+          reload-signal = "none";
+          respawn = true;
+          log = true;
+          conditions = [
+            "net/lo/up"
+            config.user.runtimeDirReady
+            "task/omp-board-tokens/success"
+          ];
+          environment = {
+            HOME = home;
+            XDG_RUNTIME_DIR = config.user.runtimeDir;
+            OMP_BOT_STATE = "${home}/.local/state/omp-bot";
+            OMP_BOARD_TOKEN_FILE = "${board.stateDir}/tokens/omp-bot-auto";
+          };
+          command = "${ompBotAuto}/bin/omp-bot-auto daemon";
+        };
+      };
     };
-    command = "${ompBotAuto}/bin/omp-bot-auto daemon";
-  };
-  environment.systemPackages = [
-    ompBot
-    ompBotHelper
-    ompBotAuto
-    ompBotBoxExec
-    (command "omp-bot-ctl")
-    ompBoard
-    pkgs.age
-    pkgs.gnutar
-  ];
+    environment.systemPackages = [
+      ompBot
+      ompBotHelper
+      ompBotAuto
+      ompBotBoxExec
+      (command "omp-bot-ctl")
+      ompBoard
+      pkgs.age
+      pkgs.gnutar
+    ];
 
-  user.files = {
-    ".config/omp-bot/env".text = ''
-      case ":$PATH:" in *":${botGuards}/bin:"*) ;; *) PATH="${botGuards}/bin:$PATH"; export PATH ;; esac
-      : "''${OMP_BIN:=${botOmp}/bin/omp}"
-      : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
-      : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
-      export OMP_HELPER_BIN OMP_GOLDFISH_EXT
-      : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
-      : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
-      : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"
-      : "''${OMP_BOT_WORK_FOLD_EXTENSION:=${ext}/work-fold.ts}"
-      : "''${OMP_BOT_CHAT_LOOK_EXTENSION:=${ext}/chat-look.ts}"
-      : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
-      : "''${OMP_BOT_PERSIST:=${persist}}"
-      : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
-    '';
-    ".config/tern/plugins/omp-bot.path".text = "${src}/tern\n";
-  };
+    user.files = {
+      ".config/omp-bot/env".text = ''
+        case ":$PATH:" in *":${botGuards}/bin:"*) ;; *) PATH="${botGuards}/bin:$PATH"; export PATH ;; esac
+        : "''${OMP_BIN:=${botOmp}/bin/omp}"
+        : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
+        : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
+        export OMP_HELPER_BIN OMP_GOLDFISH_EXT
+        : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
+        : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
+        : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"
+        : "''${OMP_BOT_WORK_FOLD_EXTENSION:=${ext}/work-fold.ts}"
+        : "''${OMP_BOT_CHAT_LOOK_EXTENSION:=${ext}/chat-look.ts}"
+        : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
+        : "''${OMP_BOT_PERSIST:=${persist}}"
+        : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
+      '';
+      ".config/tern/plugins/omp-bot.path".text = "${src}/tern\n";
+    };
   };
 }

@@ -21,7 +21,7 @@
     };
     homeDirectory = lib.mkOption {
       type = lib.types.str;
-      default = "/home/steamos";
+      default = "/home/${config.user.name}";
     };
     files = lib.mkOption {
       type = lib.types.attrsOf lib.types.deferredModule;

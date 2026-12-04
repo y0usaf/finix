@@ -417,9 +417,11 @@ in {
     };
     openssh = {
       enable = true;
-      settings.PermitRootLogin = "no";
-      settings.PasswordAuthentication = false;
-      settings.SetEnv = "OMP_BOARD_TCP=10.0.2.2:${toString ompBox.boardPort}";
+      settings = {
+        PermitRootLogin = "no";
+        PasswordAuthentication = false;
+        SetEnv = "OMP_BOARD_TCP=10.0.2.2:${toString ompBox.boardPort}";
+      };
       authorizedKeysFiles = ["/etc/ssh/omp-box/authorized_keys"];
     };
   };

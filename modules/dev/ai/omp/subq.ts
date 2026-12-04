@@ -1,11 +1,14 @@
 import type { ExtensionAPI, ProviderModelConfig } from "@oh-my-pi/pi-coding-agent";
 
 const BASE_URL = "https://api.subq.ai/v1";
-const TOKEN_FILE = "$HOME/Tokens/SUBQ_API_KEY.txt";
+const TOKEN_FILE = "/home/y0usaf/Tokens/SUBQ_API_KEY.txt";
 const API_KEY =
 	'!if [ -n "${SUBQ_API_KEY:-}" ]; then printf %s "$SUBQ_API_KEY"; ' +
 	`elif [ -r ${TOKEN_FILE} ]; then cat ${TOKEN_FILE}; ` +
 	`else printf 'subq: SUBQ_API_KEY unset and ${TOKEN_FILE} unreadable\\n' >&2; exit 1; fi`;
+
+type Thinking = NonNullable<ProviderModelConfig["thinking"]>;
+type EffortLevel = Thinking["efforts"][number];
 
 const SAVANT = {
 	input: ["text", "image"],
@@ -15,8 +18,13 @@ const SAVANT = {
 	reasoning: true,
 } as const;
 
-function thinking(): NonNullable<ProviderModelConfig["thinking"]> {
-	return { mode: "effort", efforts: ["low", "high", "max"], defaultLevel: "high", requiresEffort: true };
+function thinking(): Thinking {
+	return {
+		mode: "effort",
+		efforts: ["low" as EffortLevel, "high" as EffortLevel, "max" as EffortLevel],
+		defaultLevel: "high" as EffortLevel,
+		requiresEffort: true,
+	};
 }
 
 function entry(id: string, name: string): ProviderModelConfig {
@@ -33,11 +41,10 @@ function entry(id: string, name: string): ProviderModelConfig {
 }
 
 async function catalog(apiKey: string | undefined): Promise<readonly ProviderModelConfig[]> {
-	if (apiKey === undefined) return [];
+	const headers: Record<string, string> = { accept: "application/json" };
+	if (apiKey !== undefined) headers.authorization = `Bearer ${apiKey}`;
 	try {
-		const response = await globalThis.fetch(`${BASE_URL}/models`, {
-			headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" },
-		});
+		const response = await globalThis.fetch(`${BASE_URL}/models`, { headers });
 		if (!response.ok) {
 			await response.body?.cancel();
 			return [];
@@ -51,7 +58,8 @@ async function catalog(apiKey: string | undefined): Promise<readonly ProviderMod
 		for (const row of rows) {
 			if (typeof row !== "object" || row === null || !("id" in row) || typeof row.id !== "string") continue;
 			if (row.id.toLowerCase().includes("snap")) continue;
-			models.push(entry(row.id, row.id));
+			const label = "name" in row && typeof row.name === "string" && row.name.trim().length > 0 ? row.name : row.id;
+			models.push(entry(row.id, label));
 		}
 		return models;
 	} catch {

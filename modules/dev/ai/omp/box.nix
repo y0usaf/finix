@@ -699,7 +699,6 @@
     "compact-eval.ts" = "${./compact-eval.ts}";
     "work-fold.ts" = "${./work-fold.ts}";
     "crest-reroute.ts" = "${./crest-reroute.ts}";
-    "tools.ts" = "${./tools.ts}";
     "heartbeat.ts" = "${./heartbeat.ts}";
     optchat = "${./optchat}";
     secrets = "${./secrets}";
@@ -764,7 +763,6 @@
     "${inBox "ablit-system.ts"}"
     "${inBox "work-fold.ts"}"
     "${inBox "crest-reroute.ts"}"
-    "${inBox "tools.ts"}"
     "${inBox "heartbeat.ts"}"
     "${inBox "pi-donsetch"}"
     "${inBox "secrets"}/secrets.ts"
@@ -912,19 +910,9 @@
         interpreter: ${ompPython}/bin/python3
       lsp:
         enabled: false
-      edit:
-        mode: "none"
       todo:
         enabled: false
-      grep:
-        enabled: false
-      glob:
-        enabled: false
-      find:
-        enabled: "off"
       astEdit:
-        enabled: false
-      fetch:
         enabled: false
       task:
         maxConcurrency: 0
@@ -1458,32 +1446,35 @@ in {
     };
   };
   config = {
-    user.persist.directories = [".local/state/omp-box"];
-    user.dev.ompBoard.boxedBots = map (bot: bot.name) bots;
-    user.dev.ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (_: {
-      ports = [config.user.dev.ompBoard.port];
-    });
+    user = {
+      persist.directories = [".local/state/omp-box"];
+      dev = {
+        ompBoard.boxedBots = map (bot: bot.name) bots;
+        ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (_: {
+          ports = [config.user.dev.ompBoard.port];
+        });
+      };
+      files.".config/omp-bot/box.env".text = ''
+        export OMP_BOT_BOX_SSH_CONFIG=${sshConfig}
+        export OMP_BOT_BOX_STATUS=${box.state}/status.json
+        export OMP_BOT_BOX_EXT=${seedMount}/current/ext
+        export OMP_BOT_BOX_PATH=${seedMount}/current/bin
+        # Which guest user each boxed bot runs as, and the folders inside the user's home that bot also gets;
+        # omp-bot-box refuses a bot this list leaves out, so every bot user the box has is named in finix.
+        export OMP_BOT_BOX_USERS=${lib.escapeShellArg (builtins.toJSON (lib.listToAttrs (map (bot:
+            lib.nameValuePair bot.name {
+              inherit (bot) user folders;
+              home = "/home/${bot.user}";
+            })
+          bots)))}
+        unset OMP_BOT_EXTENSION
+      '';
+    };
     finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"];
     environment.systemPackages = [pkg];
     system.build.ompBoxRunner = box.runner;
     system.build.ompBoxSelftest = selftest;
     system.build.ompBox = pkg;
-
-    user.files.".config/omp-bot/box.env".text = ''
-      export OMP_BOT_BOX_SSH_CONFIG=${sshConfig}
-      export OMP_BOT_BOX_STATUS=${box.state}/status.json
-      export OMP_BOT_BOX_EXT=${seedMount}/current/ext
-      export OMP_BOT_BOX_PATH=${seedMount}/current/bin
-      # Which guest user each boxed bot runs as, and the folders inside the user's home that bot also gets;
-      # omp-bot-box refuses a bot this list leaves out, so every bot user the box has is named in finix.
-      export OMP_BOT_BOX_USERS=${lib.escapeShellArg (builtins.toJSON (lib.listToAttrs (map (bot:
-          lib.nameValuePair bot.name {
-            inherit (bot) user folders;
-            home = "/home/${bot.user}";
-          })
-        bots)))}
-      unset OMP_BOT_EXTENSION
-    '';
 
     finit.services.omp-box-grants = {
       description = "re-apply omp box folder grants";

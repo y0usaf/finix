@@ -97,7 +97,7 @@ The repo reads only Nix, `.luin/pins.lock.json`, and the npm and Cargo lockfiles
 - Persisted paths no module owns go in `modules/hosts/common/persist.nix` when both graphical hosts keep them, else in the host's `config.nix`.
 - Declare an option only when hosts need different values or three or more modules read it.
 - A file a module installs lives beside it in its own language and is referenced by path or read with `builtins.readFile`/`lib.importJSON`.
-- `modules/hosts/steam-frame/beat-saber/lock.sh GAME_VERSION` rewrites `beatmods.json`, the BeatMods lock for one game version.
+- `modules/hosts/steam-frame/beat-saber/lock.sh GAME_VERSION` rewrites `beatmods-lock.json`, the BeatMods lock for one game version.
 - Module order matters: list options merge in load order, so moving a module can change the build.
 - Leave `programs.sudo.enable` off; its non-setuid sudo shadows the `/run/wrappers/bin/sudo` wrapper.
 - Runtime state and credentials stay out of the repo and the store. Don't add root-level `nix/`, `tests/` or `previews/`.
@@ -109,6 +109,5 @@ Some setup lives outside Nix and has to be done once by hand.
 - **Vercel:** run `vercel-personal login` and `vercel-work login`, choosing the matching browser account, and check each with `whoami`.
 - **Persona 4 Golden:** launch the game once in Steam, close it, then run `p4g-setup prepare` and `install` as the Steam user. `disable` returns to vanilla; backups go to `~/Games/P4G-CEP/backups/`.
 - **Beat Saber (Frame):** switch to Steam's `1.44.1_legacy` branch and set launch options to `/run/current-system/sw/bin/beat-saber-mods %command%`.
-- **Aniimo:** mods target Steam build 26426499; after a game update, re-pin `modules/gaming/aniimo/` against the new vanilla archive.
 - **omp and Tern:** restart running omp sessions after changing their extensions; `tern plugin reload` picks up stylesheet changes.
 - **Nix Userscripts:** `modules/desktop/apps/browsers/userscripts/` holds the userscripts LibreWolf publishes once `nixUserscripts` in that module is true. That needs the extension signed, plus its `ExtensionSettings` force-install entry; until then Violentmonkey keeps them.

@@ -9,7 +9,6 @@
 }: let
   inherit (inputPackages.oh-my-pi) omp;
   catalog = config.user.dev.modelCatalog;
-  prompts = config.user.dev.ompPrompts;
   toJSON = lib.generators.toJSON {};
   secrets = ./secrets;
   extDir = "${config.users.users.${config.user.name}.home}/.omp/agent/ext";
@@ -22,7 +21,6 @@
     "message-interrupts.ts" = ./message-interrupts.ts;
     "crest-reroute.ts" = ./crest-reroute.ts;
     "subq.ts" = ./subq.ts;
-    "tools.ts" = ./tools.ts;
     goldfish = ./goldfish;
     py-codemode = ./py-codemode;
     "message-helper.ts" = ./message-helper.ts;
@@ -573,6 +571,8 @@ in {
         generator = lib.generators.toYAML {};
         value = {
           defaultThinkingLevel = catalog.ompThinkingLevel;
+          disabledProviders = ["ollama" "lm-studio" "llama.cpp"];
+          power.sleepPrevention = "off";
           advisor.enabled = true;
           advisor.reviewMode = "agent-end";
           bash.gitGuard = true;
@@ -585,13 +585,8 @@ in {
           hideThinkingBlock = true;
           plan.enabled = false;
           lsp.enabled = false;
-          edit.mode = "none";
           todo.enabled = false;
-          grep.enabled = false;
-          glob.enabled = false;
-          find.enabled = "off";
           astEdit.enabled = false;
-          fetch.enabled = false;
           task = {
             maxConcurrency = 0;
             maxRecursionDepth = -1;
@@ -621,6 +616,7 @@ in {
             advisor = catalog.advisorModel;
             judge = catalog.judgeModel;
             task = catalog.taskModel;
+            tiny = catalog.tinyModel;
           };
           retry.fallbackChains = catalog.fallbackChains;
           retry.fallbackOn = "usage-limit";
@@ -641,7 +637,6 @@ in {
             "optchat/extension.ts"
             "board.ts"
             "ablit-system.ts"
-            "tools.ts"
           ];
         };
       };
@@ -654,7 +649,5 @@ in {
         value.lazyUnmount = true;
       };
       ".omp/agent/models.yml".text = builtins.readFile ./models.yml;
-      ".omp/agent/AGENTS.md".text = "";
-      ".omp/agent/SYSTEM.md".text = prompts.systemPrompt;
     };
 }

@@ -12,6 +12,7 @@
   defaultModel = "gemini-4-neon";
   neon = "antigravity-cli/gemini-4-neon";
   taskModel = neon;
+  tinyModel = "vercel-ai-gateway/deepseek/deepseek-v4-flash";
   agyOpus = "antigravity-cli/claude-opus-5-5";
   opus = "anthropic/claude-opus-5-5";
   sol = "openai-codex/gpt-6.2-sol:high";
@@ -22,7 +23,7 @@ in {
     type = lib.types.attrsOf lib.types.anything;
     description = "Shared coding-agent provider and model catalog.";
     default = {
-      inherit defaultProvider defaultModel taskModel;
+      inherit defaultProvider defaultModel taskModel tinyModel;
       defaultThinkingLevel = "high";
       ompThinkingLevel = "high";
       advisorModel = lib.head advisorChain;
@@ -130,9 +131,7 @@ in {
           ];
         };
         vercel-ai-gateway = {
-          modelOverrides = {
-            "zai/glm-5.3-flash".compat.vercelGatewayRouting.order = ["runware" "wafer"];
-          };
+          modelOverrides."zai/glm-5.3-flash".compat.vercelGatewayRouting.order = ["runware" "wafer"];
 
           models = [
             {
@@ -605,7 +604,40 @@ in {
         value = catalog.models;
       };
 
-      ".pi/workflows/goal-loop.json".source = ./goal-loop.json;
+      ".pi/workflows/goal-loop.json" = {
+        generator = toJSON;
+        value = {
+          goal = "PLACEHOLDER: replace with the concrete objective for this run. This string is included in every doer task.";
+          doer = {
+            system_prompt = "You are a careful implementer. Produce the best artifact for the goal, then summarize what you produced, how it meets the goal, and how you verified it.";
+            contract = [{prompt = "Summarize the artifact you produced, how it meets the goal, and its verification.";}];
+          };
+          check = {
+            use = "panel";
+            system_prompt = "Judge the candidate artifact against the goal strictly on the evidence shown. Return the verdict option values.";
+            contract = [
+              {
+                prompt = "Verdict?";
+                options = [
+                  {label = "pass";}
+                  {label = "fail";}
+                ];
+              }
+              {prompt = "Strongest concrete improvement.";}
+            ];
+            passValue = "pass";
+          };
+          strategy = {
+            population = 1;
+            survivors = 1;
+          };
+          converge.quorum = 1;
+          budget = {
+            maxGenerations = 3;
+            maxSpawns = 12;
+          };
+        };
+      };
     };
   };
 }

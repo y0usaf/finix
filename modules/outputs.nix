@@ -3,152 +3,7 @@ inputs: let
   inherit (pkgs) lib;
   packagesFor = platform: builtins.mapAttrs (_: input: input.packages.${platform} or {}) inputs;
   rawInputPackages = packagesFor system;
-  ompBuild = rawInputPackages.oh-my-pi.omp.overrideAttrs (old: {
-    patches =
-      (old.patches or [])
-      ++ [
-        ./dev/ai/omp/advisor-bounded-replay.patch
-        ./dev/ai/omp/date-cwd-append-only.patch
-        ./dev/ai/omp/lazy-restore-scan.patch
-        ./dev/ai/omp/clipboard-paste-deadline.patch
-        ./dev/ai/omp/composer-cost-brief.patch
-        ./dev/ai/omp/eval-internal-read-no-inline.patch
-        ./dev/ai/omp/agy-notice-fallback.patch
-        ./dev/ai/omp/prompt-ablate-guards.patch
-        ./dev/ai/omp/instant-send.patch
-        ./dev/ai/omp/fallback-fit-provider-usage.patch
-        ./dev/ai/omp/message-helper.patch
-        ./dev/ai/omp/advisor-not-primary.patch
-        ./dev/ai/omp/refusal-terminal.patch
-        ./dev/ai/omp/agy-session-idle-reap.patch
-        ./dev/ai/omp/agy-warm-cancel.patch
-        ./dev/ai/omp/helper-compaction.patch
-        ./dev/ai/omp/mcp-reliability.patch
-        ./dev/ai/omp/agy-checkpoint-and-replay-budget.patch
-        ./dev/ai/omp/ui-extension-hooks.patch
-        ./dev/ai/omp/eval-cellbox-guard.patch
-        ./dev/ai/omp/tray-restored-done-only.patch
-        ./dev/ai/omp/exact-tool-args.patch
-        ./dev/ai/omp/eval-read-images.patch
-        ./dev/ai/omp/extension-call-tool.patch
-        ./dev/ai/omp/eval-tool-bridge-registry.patch
-        ./dev/ai/omp/custom-api-before-provider-hooks.patch
-      ];
-    postPatch =
-      (old.postPatch or "")
-      + ''
-        prompts=packages/coding-agent/src/prompts
-        for f in \
-          advisor/active-repo-watchdog.md \
-          advisor/boundary-guidance.md \
-          advisor/memory-context.md \
-          advisor/system.md \
-          agents/task.md \
-          system/browser-user-session.md \
-          system/browser-x11.md \
-          system/system-prompt.md \
-          tools/commit-guidance.md \
-          tools/dsm-guidance.md; do
-          test -f "$prompts/$f"
-          : > "$prompts/$f"
-        done
-        for f in \
-          advisor/context-files.md \
-          system/project-prompt.md \
-          system/subagent-system-prompt.md \
-          tools/ask.md \
-          tools/bash.md \
-          tools/browser-core.md \
-          tools/eval.md \
-          tools/task-async-contract.md \
-          tools/task.md \
-          tools/write.md; do
-          test -f "$prompts/$f"
-        done
-        for f in advisor/context-files.md system/project-prompt.md; do
-          cat > "$prompts/$f" <<'EOF'
-        {% for contextFile in contextFiles %}
-        {{ contextFile.content }}
-
-        {% endfor %}
-        EOF
-        done
-        grep -q 'agent: inputs.agentSystemPrompt' packages/coding-agent/src/task/executor.ts
-        cat > "$prompts/system/subagent-system-prompt.md" <<'EOF'
-        {% if agent %}{{agent}}
-
-        {% endif %}{% if context %}{{context}}{% endif %}{% if outputSchema %}
-        {{ outputSchema | yield_schema }}{% endif %}
-        EOF
-        cat > "$prompts/tools/ask.md" <<'EOF'
-        Show the user one semantic HTML `<form>` (blocks until Submit/Cancel). No `<script>`, `<style>`, `style=`, or `<button>`/`type="submit"` (UI adds Submit/Cancel). Every control needs `name`; returns JSON `{"name": value}`. Wrap controls in `<label>`, group in `<fieldset><legend>`. Radio/checkbox groups auto-get "Other" (don't add one). Preselect recommendation with `checked`/`selected`/`value`.
-        EOF
-        cat > "$prompts/tools/bash.md" <<'EOF'
-        Run a bash command (`cwd` resets per call; `pty` for interactive programs; internal URIs work as paths; long output spills to `local://`).
-        {% if asyncEnabled %}`async`: returns immediately, delivers result later (deadline {{defaultTimeoutSec}}s; `timeout: 0` disables).{% endif %}
-        {% if hasLaunch %}Long-lived service: set `name` + `ready` (`log` regex and/or `port`).{% endif %}
-        {% if autoBackgroundEnabled %}Calls >{{autoBackgroundSeconds}}s move to `bg_N` and deliver later; don't poll.{% endif %}
-        EOF
-        cat > "$prompts/tools/eval.md" <<'EOF'
-        Persistent {% if py %}Python{% endif %}{% if py and js %}/{% endif %}{% if js %}JS{% endif %} cell (subagents have separate kernels; top-level `await` works).
-        {% if py %}Builtins: `print`, `log`, `phase`, `env`, `read(path, offset?, limit?)`, `write(path, content)`, `output(*ids, format?, query?, offset?, limit?)`, `wait(handles, timeout?, raise_errors?)`, `sh(cmd, timeout?)` (raises `ShellError`).{% endif %}
-        {% if js %}Builtins: `print`, `log`, `phase`, `env`, `read`, `write`, `output`, `wait`, `sh`.{% endif %}
-        {% if toolNames %}Tools (`await tool.<name>(**kwargs)`): {% for toolName in toolNames sep ", " %}`{{ toolName }}`{% endfor %}.{% endif %}
-        {% if firstCallPreludes %}{% for firstCallPrelude in firstCallPreludes %}Global `{{ firstCallPrelude.name }}`{% if firstCallPrelude.summary %}: {{ firstCallPrelude.summary }}{% endif %} (guide follows its first call).
-        {% endfor %}{% endif %}
-        {% if autoBackgroundEnabled %}Long cells move to background and deliver later.{% endif %}
-        EOF
-        cat > "$prompts/tools/task-async-contract.md" <<'EOF'
-        IDs return immediately; results arrive as follow-up messages. Never poll.
-        EOF
-        cat > "$prompts/tools/task.md" <<'EOF'
-        Spawn subagents in `tasks[]` in parallel (IDs return immediately; results arrive later; never poll). Helpers start blank: put shared background in `context` and per-helper goal/files/limits/done-check in `task`.
-        - `agent`: omit for `{{defaultAgent}}`. `name`: CamelCase ≤32 chars. `solutionSpace`: openness hint.
-        {% if evalToolsEnabled %}- `tools`: eval-defined tools (run in your kernel).{% endif %}
-        {% if perCallModelEnabled %}- `model`: exact `provider/model-id` from {% if perCallModelAdvertisement.allowlist %}{{ perCallModelAdvertisement.allowlist | join("`, `") | wrap("`", "`") }}{% else %}configured models{% endif %}{% if not perCallModelAdvertisement.parentModelWithheld %} or own model{% endif %}.{% endif %}
-        Agents:
-        {% for agent in agents %}- `{{ agent.name }}`: {{ agent.description }}
-        {% endfor %}
-        EOF
-        cat > "$prompts/tools/write.md" <<'EOF'
-        Create or overwrite a file (`archive.ext:member` writes into ZIP/tar/.asar; `db.sqlite:table[:key]` inserts/updates, empty deletes).
-        EOF
-        ${pkgs.python3}/bin/python3 - "$prompts/tools/browser-core.md" <<'PY'
-        import sys
-        p = sys.argv[1]
-        s = open(p).read()
-        marker = "<instruction>\n"
-        line = "- Real user sessions: never navigate a borrowed `target` tab without permission, and never fake page steps with scripts.\n"
-        assert marker in s, "browser-core.md marker not found"
-        open(p, "w").write(s.replace(marker, marker + line, 1))
-        PY
-      '';
-  });
-  ompMessageHelperE2e = let
-    marker = ''echo "Compiling OMP"'';
-    parts = lib.splitString marker ompBuild.buildPhase;
-  in
-    assert lib.length parts == 2;
-      ompBuild.overrideAttrs {
-        pname = "omp-message-helper-e2e";
-        buildPhase =
-          lib.head parts
-          + ''
-            cp ${./dev/ai/omp/message-helper.ts} packages/coding-agent/test/finix-message-helper.ts
-            cp ${./dev/ai/omp/message-helper.e2e.ts} packages/coding-agent/test/finix-message-helper.e2e.test.ts
-            export HOME="$TMPDIR/home"
-            mkdir -p "$HOME"
-            bun --cwd=packages/collab-web run gen:export-viewer
-            bun --cwd="$PWD/packages/coding-agent" test test/finix-message-helper.e2e.test.ts
-            runHook postBuild
-          '';
-        installPhase = ''
-          touch $out
-        '';
-        dontFixup = true;
-        doInstallCheck = false;
-        disallowedReferences = [];
-      };
+  ompBuild = rawInputPackages.oh-my-pi.omp;
   optchatZoomE2e = pkgs.runCommand "optchat-zoom-e2e" {nativeBuildInputs = [pkgs.bun];} ''
     HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
     touch $out
@@ -163,34 +18,6 @@ inputs: let
       cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_omp_bot_auto.py
       touch $out
     '';
-  ompPyEvalSwapE2e = let
-    marker = ''echo "Compiling OMP"'';
-    parts = lib.splitString marker ompBuild.buildPhase;
-    ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
-  in
-    assert lib.length parts == 2;
-      ompBuild.overrideAttrs {
-        pname = "omp-py-eval-swap-e2e";
-        buildPhase =
-          lib.head parts
-          + ''
-            mkdir -p packages/coding-agent/test/finix-py
-            cp ${./dev/ai/omp/py-codemode/extension.ts} packages/coding-agent/test/finix-py/extension.ts
-            cp ${./dev/ai/omp/py-codemode/tern.py} packages/coding-agent/test/finix-py/tern.py
-            cp ${./dev/ai/omp/py-eval-swap.e2e.ts} packages/coding-agent/test/finix-py-eval.e2e.test.ts
-            export HOME="$TMPDIR/home"
-            mkdir -p "$HOME"
-            bun --cwd=packages/collab-web run gen:export-viewer
-            FINIX_PY_INTERPRETER=${ompPython}/bin/python3 bun --cwd="$PWD/packages/coding-agent" test test/finix-py-eval.e2e.test.ts
-            runHook postBuild
-          '';
-        installPhase = ''
-          touch $out
-        '';
-        dontFixup = true;
-        doInstallCheck = false;
-        disallowedReferences = [];
-      };
   ompExtensionsSmoke = let
     marker = ''echo "Compiling OMP"'';
     parts = lib.splitString marker ompBuild.buildPhase;
@@ -567,11 +394,9 @@ in {
     lib.mapAttrs' (name: host: lib.nameValuePair name host.config.system.build.toplevel) hosts
     // {
       strictix = lint.check;
-      omp-message-helper-e2e = ompMessageHelperE2e;
       optchat-zoom-e2e = optchatZoomE2e;
       omp-bot-auto-e2e = ompBotAutoE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
-      omp-py-eval-swap-e2e = ompPyEvalSwapE2e;
     };
 
   formatter.${system} = inputPackages.alejandra.default;
