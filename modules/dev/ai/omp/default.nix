@@ -16,6 +16,7 @@
   extLinks = {
     pi-chronobreak = "${flakeInputs.pi-chronobreak}";
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
+    "agy-system.ts" = ./agy-system.ts;
     "compact-eval.ts" = ./compact-eval.ts;
     "work-fold.ts" = ./work-fold.ts;
     "msg-timestamps.ts" = ./msg-timestamps.ts;
@@ -625,6 +626,7 @@ in {
           retry.fallbackOn = "usage-limit";
           tier.subagent = "none";
           extensions = map (path: "${extDir}/${path}") [
+            "agy-system.ts"
             "pi-chronobreak"
             "pi-donsetch"
             "work-fold.ts"

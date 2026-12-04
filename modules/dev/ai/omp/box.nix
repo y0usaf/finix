@@ -695,6 +695,7 @@
   '';
   seedMount = "/mnt/seed";
   extensions = {
+    "agy-system.ts" = "${./agy-system.ts}";
     "ablit-system.ts" = "${./ablit-system.ts}";
     "compact-eval.ts" = "${./compact-eval.ts}";
     "work-fold.ts" = "${./work-fold.ts}";
@@ -760,6 +761,7 @@
   };
   optchatExtension = "${inBox "optchat"}/extension.ts";
   ompExtensions = [
+    "${inBox "agy-system.ts"}"
     "${inBox "ablit-system.ts"}"
     "${inBox "work-fold.ts"}"
     "${inBox "crest-reroute.ts"}"
