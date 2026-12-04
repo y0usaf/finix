@@ -695,7 +695,6 @@
   '';
   seedMount = "/mnt/seed";
   extensions = {
-    "agy-system.ts" = "${./agy-system.ts}";
     "ablit-system.ts" = "${./ablit-system.ts}";
     "compact-eval.ts" = "${./compact-eval.ts}";
     "work-fold.ts" = "${./work-fold.ts}";
@@ -761,7 +760,6 @@
   };
   optchatExtension = "${inBox "optchat"}/extension.ts";
   ompExtensions = [
-    "${inBox "agy-system.ts"}"
     "${inBox "ablit-system.ts"}"
     "${inBox "work-fold.ts"}"
     "${inBox "crest-reroute.ts"}"
@@ -934,6 +932,7 @@
     '';
     agentsMd = pkgs.writeText "AGENTS.md" config.user.dev.prompts.agentsMd.portable;
     taskAgent = pkgs.writeText "task.md" prompts.taskAgent;
+    systemTemplate = pkgs.writeText "SYSTEM_TEMPLATE.md" "{% if mountedCommands %}{{toolCommandDocs}}{% endif %}\n";
   };
   seed = pkgs.runCommand "omp-box-seed" {} ''
     mkdir -p $out/store $out/ext $out/bin
@@ -942,6 +941,7 @@
     cp ${files.settings} $out/settings.json
     cp ${files.config} $out/config.yml
     cp ${files.agentsMd} $out/AGENTS.md
+    cp ${files.systemTemplate} $out/SYSTEM_TEMPLATE.md
     cp ${files.taskAgent} $out/task.md
     cp ${files.ablitConfig} $out/ablit.yml
     ${lib.concatStrings (lib.mapAttrsToList (name: path: let
