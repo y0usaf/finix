@@ -576,7 +576,6 @@ in {
           advisor.enabled = true;
           advisor.reviewMode = "agent-end";
           bash.gitGuard = true;
-          task.agentAdvisor.task = "off";
           startup.checkUpdate = false;
           startup.setupWizard = false;
           setupVersion = 3;

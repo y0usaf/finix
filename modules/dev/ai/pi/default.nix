@@ -8,7 +8,6 @@
 }: let
   catalog = config.user.dev.modelCatalog;
   toJSON = lib.generators.toJSON {};
-  cheapDeepseek.compat.vercelGatewayRouting.order = ["wafer" "morph" "runware"];
   defaultProvider = "antigravity-cli";
   defaultModel = "gemini-4-neon";
   neon = "antigravity-cli/gemini-4-neon";
@@ -133,43 +132,9 @@ in {
         vercel-ai-gateway = {
           modelOverrides = {
             "zai/glm-5.3-flash".compat.vercelGatewayRouting.order = ["runware" "wafer"];
-            "deepseek/deepseek-v4.1-flash-1017" = cheapDeepseek;
-            "deepseek/deepseek-v4.1-flash" = cheapDeepseek;
           };
 
           models = [
-            {
-              id = "deepseek/deepseek-v4.1-flash-1017";
-              name = "DeepSeek V4.1 Flash 1017";
-              api = "anthropic-messages";
-              reasoning = true;
-              input = ["text" "image"];
-              compat.allowEmptySignature = true;
-              contextWindow = 1000000;
-              maxTokens = 384000;
-              cost = {
-                input = 0.13;
-                output = 0.5;
-                cacheRead = 0.0026;
-                cacheWrite = 0;
-              };
-            }
-            {
-              id = "deepseek/deepseek-v4.1-flash-1017-fast";
-              name = "DeepSeek V4.1 Flash 1017 Fast";
-              api = "anthropic-messages";
-              reasoning = true;
-              input = ["text" "image"];
-              compat.allowEmptySignature = true;
-              contextWindow = 1000000;
-              maxTokens = 384000;
-              cost = {
-                input = 0.6;
-                output = 2.4;
-                cacheRead = 0.014;
-                cacheWrite = 0;
-              };
-            }
             {
               id = "moonshotai/kimi-k3.1-pro";
               name = "Kimi K3.1 Pro";

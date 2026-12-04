@@ -59,25 +59,6 @@
             maxTokens = 1048576;
             compat.allowEmptySignature = true;
           })
-        {
-          id = "deepseek/deepseek-v4.1-flash-1017";
-          name = "DeepSeek V4.1 Flash 1017";
-          contextWindow = 1048576;
-          maxTokens = 32768;
-          input = ["text" "image"];
-          reasoning = true;
-          cost = {
-            input = 0.075;
-            output = 0.3;
-            cacheRead = 0.0015;
-            cacheWrite = 0;
-          };
-        }
-        (gatewayModel "deepseek/deepseek-v4.1-flash-1017-fast"
-          // {
-            contextWindow = 1048576;
-            maxTokens = 32768;
-          })
       ];
       value.providers.openrouter.models = [
         {

@@ -822,21 +822,6 @@
               maxTokens: 65536
               name: Gemini 4 Hydrogen
               reasoning: true
-            # The fallback a boxed bot that answers on Antigravity goes to when Google's account is out of quota or
-            # cannot be reached: the same account-routed DeepSeek the host's task role uses, through this gateway.
-            - api: anthropic-messages
-              baseUrl: ${gatewayUrl}
-              contextWindow: 1000000
-              cost:
-                cacheRead: 0.0026
-                cacheWrite: 0
-                input: 0.13
-                output: 0.5
-              id: deepseek/deepseek-v4.1-flash-1017
-              input: [text, image]
-              maxTokens: 384000
-              name: DeepSeek V4.1 Flash 1017
-              reasoning: true
         anthropic:
           baseUrl: ${gatewayUrl}/anthropic
           apiKey: "!echo sk-ant-oat-crest"
@@ -948,8 +933,6 @@
         isolation:
           enabled: true
         autoParallel: "off"
-        agentAdvisor:
-          task: "off"
         disabledAgents: [scout, reviewer, security-reviewer, sonic, designer, librarian, seance]
         showResolvedModelBadge: false
         eager: "off"
