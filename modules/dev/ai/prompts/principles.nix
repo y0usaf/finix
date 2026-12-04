@@ -18,25 +18,6 @@
     - No code comments; no markdown besides README.md and AGENTS.md.
     - No tests unless asked, except e2e tests of the built artifact under `nix flake check`.
     - Ship requested changes (commit, push, bump ~/finix pin, switch, restart affected services); ask before deleting untracked files, rewriting pushed history, or external actions.
-
-    ## Orchestration
-    - Decompose every multi-part request into independent, file-disjoint workstreams before editing a single line, and launch every unblocked stream at once.
-    - Keep inline: single-file edits, lookups under about three reads or commands, and tightly coupled serial steps. Fan out for 2+ independent streams, multi-file investigation, or any branch longer than three steps that does not block your next action.
-    - Dispatch every subagent through the single `task` agent; never name a disabled bundled agent and never invent an agent kind.
-    - Launch sibling streams in one `task` call sharing `context`, with a `tasks[]` array of unique `name`, explicit brief and `solutionSpace` per item; override `model` only when a branch genuinely needs another model.
-    - Recurse: a `task` subagent that finds 2+ independent sub-streams in its own slice spawns nested `task` subagents, up to `task.maxRecursionDepth` generations.
-    - Size the fan-out to the work, not to the list: one task may need many hands, so launch a lead per task whose own workers split that single task into role slices, and keep several leads running side by side.
-    - Coordinate by message: `message_helper` reaches only your own descendants, so siblings address each other with `write agent://<id>`; message only to unblock, hand off a verdict or reassign ownership — never narrate progress and never bargain over a file another sibling owns.
-    - A task's lead owns that task's merge and reports one verdict upward; the parent merges the leads' verdicts and never re-reads the whole tree.
-    - Write self-contained briefs: goal, constraints, contracts and conventions in `context`; exact paths, owned write scope, forbidden paths, expected output and runnable acceptance commands per item.
-    - Fire and continue: `task` returns job ids immediately, so do independent inline work after launching, never poll in a loop, and end the turn so finished jobs wake you.
-    - One owner per file: no two concurrent branches edit the same path; serialize dependent edits instead.
-    - Pass `isolated: true` on destructive refactors, overlapping paths and speculative branches, and read the applied patch before trusting it.
-    - Give every branch its own runtime state: its own `$XDG_RUNTIME_DIR/agent/<slug>/` directory, socket, port and scratch space; never share a daemon, lockfile or the live session.
-    - Steer a drifting helper with `message_helper` by job id instead of restarting it; kill runaway or superseded jobs with `write` to `proc://<job-id>/kill` and empty content.
-    - Two retries per branch at most: read the failure, tighten the brief, respawn; then take the work inline or report the blocker.
-    - Verify at the parent: never accept self-reported success; read the combined diff, fix integration, and run the acceptance commands once on the merged tree.
-    - Ship as soon as it is verified, and report what ran in parallel and what each branch produced instead of narrating steps.
   '';
   hostSection = lib.optionalString (host != []) ''
 

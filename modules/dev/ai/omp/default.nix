@@ -576,7 +576,7 @@ in {
           advisor.enabled = true;
           advisor.reviewMode = "agent-end";
           bash.gitGuard = true;
-          task.agentAdvisor.task = "on";
+          task.agentAdvisor.task = "off";
           startup.checkUpdate = false;
           startup.setupWizard = false;
           setupVersion = 3;
@@ -598,9 +598,9 @@ in {
             maxRecursionDepth = -1;
             workerThreads = 8;
             isolation.enabled = true;
-            autoParallel = "on";
+            autoParallel = "off";
             disabledAgents = ["scout" "reviewer" "security-reviewer" "sonic" "designer" "librarian" "seance"];
-            eager = "preferred";
+            eager = "off";
             completionProbe = false;
             softRequestBudget = 0;
             perCallModel = "on";
@@ -629,7 +629,6 @@ in {
           extensions = map (path: "${extDir}/${path}") [
             "pi-chronobreak"
             "pi-donsetch"
-            "compact-eval.ts"
             "work-fold.ts"
             "msg-timestamps.ts"
             "message-interrupts.ts"
@@ -641,12 +640,9 @@ in {
             "crest-reroute.ts"
             "subq.ts"
             "optchat/extension.ts"
-            "goldfish/goldfish.ts"
-            "message-helper.ts"
             "board.ts"
             "ablit-system.ts"
             "tools.ts"
-            "py-codemode/extension.ts"
           ];
         };
       };
@@ -659,10 +655,7 @@ in {
         value.lazyUnmount = true;
       };
       ".omp/agent/models.yml".text = builtins.readFile ./models.yml;
-      ".omp/agent/AGENTS.md".text = config.user.dev.prompts.agentsMd.host;
+      ".omp/agent/AGENTS.md".text = "";
       ".omp/agent/SYSTEM.md".text = prompts.systemPrompt;
-      ".omp/agent/agents/task.md".text = prompts.taskAgent;
-      ".omp/agent/skills/visual-design/SKILL.md".text = builtins.readFile ./skills/visual-design/SKILL.md;
-      ".omp/agent/skills/creative-direction/SKILL.md".text = builtins.readFile ./skills/creative-direction/SKILL.md;
     };
 }

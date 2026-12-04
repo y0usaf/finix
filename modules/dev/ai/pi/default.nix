@@ -8,18 +8,16 @@
 }: let
   catalog = config.user.dev.modelCatalog;
   toJSON = lib.generators.toJSON {};
-  flash = "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1017";
   cheapDeepseek.compat.vercelGatewayRouting.order = ["wafer" "morph" "runware"];
   defaultProvider = "antigravity-cli";
   defaultModel = "gemini-4-neon";
-  taskModel = flash;
-  fastFlash = "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1017-fast";
   neon = "antigravity-cli/gemini-4-neon";
+  taskModel = neon;
   agyOpus = "antigravity-cli/claude-opus-5-5";
   opus = "anthropic/claude-opus-5-5";
   sol = "openai-codex/gpt-6.2-sol:high";
-  mainChain = [opus sol flash agyOpus];
-  advisorChain = [neon opus sol flash agyOpus];
+  mainChain = [opus sol agyOpus];
+  advisorChain = [neon opus sol agyOpus];
 in {
   options.user.dev.modelCatalog = lib.mkOption {
     type = lib.types.attrsOf lib.types.anything;
@@ -38,9 +36,6 @@ in {
       };
 
       enabledModels = [
-        fastFlash
-        "vercel-ai-gateway/deepseek/deepseek-v4.1-flash"
-        "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1017"
         "anthropic/claude-opus-5-5"
         "anthropic/claude-sonnet-5-5"
         "google-antigravity/gemini-4-carbon-high"

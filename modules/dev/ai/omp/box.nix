@@ -762,7 +762,6 @@
   optchatExtension = "${inBox "optchat"}/extension.ts";
   ompExtensions = [
     "${inBox "ablit-system.ts"}"
-    "${inBox "compact-eval.ts"}"
     "${inBox "work-fold.ts"}"
     "${inBox "crest-reroute.ts"}"
     "${inBox "tools.ts"}"
@@ -948,12 +947,12 @@
         workerThreads: 8
         isolation:
           enabled: true
-        autoParallel: "on"
+        autoParallel: "off"
         agentAdvisor:
-          task: "on"
+          task: "off"
         disabledAgents: [scout, reviewer, security-reviewer, sonic, designer, librarian, seance]
         showResolvedModelBadge: false
-        eager: preferred
+        eager: "off"
         enableLsp: false
         completionProbe: false
         softRequestBudget: 0

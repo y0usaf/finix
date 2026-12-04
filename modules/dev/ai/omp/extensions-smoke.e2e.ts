@@ -100,7 +100,7 @@ describe("finix omp extensions smoke", () => {
 		});
 		expect(initErrors).toEqual([]);
 
-		for (const name of ["memory_search", "memory_read", "secret", "message_helper", "goldfish", "ask", "py"]) {
+		for (const name of ["memory_search", "memory_read", "secret", "ask"]) {
 			const tool = session.getToolByName(name);
 			expect(tool).toBeDefined();
 			const wire = toolWireSchema(tool!);

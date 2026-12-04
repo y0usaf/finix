@@ -1,8 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
-const OFF: Record<string, true> = {
-	read: true,
-	wait: true,
+const ALLOW: Record<string, true> = {
+	bash: true,
 };
 
 const GOLDFISH_ALLOW: Record<string, true> = {
@@ -13,11 +12,9 @@ const GOLDFISH_ALLOW: Record<string, true> = {
 };
 
 async function prune(pi: ExtensionAPI, ctx?: ExtensionContext): Promise<void> {
-	const isGoldfish = ctx?.agent?.name === "goldfish";
+	const allow = ctx?.agent?.name === "goldfish" ? GOLDFISH_ALLOW : ALLOW;
 	const active = pi.getActiveTools();
-	const kept = isGoldfish
-		? active.filter(name => name in GOLDFISH_ALLOW)
-		: active.filter(name => !(name in OFF));
+	const kept = active.filter(name => name in allow);
 	if (kept.length !== active.length) await pi.setActiveTools(kept);
 }
 
