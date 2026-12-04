@@ -1,4 +1,5 @@
 {
+  ablit,
   config,
   lib,
   pkgs,
@@ -648,6 +649,19 @@ in {
         generator = toJSON;
         value.lazyUnmount = true;
       };
-      ".omp/agent/models.yml".text = builtins.readFile ./models.yml;
+      ".omp/agent/models.yml".text =
+        builtins.readFile ./models.yml
+        + lib.optionalString config.hardware.nvidia.enable "\n  ${ablit.qwen4.provider}: ${builtins.toJSON {
+          baseUrl = "http://127.0.0.1:${toString ablit.qwen4.port}/v1";
+          apiKey = "!echo unused";
+          models = [
+            {
+              api = "openai-completions";
+              inherit (ablit.qwen4) id name contextWindow maxTokens;
+              reasoning = true;
+              input = ["text"];
+            }
+          ];
+        }}\n";
     };
 }
