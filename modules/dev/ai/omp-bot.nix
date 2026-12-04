@@ -274,8 +274,6 @@ in {
         : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
         : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
         : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"
-        : "''${OMP_BOT_WORK_FOLD_EXTENSION:=${ext}/work-fold.ts}"
-        : "''${OMP_BOT_CHAT_LOOK_EXTENSION:=${ext}/chat-look.ts}"
         : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
         : "''${OMP_BOT_PERSIST:=${persist}}"
         : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"

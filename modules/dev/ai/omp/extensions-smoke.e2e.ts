@@ -56,7 +56,7 @@ describe("finix omp extensions smoke", () => {
 		expect(cfg).toBeTruthy();
 		expect(askInbox).toBeTruthy();
 		const paths = configuredExtensions(cfg!, askInbox!);
-		expect(paths.length).toBeGreaterThanOrEqual(15);
+		expect(paths.length).toBeGreaterThanOrEqual(13);
 
 		const optchatDir = path.join(tempDir, "optchat-all");
 		process.env.OPTCHAT_DIR = optchatDir;

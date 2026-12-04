@@ -697,7 +697,6 @@
   extensions = {
     "ablit-system.ts" = "${./ablit-system.ts}";
     "compact-eval.ts" = "${./compact-eval.ts}";
-    "work-fold.ts" = "${./work-fold.ts}";
     "crest-reroute.ts" = "${./crest-reroute.ts}";
     "heartbeat.ts" = "${./heartbeat.ts}";
     optchat = "${./optchat}";
@@ -761,7 +760,6 @@
   optchatExtension = "${inBox "optchat"}/extension.ts";
   ompExtensions = [
     "${inBox "ablit-system.ts"}"
-    "${inBox "work-fold.ts"}"
     "${inBox "crest-reroute.ts"}"
     "${inBox "heartbeat.ts"}"
     "${inBox "pi-donsetch"}"

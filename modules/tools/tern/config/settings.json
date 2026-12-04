@@ -3,23 +3,52 @@
   "copy_on_select": true,
   "cursor": {
     "programs": true,
+    "blink": false,
     "trail": "warp"
   },
   "link_target": "Browser",
   "contrast": "Always",
   "layout": "Rail",
-  "font_size": 20,
+  "font_size": 22,
+  "ui_font_size": 18,
   "padding_x": 0,
   "padding_y": 0,
   "system_title_bar": true,
-  "status_bar": true,
+  "widgets": [
+    {
+      "id": "cwd"
+    },
+    {
+      "id": "git"
+    },
+    {
+      "id": "run"
+    },
+    {
+      "id": "spacer"
+    },
+    {
+      "id": "lines"
+    },
+    {
+      "id": "size"
+    },
+    {
+      "id": "status"
+    }
+  ],
+  "widgets_hidden": true,
   "material": "Glass",
-  "opacity": 0,
+  "opacity": 30,
   "blur": 0,
   "plugins_disabled": [
     "chime"
   ],
-  "surface_fold": true,
+  "surface_chat": "Reader",
+  "chat_width": "Standard",
+  "surface_fold_work": true,
+  "surface_fold_thinking": true,
+  "surface_thought_lines": 1,
   "new_tabs": "Home",
   "agent_placement": "new_tab",
   "snap_text": true,

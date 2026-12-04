@@ -10,14 +10,12 @@
 }: let
   inherit (inputPackages.oh-my-pi) omp;
   catalog = config.user.dev.modelCatalog;
-  toJSON = lib.generators.toJSON {};
   secrets = ./secrets;
   extDir = "${config.users.users.${config.user.name}.home}/.omp/agent/ext";
   extLinks = {
     pi-chronobreak = "${flakeInputs.pi-chronobreak}";
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
     "compact-eval.ts" = ./compact-eval.ts;
-    "work-fold.ts" = ./work-fold.ts;
     "msg-timestamps.ts" = ./msg-timestamps.ts;
     "message-interrupts.ts" = ./message-interrupts.ts;
     "crest-reroute.ts" = ./crest-reroute.ts;
@@ -25,7 +23,6 @@
     goldfish = ./goldfish;
     py-codemode = ./py-codemode;
     "message-helper.ts" = ./message-helper.ts;
-    "chat-look.ts" = ./chat-look.ts;
     "board.ts" = config.user.dev.ompBoard.extension;
     "box-commands.ts" = generators.sourceFile "box-commands.ts" (generators.ts.render (({
         Boolean,
@@ -612,25 +609,25 @@ in {
             autoRedeem5h = "no";
             autoRedeemWeekly = "no";
           };
-          modelRoles = {
-            default = "${catalog.defaultProvider}/${catalog.defaultModel}";
-            advisor = catalog.advisorModel;
-            judge = catalog.judgeModel;
-            task = catalog.taskModel;
-            tiny = catalog.tinyModel;
-          } // lib.optionalAttrs config.hardware.nvidia.enable {
-            local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
-          };
+          modelRoles =
+            {
+              default = "${catalog.defaultProvider}/${catalog.defaultModel}";
+              advisor = catalog.advisorModel;
+              judge = catalog.judgeModel;
+              task = catalog.taskModel;
+              tiny = catalog.tinyModel;
+            }
+            // lib.optionalAttrs config.hardware.nvidia.enable {
+              local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
+            };
           retry.fallbackChains = catalog.fallbackChains;
           retry.fallbackOn = "usage-limit";
           tier.subagent = "none";
           extensions = map (path: "${extDir}/${path}") [
             "pi-chronobreak"
             "pi-donsetch"
-            "work-fold.ts"
             "msg-timestamps.ts"
             "message-interrupts.ts"
-            "chat-look.ts"
             "box-commands.ts"
             "cwd.ts"
             "secrets/secrets.ts"
@@ -647,10 +644,6 @@ in {
       ".omp/agent/keybindings.yml" = {
         generator = lib.generators.toYAML {};
         value."app.plan.toggle" = [];
-      };
-      ".omp/agent/work-fold.json" = {
-        generator = toJSON;
-        value.lazyUnmount = true;
       };
       ".omp/agent/models.yml".text =
         builtins.readFile ./models.yml
