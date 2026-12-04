@@ -149,7 +149,7 @@ inputs: let
         doInstallCheck = false;
         disallowedReferences = [];
       };
-  grepmemE2e = pkgs.runCommand "grepmem-e2e" {nativeBuildInputs = [pkgs.bun];} ''
+  optchatZoomE2e = pkgs.runCommand "optchat-zoom-e2e" {nativeBuildInputs = [pkgs.bun];} ''
     HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
     touch $out
   '';
@@ -568,7 +568,7 @@ in {
     // {
       strictix = lint.check;
       omp-message-helper-e2e = ompMessageHelperE2e;
-      grepmem-e2e = grepmemE2e;
+      optchat-zoom-e2e = optchatZoomE2e;
       omp-bot-auto-e2e = ompBotAutoE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
       omp-py-eval-swap-e2e = ompPyEvalSwapE2e;

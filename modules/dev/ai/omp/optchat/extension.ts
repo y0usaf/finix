@@ -1,50 +1,69 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type ReadParams, type SearchParams, readLogTail, readMemory, searchMemory, syncIndex } from "./index.ts";
 import {
-	DIR,
-	type EventRecord,
+	type Entry,
 	type ImageRef,
-	type PinState,
+	type Message,
+	Messages,
+	PLACEHOLDER,
+	STORE,
 	type Store,
+	Tail,
 	bytes,
-	capText,
-	makeSpillId,
+	flat,
+	key,
+	line,
 	open,
-	readPin,
-	redact,
-	renderMemoryView,
-	resolveBotDir,
-	safeAppend,
-	safeMkdir,
+	readImage,
+	readState,
+	readView,
 	saveImage,
-	writePin,
-	writeSpill,
+	when,
 } from "./store.ts";
 
-export const CACHE_TTL_MS = 5 * 60_000;
-
 const PIN = "optchat-pin";
-const LIFECYCLE = "task:subagent:lifecycle";
-const PRIME = 20_000;
+const CAP = 30_000;
+const RECENT = 64_000;
+const ROW = /^(\d+)\+(\d+)\|/;
+const COMPLETED = /<task-result id="([^"]+)"[^>]*status="completed"[^>]*>/g;
+const BOT = process.env.OPTCHAT_BOT;
+const BOTS = process.env.OPTCHAT_BOTS;
+const RAW = 128_000;
 const IMAGE = 4_800;
-const DEFAULT_LIMIT_TOKENS = 128_000;
-const HARD_ROLL_RATIO = 0.85;
-const HARD_KEEP_RATIO = 0.45;
-const IDLE_KEEP_RATIO = 0.2;
-const IDLE_KEEP_MAX_TOKENS = 8_000;
-const MAX_HISTORICAL_PART_CHARS = 16_000;
-const AGY_LIMIT_BYTES = 120_000;
-const AGY_OVERHEAD_BYTES = 2_048;
-const AGY_HEADROOM_BYTES = 16_000;
-const MAX_TAIL_BYTES = 4_096;
-const SPILL_HEAD_CHARS = 2_000;
-const SPILL_TAIL_CHARS = 1_000;
-const SPILL_SKIP_TOOLS = new Set(["memory_search", "memory_read", "ask"]);
 
+const SECRETS: [RegExp, string][] = [
+	[/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[redacted private key]"],
+	[/\b((?:set-)?cookie|(?:proxy-)?authorization)(\\?["']?\s*[:=]\s*\\?["']?)[^"'\\\r\n]+/gi, "$1$2[redacted]"],
+	[/\bBearer\s+[\w.~+/=-]{8,}/g, "Bearer [redacted]"],
+	[
+		/\b([\w.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|credential|cookie|csrf|jwt|auth|hmac|steamLogin)[\w.-]*)(\\?["']?\s*(?:[:=,]|value\s*=)\s*\\?["']?)(?!\d+\b)[\w.~+/=%|-]{12,}/gi,
+		"$1$2[redacted]",
+	],
+	[/(\w+:\/\/)[^\s/:@"'\\]+:[^\s/@"'\\]+@/g, "$1[redacted]@"],
+	[
+		/\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|AGE-SECRET-KEY-1[0-9A-Z]{58}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})/g,
+		"[redacted]",
+	],
+];
+const NAME = /^[\w-][\w.-]*$/;
+
+const LIFECYCLE = "task:subagent:lifecycle";
+const RESULT = 2_000;
+const PRIME = 20_000;
 const leads = new Map<string, Promise<void>>();
-const views = new Map<string, PinState>();
+const views = new Map<string, Pin>();
+
+interface Pin {
+	view: string;
+	upto: number;
+	time: number;
+}
+
+interface Snapshot extends Pin {
+	anchor: number;
+	turn: number;
+}
 
 interface Block {
 	type: string;
@@ -53,9 +72,10 @@ interface Block {
 	mimeType?: string;
 	name?: string;
 	id?: string;
-	thinking?: string;
 	arguments?: unknown;
 }
+
+type ToolBlock = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 interface Run {
 	id: string;
@@ -71,18 +91,10 @@ interface Logged {
 	attribution?: string;
 	stopReason?: string;
 	toolName?: string;
-	toolCallId?: string;
 	isError?: boolean;
 	details?: { question?: unknown };
 	usage?: { totalTokens?: number };
 	timestamp?: number;
-}
-
-function envNum(name: string, fallback: number): number {
-	const raw = process.env[name];
-	if (raw === undefined || raw === "") return fallback;
-	const n = Number(raw);
-	return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
 function joinText(content: unknown): string {
@@ -94,8 +106,15 @@ function joinText(content: unknown): string {
 		.join("\n");
 }
 
-function blocks(content: unknown): Block[] {
-	return typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? (content as Block[]) : [];
+function redact(text: string): string {
+	return SECRETS.reduce((out, [pattern, to]) => out.replace(pattern, to), text);
+}
+
+function capText(text: string): string {
+	const chars = [...text];
+	if (chars.length <= CAP) return text;
+	const half = CAP / 2;
+	return `${chars.slice(0, half).join("")}\n\n[${chars.length - CAP} characters cut]\n\n${chars.slice(chars.length - half).join("")}`;
 }
 
 function askText(message: Logged): string {
@@ -120,12 +139,215 @@ function imagesOf(content: unknown): { data: string; mimeType: string }[] {
 	return out;
 }
 
+function entriesOf(message: Logged): { kind: string; text: string }[] {
+	if (message.role === "user") {
+		const text = joinText(message.content).trim();
+		return text ? [{ kind: message.attribution === "agent" ? "work" : "user", text }] : [];
+	}
+	if (replied(message)) {
+		const content = Array.isArray(message.content) ? (message.content as Block[]) : [];
+		const text = content
+			.filter((block) => block.type === "text")
+			.map((block) => block.text ?? "")
+			.join("\n\n")
+			.trim();
+		return text ? [{ kind: "talk", text }] : [];
+	}
+	const answer = askText(message);
+	return answer ? [{ kind: "user", text: answer }] : [];
+}
+
 function chatName(title: string | undefined, session: string): string {
 	const plain = (title ?? "").replace(/[^\x20-\x7e]/g, "").trim();
 	const code = /^([A-Z0-9][A-Z0-9_-]{1,11}):\s/.exec(plain)?.[1];
 	if (code) return code;
 	if (plain) return plain.slice(0, 32).trimEnd();
 	return `chat ${session.slice(-6)}`;
+}
+
+function pins(ctx: ExtensionContext): Pin[] {
+	return ctx.sessionManager
+		.getBranch()
+		.filter((entry) => entry.type === "custom" && entry.customType === PIN)
+		.map((entry) => (entry as { data?: Pin }).data)
+		.filter((pin): pin is Pin => typeof pin?.view === "string" && typeof pin.upto === "number");
+}
+
+function take(): Pin {
+	return { view: readView(STORE), upto: readState(STORE)?.messages ?? 0, time: Date.now() };
+}
+
+interface Turn {
+	file: string;
+	from: number;
+	to?: number;
+}
+
+function said(message: Logged): string {
+	const content = Array.isArray(message.content) ? (message.content as Block[]) : [];
+	const tool = (name: unknown) => (typeof name === "string" && NAME.test(name) ? name : "tool");
+	if (message.role === "assistant") {
+		return `talk: ${content
+			.map((block) =>
+				block.type === "text" ? (block.text ?? "") : block.type === "toolCall" ? `[call ${tool(block.name)}: ${JSON.stringify(block.arguments ?? null).length} characters of arguments omitted]` : "",
+			)
+			.filter(Boolean)
+			.join("\n")}`;
+	}
+	const text = joinText(message.content);
+	if (message.role === "toolResult") {
+		const images = content.filter((block) => block?.type === "image").length;
+		return `${tool(message.toolName)}: [${message.isError ? "error" : "ok"}, ${text.length} characters in ${text ? text.split("\n").length : 0} lines${images ? `, ${images} images` : ""}; output omitted, raw stays on disk]`;
+	}
+	if (message.role === "user") return `user: ${text}`;
+	return `${tool(message.customType ?? message.role)}: [${text.length} characters omitted, raw stays on disk]`;
+}
+
+function messagesIn(data: string): Logged[] {
+	const out: Logged[] = [];
+	for (const row of data.split("\n")) {
+		try {
+			const entry = JSON.parse(row) as { type?: string; message?: Logged };
+			if (entry.type === "message" && entry.message) out.push(entry.message);
+		} catch {}
+	}
+	return out;
+}
+
+function transcript(sessions: string, turn: Turn, step: number, more: (step: number) => string): string {
+	const messages = messagesIn(within(sessions, turn.file)?.toString("utf8") ?? "");
+	const end = Math.min(turn.to ?? messages.length, messages.length);
+	const steps = end - turn.from;
+	if (steps <= 0) return "The raw turn is gone from disk.";
+	if (!Number.isSafeInteger(step) || step < 0 || step >= steps) return `The raw turn holds steps 0-${steps - 1}.`;
+	let at = turn.from + step;
+	const out: string[] = [];
+	let size = 0;
+	for (; at < end; at++) {
+		const text = flat(capText(redact(said(messages[at]))));
+		if (out.length > 0 && size + bytes(text) >= RECENT) break;
+		out.push(`${at - turn.from}|${text}`);
+		size += bytes(text) + 1;
+	}
+	if (at < end) out.push(`${more(at - turn.from)} shows the rest.`);
+	return out.join("\n");
+}
+
+function lstat(file: string): fs.Stats | undefined {
+	try {
+		return fs.lstatSync(file);
+	} catch {
+		return undefined;
+	}
+}
+
+function rooted(bot: string | undefined): string | undefined {
+	if (!BOTS || !bot || !NAME.test(bot)) return undefined;
+	try {
+		const dir = path.join(BOTS, bot);
+		const real = fs.realpathSync(dir);
+		return fs.lstatSync(dir).isDirectory() && real === path.join(fs.realpathSync(BOTS), bot) ? real : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function sessionsOf(root: string | undefined): string | undefined {
+	const dir = root && path.join(root, "sessions");
+	return dir && lstat(dir)?.isDirectory() ? dir : undefined;
+}
+
+function within(root: string, file: string): Buffer | undefined {
+	let fd: number | undefined;
+	try {
+		fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+		return fs.fstatSync(fd).isFile() && fs.realpathSync(`/proc/self/fd/${fd}`).startsWith(`${root}/`) ? fs.readFileSync(fd) : undefined;
+	} catch {
+		return undefined;
+	} finally {
+		if (fd !== undefined) fs.closeSync(fd);
+	}
+}
+
+function names(dir: string): string[] {
+	try {
+		return fs.readdirSync(dir);
+	} catch {
+		return [];
+	}
+}
+
+function sources(sessions: string, session: string, time: number): string[] {
+	const found: { file: string; own: boolean; late: boolean; mtime: number }[] = [];
+	for (const at of [path.join(sessions, "archive"), sessions]) {
+		if (!lstat(at)?.isDirectory()) continue;
+		for (const name of names(at)) {
+			const stat = name.endsWith(".jsonl") ? lstat(path.join(at, name)) : undefined;
+			if (!stat?.isFile()) continue;
+			const own = name.includes(`_${session}.`);
+			const late = stat.mtimeMs >= time;
+			if (own || late) found.push({ file: path.join(at, name), own, late, mtime: stat.mtimeMs });
+		}
+	}
+	return found.sort((a, b) => Number(b.own) - Number(a.own) || Number(b.late) - Number(a.late) || a.mtime - b.mtime).map((f) => f.file);
+}
+
+function located(sessions: string, message: Message): Turn | undefined {
+	const dot = message.session.indexOf(".");
+	if (dot >= 0) {
+		const session = message.session.slice(0, dot);
+		const run = message.session.slice(dot + 1);
+		if (!NAME.test(session) || !NAME.test(run)) return undefined;
+		for (const name of names(sessions)) {
+			if (!name.endsWith(`_${session}`) || !lstat(path.join(sessions, name))?.isDirectory()) continue;
+			const file = path.join(sessions, name, `${run}.jsonl`);
+			if (lstat(file)?.isFile()) return { file, from: 0 };
+		}
+		return undefined;
+	}
+	const mark = `"timestamp":${message.time}`;
+	for (const file of sources(sessions, message.session, message.time)) {
+		const data = within(sessions, file);
+		if (!data || data.indexOf(mark) < 0) continue;
+		let from = 0;
+		const messages = messagesIn(data.toString("utf8"));
+		const talks = (k: number) => entriesOf(messages[k]).some((entry) => entry.kind === "talk");
+		for (let k = 0; k < messages.length; k++) {
+			if (!entriesOf(messages[k]).length) continue;
+			if (messages[k].timestamp === message.time) {
+				let to = k + 1;
+				while (!talks(to - 1) && to < messages.length) to++;
+				return { file, from, to: talks(to - 1) ? to : undefined };
+			}
+			from = k + 1;
+		}
+	}
+	return undefined;
+}
+
+function rowsOf(message: Logged, name: string): string[] {
+	const entries = entriesOf(message);
+	if (!entries.length) return [];
+	const time = typeof message.timestamp === "number" ? message.timestamp : Date.now();
+	const images = imagesOf(message.content)
+		.map((img) => saveImage(STORE, img.data, img.mimeType))
+		.filter((ref): ref is ImageRef => ref !== undefined);
+	return entries.map(({ kind, text }) => {
+		const entry: Entry = images.length ? { kind, text: capText(text), time, name, images } : { kind, text: capText(text), time, name };
+		return `${JSON.stringify(entry)}\n`;
+	});
+}
+
+function countLines(file: string): number {
+	let data: Buffer;
+	try {
+		data = fs.readFileSync(file);
+	} catch {
+		return 0;
+	}
+	let n = 0;
+	for (let at = data.indexOf(10); at >= 0; at = data.indexOf(10, at + 1)) n++;
+	return n;
 }
 
 function sized(message: unknown): number {
@@ -135,409 +357,346 @@ function sized(message: unknown): number {
 		images++;
 		return undefined;
 	});
-	return bytes(json ?? "") + images * IMAGE;
+	return bytes(json) + images * IMAGE;
 }
 
-function tokensOf(message: unknown): number {
-	return Math.ceil(sized(message) / 4);
-}
+const blocks = (content: unknown) => (typeof content === "string" ? [{ type: "text", text: content }] : (content as Block[]));
 
 function turnStart(messages: Logged[]): number {
-	const last = messages.findLastIndex((m) => m.role === "user");
+	const last = messages.findLastIndex((message) => message.role === "user");
 	if (last < 0) return -1;
 	let start = last;
 	for (let k = last - 1; k >= 0; k--) {
-		if (replied(messages[k]!)) break;
-		if (messages[k]!.role === "user") start = k;
+		if (replied(messages[k])) break;
+		if (messages[k].role === "user") start = k;
 	}
 	return start;
 }
 
-function clipHistoryBytes(text: string): number {
-	if (text.length <= MAX_HISTORICAL_PART_CHARS) return bytes(text);
-	return bytes(text.slice(0, MAX_HISTORICAL_PART_CHARS)) + 48;
-}
-
-function replayMessageBytes(message: Logged): number {
-	let total = 48;
-	if (typeof message.content === "string") {
-		total += clipHistoryBytes(message.content);
-		return total;
-	}
-	if (Array.isArray(message.content)) {
-		for (const part of message.content as Block[]) {
-			if (part.type === "text" && typeof part.text === "string") total += clipHistoryBytes(part.text);
-			else if (part.type === "image") total += 256;
-			else if (part.type === "thinking" && typeof part.thinking === "string") total += clipHistoryBytes(part.thinking) + 24;
-			else if (part.type === "toolCall") total += clipHistoryBytes(JSON.stringify(part.arguments ?? null)) + 96;
-		}
-	}
-	return total;
-}
-
-function replayHistoryBytes(messages: Logged[]): number {
-	let total = 0;
-	for (const m of messages) total += replayMessageBytes(m);
-	return total;
-}
-
-function replayTrailingBytes(messages: Logged[]): number {
-	let total = 0;
-	for (const m of messages) {
-		if (typeof m.content === "string") total += bytes(m.content);
-		else if (Array.isArray(m.content)) {
-			for (const part of m.content as Block[]) {
-				if (part.type === "text" && typeof part.text === "string") total += bytes(part.text);
-				else if (part.type === "image") total += 256;
-			}
-		}
-	}
-	return total;
-}
-
-function frame(messages: Logged[], at: number, view: string, pinnedAt: number): Logged[] {
-	const head = view.trim() ? [{ type: "text", text: view }] : [];
+function turnMark(messages: Logged[]): number {
 	const turn = turnStart(messages);
-	const recentTurns = messages.slice(at);
-	if (turn >= 0 && turn < at) {
-		const prompt: Block[] = [];
-		for (let k = turn; k < at; k++) {
-			if (replied(messages[k]!)) break;
-			if (messages[k]!.role === "user") prompt.push(...blocks(messages[k]!.content));
-		}
-		const asks = messages
-			.slice(turn, at)
-			.map(askText)
-			.filter(Boolean)
-			.map((text) => ({ type: "text", text }));
-		recentTurns.unshift({ ...messages[turn]!, content: [...prompt, ...asks] });
-	}
-	if (head.length === 0) return recentTurns;
-	const first = recentTurns[0];
-	if (first?.role !== "user") return [{ role: "user", content: head, timestamp: pinnedAt }, ...recentTurns];
-	return [{ ...first, content: [...head, ...blocks(first.content)] }, ...recentTurns.slice(1)];
+	return turn < 0 ? 0 : (messages[turn].timestamp ?? 0);
 }
 
-function estimateTokens(out: Logged[], system: number, pinnedAt: number): number {
-	let total = 0;
-	for (let k = out.length - 1; k >= 0; k--) {
-		const used = out[k]!.role === "assistant" && (out[k]!.timestamp ?? 0) > pinnedAt ? (out[k]!.usage?.totalTokens ?? 0) : 0;
-		if (used > 0) return total + used;
-		total += tokensOf(out[k]);
-	}
-	return total + system;
-}
+const tokensOf = (message: unknown) => Math.ceil(sized(message) / 4);
 
-function branchPins(ctx: ExtensionContext): PinState[] {
-	try {
-		return ctx.sessionManager
-			.getBranch()
-			.filter((entry) => entry.type === "custom" && entry.customType === PIN)
-			.map((entry) => (entry as { data?: PinState }).data)
-			.filter(
-				(p): p is PinState =>
-					Boolean(p) &&
-					p!.v === 3 &&
-					typeof p!.view === "string" &&
-					typeof p!.pinnedAt === "number" &&
-					typeof p!.lastRequestAt === "number",
-			);
-	} catch {
-		return [];
-	}
-}
+class Reader {
+	readonly messages: Messages;
+	readonly tree: Tail;
+	readonly nodes = new Map<string, string>();
 
-function rowsOf(store: Store, message: Logged, session: string, name: string, spills: Map<string, string>): string[] {
-	const time = typeof message.timestamp === "number" ? message.timestamp : Date.now();
-	const images = imagesOf(message.content)
-		.map((img) => saveImage(store, img.data, img.mimeType))
-		.filter((ref): ref is ImageRef => ref !== undefined);
-	const out: EventRecord[] = [];
-	if (message.role === "user") {
-		const text = redact(joinText(message.content)).trim();
-		if (text) {
-			out.push({
-				v: 2,
-				ts: time,
-				role: message.attribution === "agent" ? "work" : "user",
-				session,
-				name,
-				text: capText(text),
-				...(images.length ? { images } : {}),
-			});
+	constructor(
+		readonly store: Store,
+		readonly bot?: string,
+		readonly sessions?: string,
+	) {
+		this.messages = new Messages(store);
+		this.tree = new Tail(store.tree);
+	}
+
+	call(id: number, step: number): string {
+		return `zoom(${JSON.stringify({ id, n: 1, step, ...(this.bot ? { bot: this.bot } : {}) })})`;
+	}
+
+	turn(message: Message): Turn | undefined {
+		return this.sessions === undefined ? undefined : located(this.sessions, message);
+	}
+
+	node(l: number, i: number): string | undefined {
+		for (const row of this.tree.read()) {
+			if (!row) continue;
+			try {
+				const parsed = JSON.parse(row) as { l: number; i: number; text: string };
+				this.nodes.set(key(parsed.l, parsed.i), parsed.text);
+			} catch {}
 		}
-	} else if (replied(message)) {
-		const content = Array.isArray(message.content) ? (message.content as Block[]) : [];
-		const text = redact(
-			content
-				.filter((b) => b.type === "text")
-				.map((b) => b.text ?? "")
-				.join("\n\n")
-				.trim(),
-		);
-		if (text) {
-			out.push({
-				v: 2,
-				ts: time,
-				role: "assistant",
-				session,
-				name,
-				final: message.stopReason !== "toolUse",
-				text: capText(text),
-				...(images.length ? { images } : {}),
-			});
+		return this.nodes.get(key(l, i));
+	}
+
+	zoom(id: number, n: number, step?: number): ToolBlock[] {
+		const total = readState(this.store)?.messages ?? 0;
+		if (
+			!Number.isSafeInteger(id) ||
+			!Number.isSafeInteger(n) ||
+			n < 1 ||
+			n > 2 ** 30 ||
+			(n & (n - 1)) !== 0 ||
+			id < 0 ||
+			id % n !== 0 ||
+			id + n > total
+		) {
+			return [{ type: "text", text: `No line ${id}+${n}.` }];
 		}
-	} else if (message.role === "toolResult") {
-		const ask = askText(message);
-		if (ask) {
-			out.push({
-				v: 2,
-				ts: time,
-				role: "user",
-				session,
-				name,
-				text: capText(redact(ask)),
-			});
-		} else {
-			const spill = message.toolCallId ? spills.get(message.toolCallId) : undefined;
-			if (message.toolCallId && spill) spills.delete(message.toolCallId);
-			const text = redact(joinText(message.content)).trim();
-			if (text || spill) {
-				out.push({
-					v: 2,
-					ts: time,
-					role: "tool",
-					session,
-					name,
-					tool: message.toolName,
-					ok: !message.isError,
-					...(spill ? { spill } : {}),
-					text: capText(text, 4_000),
-					...(images.length ? { images } : {}),
-				});
+		if (step !== undefined && n !== 1) return [{ type: "text", text: "A raw turn opens from one line: n=1." }];
+		if (n === 1) {
+			const message = this.messages.get(id);
+			if (!message) return [{ type: "text", text: `No message ${id}.` }];
+			const turn = this.turn(message);
+			if (step !== undefined) {
+				return [{ type: "text", text: turn ? transcript(this.sessions as string, turn, step, (at) => this.call(id, at)) : `Line ${id} has no raw turn in this bot's sessions.` }];
 			}
+			const link = turn ? `\nRaw turn: ${this.call(id, 0)}` : "";
+			const out: ToolBlock[] = [{ type: "text", text: `${redact(`${id}+1|${line(message)}`)}${link}` }];
+			for (const ref of message.images ?? []) {
+				const image = readImage(this.store, ref);
+				if (image) out.push(image);
+			}
+			return out;
 		}
+		const half = n / 2;
+		const l = Math.log2(half);
+		return [
+			{
+				type: "text",
+				text: redact([id, id + half].map((at) => `${at}+${half}|${flat(this.node(l, at / half) ?? PLACEHOLDER)}`).join("\n")),
+			},
+		];
 	}
-	return out.map((rec) => `${JSON.stringify(rec)}\n`);
-}
 
-function chooseAnchor(messages: Logged[], ts: number, keepTokens: number, tokenScale = 1): number {
-	const capIndex = ts >= 0 ? ts : messages.length - 1;
-	if (capIndex <= 0) return 0;
-	const cost = (m: Logged) => Math.ceil(tokensOf(m) * tokenScale);
-	let tokens = 0;
-	for (let k = capIndex; k < messages.length; k++) tokens += cost(messages[k]!);
-	let pick = capIndex;
-	let pending = 0;
-	for (let k = capIndex - 1; k >= 0; k--) {
-		pending += cost(messages[k]!);
-		if (messages[k]!.role === "user") {
-			if (tokens + pending > keepTokens) break;
-			tokens += pending;
-			pending = 0;
-			pick = k;
-		}
+	date(id: number): string {
+		const message = this.messages.get(id);
+		return message ? when(message.time) : `No message ${id}.`;
 	}
-	return pick;
-}
-
-function nextUserIndex(messages: Logged[], from: number, maxIndex: number): number {
-	for (let k = from + 1; k <= maxIndex; k++) {
-		if (messages[k]!.role === "user") return k;
-	}
-	return maxIndex;
 }
 
 export default function optchat(pi: ExtensionAPI): void {
-	const store = open(process.env.OPTCHAT_DIR || DIR);
-	const botName = process.env.OPTCHAT_BOT;
-	const botsRoot = process.env.OPTCHAT_BOTS;
-	const botStores = new Map<string, Store>();
-
+	const own = new Reader(STORE, undefined, sessionsOf(rooted(BOT)));
+	const readers = new Map<string, Reader>();
 	let enabled = false;
-	let currentPin: PinState | undefined;
-	let lastPinDiskTouchAt = 0;
-	let isFirstAfterStart = true;
+	let snap: Snapshot | undefined;
 	let home: { session: string; dir: string } | undefined;
 	let fork: { self: string; parent: string } | undefined;
 	let release: (() => void) | undefined;
 	let primed = false;
-	const recentSpills = new Map<string, string>();
+	const saved = new Set<number>();
 
 	const active = (ctx: ExtensionContext) => enabled && ctx.agent?.kind === "main";
 	const result = (text: string) => ({ content: [{ type: "text" as const, text }] });
-	const which: Record<string, Record<string, unknown>> = botsRoot ? { bot: { type: "string" } } : {};
-	const whose = botsRoot ? "; with bot, read another bot's memory read-only" : "";
+	const which: Record<string, Record<string, unknown>> = BOTS ? { bot: { type: "string" } } : {};
+	const whose = BOTS ? "; with bot, that bot's memory, read-only" : "";
 
-	function resolveTargetStore(bot: string | undefined): Store | string {
-		if (!bot || bot === botName) return store;
-		const dir = resolveBotDir(bot, botsRoot);
-		if (!dir) return `No bot named ${bot} keeps a memory.`;
-		let cached = botStores.get(dir);
-		if (!cached) {
-			cached = open(dir);
-			botStores.set(dir, cached);
+	function reader(bot: string | undefined): Reader | string {
+		if (!bot || bot === BOT) return own;
+		const root = rooted(bot);
+		const dir = root && path.join(root, "optchat");
+		if (!dir || !fs.existsSync(path.join(dir, "view.json"))) return `No bot named ${bot} keeps a memory.`;
+		let found = readers.get(dir);
+		if (found === undefined) {
+			found = new Reader(open(dir), bot, sessionsOf(root));
+			readers.set(dir, found);
 		}
-		return cached;
+		return found;
 	}
 
 	pi.registerTool({
-		name: "memory_search",
-		label: "Search memory",
+		name: "zoom",
+		label: "Zoom memory",
 		loadMode: "essential",
-		description: `Search full conversation history and spilled tool logs using FTS5 BM25 keywords (mode="fts", default) or exact case-insensitive substring/hash/path match (mode="literal")${whose}. Returns compact [#eventId] hits; use memory_read to expand.`,
+		description: `Split memory line id+n in half (n=1: full message)${whose}. With n=1 and step, that line's raw turn in the bot's own sessions from that step; tool calls and results show only name, status and size.`,
 		parameters: {
 			type: "object",
 			additionalProperties: false,
-			required: ["query"],
+			required: ["id", "n"],
 			properties: {
-				query: { type: "string" },
-				mode: { type: "string", enum: ["fts", "literal"] },
-				role: { type: "string", enum: ["user", "assistant", "tool", "work"] },
-				session: { type: "string" },
-				since: { anyOf: [{ type: "string" }, { type: "number" }] },
-				until: { anyOf: [{ type: "string" }, { type: "number" }] },
-				sort: { type: "string", enum: ["relevance", "recent"] },
-				limit: { type: "number" },
+				id: { type: "number" },
+				n: { type: "number" },
+				step: { type: "number" },
 				...which,
 			},
 		},
 		async execute(_toolCallId, params) {
-			const input = (params ?? {}) as SearchParams & { bot?: string };
-			const target = resolveTargetStore(input.bot);
-			if (typeof target === "string") return result(target);
-			return result(searchMemory(target, input));
-		},
-	});
-
-	pi.registerTool({
-		name: "memory_read",
-		label: "Read memory",
-		loadMode: "essential",
-		description: `Read an exact memory event by eventId (with optional before/after neighbors) or a spilled tool output by spillId (with byte offset/limit)${whose}.`,
-		parameters: {
-			type: "object",
-			additionalProperties: false,
-			properties: {
-				eventId: { type: "number" },
-				spillId: { type: "string" },
-				before: { type: "number" },
-				after: { type: "number" },
-				offset: { type: "number" },
-				limit: { type: "number" },
-				...which,
-			},
-		},
-		async execute(_toolCallId, params) {
-			const input = (params ?? {}) as ReadParams & { bot?: string };
-			const target = resolveTargetStore(input.bot);
-			if (typeof target === "string") return result(target);
-			return { content: readMemory(target, input) };
+			const input = (params ?? {}) as { id: number; n: number; step?: number; bot?: string };
+			const memory = reader(input.bot);
+			if (typeof memory === "string") return result(memory);
+			return { content: memory.zoom(input.id, input.n, input.step) };
 		},
 	});
 
 	function backfill(ctx: ExtensionContext): void {
-		const session = ctx.sessionManager.getSessionId();
-		const file = path.join(store.log, `${session}.jsonl`);
-		if (fs.existsSync(file)) return;
-		const who = botName ?? chatName(pi.getSessionName(), session);
-		const rows = ctx.sessionManager
-			.getBranch()
-			.flatMap((entry) => (entry.type === "message" ? rowsOf(store, entry.message as Logged, session, who, recentSpills) : []));
-		if (rows.length > 0) safeAppend(file, rows.join(""));
-	}
-
-	function buildInteractivePin(sessionId: string, includeTail = false): PinState {
-		const tail = includeTail ? readLogTail(store, sessionId, Number.POSITIVE_INFINITY, MAX_TAIL_BYTES) : "";
-		const view = renderMemoryView(tail);
-		const now = Date.now();
-		return {
-			v: 3,
-			sessionId,
-			anchorTs: 0,
-			pinnedAt: now,
-			lastRequestAt: now,
-			view,
-		};
-	}
-
-	function interactivePinned(ctx: ExtensionContext): PinState {
-		const sessionId = ctx.sessionManager.getSessionId();
-		if (currentPin && currentPin.sessionId === sessionId) return currentPin;
-		let pin = branchPins(ctx).at(-1) ?? readPin(store, sessionId);
-		if (!pin) {
-			pin = (fork && views.get(fork.parent)) ?? buildInteractivePin(sessionId, false);
-			pi.appendEntry(PIN, pin);
+		const file = path.join(STORE.log, `${ctx.sessionManager.getSessionId()}.jsonl`);
+		if (!fs.existsSync(file)) {
+			const rows = ctx.sessionManager
+				.getBranch()
+				.flatMap((entry) => (entry.type === "message" ? rowsOf(entry.message as Logged, BOT as string) : []));
+			fs.writeFileSync(file, rows.join(""));
 		}
-		currentPin = pin;
-		views.set(sessionId, pin);
-		return pin;
+		saved.clear();
+		for (const row of fs.readFileSync(file, "utf8").split("\n")) {
+			try {
+				saved.add((JSON.parse(row) as Entry).time);
+			} catch {}
+		}
+	}
+
+	function stored(message: Logged): boolean {
+		return entriesOf(message).length > 0 && (typeof message.timestamp !== "number" || saved.has(message.timestamp));
+	}
+
+	function repin(messages: Logged[], session: string, floor: number): number {
+		const state = readState(STORE);
+		const view = readView(STORE);
+		const rows = view.split("\n");
+		const last = rows.findLast((row) => ROW.test(row));
+		const match = last === undefined ? null : ROW.exec(last);
+		const upto = match === null ? 0 : Number(match[1]) + Number(match[2]);
+		const lag = Math.max(0, countLines(path.join(STORE.log, `${session}.jsonl`)) - (state?.seen?.[session] ?? 0));
+		let pick = -1;
+		let pickNeed = 0;
+		let pickLogged = 0;
+		let need = lag;
+		let logged = 0;
+		let size = 0;
+		const turn = turnStart(messages);
+		for (let k = messages.length - 1; k >= floor; k--) {
+			size += sized(messages[k]);
+			if (stored(messages[k])) {
+				need--;
+				logged++;
+			}
+			if (messages[k].role === "toolResult") continue;
+			if (pick >= 0 && pickNeed <= 0 && k < turn && size > RAW / 2) break;
+			pick = k;
+			pickNeed = need;
+			pickLogged = logged;
+		}
+
+		const hidden = new Set<number>();
+		for (let at = upto - 1, left = pickLogged - lag; left > 0 && at >= 0; at--) {
+			const message = own.messages.get(at);
+			if (message === undefined) break;
+			if (message.session !== session) continue;
+			hidden.add(at);
+			left--;
+		}
+		const delivered = new Map<string, Map<string, number>>();
+		messages.forEach((message, k) => {
+			const carries = message.role === "toolResult" ? message.toolName === "task" || message.toolName === "wait" : message.role === "custom" && message.customType === "async-result";
+			if (!carries) return;
+			for (const result of joinText(message.content).matchAll(COMPLETED)) {
+				const seen = delivered.get(result[1]) ?? new Map<string, number>();
+				if (!seen.has(result[0])) seen.set(result[0], k);
+				delivered.set(result[1], seen);
+			}
+		});
+		const prefix = `${session}.`;
+		const reports = new Map<string, number[]>();
+		for (let at = 0; at < upto; at++) {
+			const message = own.messages.get(at);
+			if (message === undefined || !message.session.startsWith(prefix)) continue;
+			const id = message.session.slice(prefix.length);
+			if (delivered.has(id)) reports.set(id, [...(reports.get(id) ?? []), at]);
+		}
+		for (const [id, ats] of reports) {
+			const ks = [...delivered.get(id)!.values()];
+			if (ats.length !== ks.length) continue;
+			ats.forEach((at, i) => {
+				if (pick >= 0 && ks[i] >= pick) hidden.add(at);
+			});
+		}
+		const kept = rows.filter((row) => {
+			const at = ROW.exec(row);
+			if (at === null) return true;
+			for (let k = Number(at[1]); k < Number(at[1]) + Number(at[2]); k++) if (!hidden.has(k)) return true;
+			return false;
+		});
+		snap = { view: kept.join("\n"), upto, time: Date.now(), anchor: pick < 0 ? 0 : (messages[pick].timestamp ?? 0), turn: turnMark(messages) };
+		return pick < 0 ? 0 : pick;
+	}
+
+	function window(messages: Logged[]): number {
+		if (snap === undefined) return -1;
+		const anchor = snap.anchor;
+		let at = messages.findIndex((message) => (message.timestamp ?? 0) >= anchor);
+		if (at < 0) at = messages.length;
+		while (at < messages.length && messages[at].role === "toolResult") at++;
+		if (at === messages.length) return -1;
+		const mark = turnMark(messages);
+		if (mark !== snap.turn && at < turnStart(messages)) {
+			let size = 0;
+			for (let k = at; k < messages.length; k++) size += sized(messages[k]);
+			if (size > RAW) return -1;
+		}
+		snap.turn = mark;
+		return at;
+	}
+
+	function frame(messages: Logged[], at: number): Logged[] {
+		const pinned = snap as Snapshot;
+		const head = pinned.view.trim() ? [{ type: "text", text: pinned.view }] : [];
+		const turn = turnStart(messages);
+		const recentTurns = messages.slice(at);
+		if (turn >= 0 && turn < at) {
+			const prompt: Block[] = [];
+			for (let k = turn; k < at; k++) {
+				if (replied(messages[k])) break;
+				if (messages[k].role === "user") prompt.push(...blocks(messages[k].content));
+			}
+			const asks = messages
+				.slice(turn, at)
+				.map(askText)
+				.filter(Boolean)
+				.map((text) => ({ type: "text", text }));
+			recentTurns.unshift({ ...messages[turn], content: [...prompt, ...asks] });
+		}
+		if (head.length === 0) return recentTurns;
+		const first = recentTurns[0];
+		if (first?.role !== "user") return [{ role: "user", content: head, timestamp: pinned.time }, ...recentTurns];
+		return [{ ...first, content: [...head, ...blocks(first.content)] }, ...recentTurns.slice(1)];
+	}
+
+	function tokens(out: Logged[], system: number): number {
+		let total = 0;
+		for (let k = out.length - 1; k >= 0; k--) {
+			const used = out[k].role === "assistant" && (out[k].timestamp ?? 0) > (snap as Snapshot).time ? (out[k].usage?.totalTokens ?? 0) : 0;
+			if (used > 0) return total + used;
+			total += tokensOf(out[k]);
+		}
+		return total + system;
+	}
+
+	function bot(messages: Logged[], session: string, ctx: ExtensionContext): Logged[] {
+		let at = window(messages);
+		if (at < 0) at = repin(messages, session, 0);
+		const span = ctx.model?.contextWindow ?? 0;
+		if (span <= 0) return frame(messages, at);
+		const limit = span - Math.min(ctx.model.maxTokens ?? span, span / 4);
+		const system = tokensOf(ctx.getSystemPrompt() ?? "");
+		let out = frame(messages, at);
+		let need = tokens(out, system);
+		if (need <= limit) return out;
+		const floor = Math.max(at, turnStart(messages));
+		let fold = -1;
+		let rest = system + tokensOf(frame(messages, messages.length)[0] ?? "");
+		for (let k = messages.length - 1; k > floor; k--) {
+			rest += tokensOf(messages[k]);
+			if (rest > limit) break;
+			if (replied(messages[k]) && (fold < 0 || rest <= limit / 2)) fold = k;
+		}
+		if (fold >= 0) {
+			out = frame(messages, repin(messages, session, fold));
+			need = tokens(out, system);
+			if (need <= limit) return out;
+		}
+		ctx.abort();
+		throw new Error(`optchat: ${BOT} would send about ${need} tokens to ${ctx.model.provider}/${ctx.model.id}, past the ${limit} its context window leaves after its output, even with its current run folded`);
 	}
 
 	function start(ctx: ExtensionContext): void {
-		currentPin = undefined;
-		isFirstAfterStart = true;
+		snap = undefined;
 		const main = ctx.agent?.kind === "main";
 		const file = ctx.sessionManager.getSessionFile();
 		const parent = ctx.sessionManager.getHeader()?.parentSession;
-		enabled = (!main || ctx.mode === "tui" || ctx.mode === "rpc") && file !== undefined;
+		enabled = (!main || ctx.mode === "tui" || ctx.mode === "rpc") && file !== undefined && (BOT !== undefined || fs.existsSync(STORE.main));
 		home = enabled && main && file !== undefined ? { session: ctx.sessionManager.getSessionId(), dir: file.replace(/\.jsonl$/, "") } : undefined;
 		fork = enabled && !main && parent ? { self: ctx.sessionManager.getSessionId(), parent: path.basename(parent, ".jsonl").split("_").at(-1) ?? parent } : undefined;
-		if (enabled && !main) interactivePinned(ctx);
-		if (!home) return;
-		safeMkdir(store.log);
-		if (botName !== undefined) {
-			backfill(ctx);
-			currentPin = readPin(store, home.session);
-		} else {
-			interactivePinned(ctx);
-		}
-		try {
-			syncIndex(store, 1);
-		} catch {}
+		if (enabled && !main) pinned(ctx);
+		if (!home || BOT === undefined) return;
+		fs.mkdirSync(STORE.log, { recursive: true });
+		backfill(ctx);
 	}
 
 	pi.on("session_start", async (_event, ctx) => start(ctx));
 	pi.on("session_switch", async (_event, ctx) => start(ctx));
-
-	pi.on("session_compact", async (_event, ctx) => {
-		if (!active(ctx) || botName !== undefined) return;
-		const sessionId = ctx.sessionManager.getSessionId();
-		const next = buildInteractivePin(sessionId, true);
-		currentPin = next;
-		views.set(sessionId, next);
-		pi.appendEntry(PIN, next);
-	});
-
-	pi.on("tool_result", async (event, ctx) => {
-		if (!active(ctx)) return undefined;
-		const toolName = event.toolName ?? "";
-		if (SPILL_SKIP_TOOLS.has(toolName)) return undefined;
-		const threshold = envNum("OPTCHAT_SPILL_THRESHOLD", 12_000);
-		const content = event.content;
-		if (!Array.isArray(content) || content.length === 0) return undefined;
-		const toolCallId = event.toolCallId;
-		let changed = false;
-		const nextContent = content.map((block) => {
-			if (block?.type !== "text" || typeof block.text !== "string" || block.text.length <= threshold) return block;
-			const spillId = writeSpill(store, makeSpillId(toolCallId), block.text);
-			if (!spillId) return block;
-			if (toolCallId) {
-				if (recentSpills.size > 256) recentSpills.clear();
-				recentSpills.set(toolCallId, spillId);
-			}
-			changed = true;
-			const safeText = redact(block.text);
-			const head = safeText.slice(0, SPILL_HEAD_CHARS);
-			const tail = safeText.slice(Math.max(SPILL_HEAD_CHARS, safeText.length - SPILL_TAIL_CHARS));
-			const omitted = Math.max(0, safeText.length - head.length - tail.length);
-			return {
-				...block,
-				text: `${head}\n\n[... ${omitted} chars spilled to spill:${spillId}; call memory_read({ spillId: "${spillId}", offset: 0, limit: 8000 }) to inspect ...]\n\n${tail}`,
-			};
-		});
-		return changed ? { content: nextContent } : undefined;
-	});
 
 	pi.events.on(LIFECYCLE, (data) => {
 		const run = data as Run;
@@ -548,48 +707,43 @@ export default function optchat(pi: ExtensionAPI): void {
 			report = fs.readFileSync(run.sessionFile.replace(/\.jsonl$/, ".md"), "utf8").trim();
 		} catch {}
 		const head = `Helper ${run.id}${run.description ? ` (${run.description})` : ""}`;
-		const text = redact(run.status === "completed" ? `${head} reported:\n${report}` : `${head} ${run.status} before reporting.`);
-		const row: EventRecord = {
-			v: 2,
-			ts: Date.now(),
-			role: "work",
-			session: `${home.session}.${run.id}`,
-			name: botName ?? chatName(pi.getSessionName(), home.session),
+		const text = run.status === "completed" ? `${head} reported:\n${report}` : `${head} ${run.status} before reporting.`;
+		const row: Entry = {
+			kind: "work",
 			text: capText(text),
+			time: Date.now(),
+			name: BOT ?? chatName(pi.getSessionName(), home.session),
 		};
-		safeAppend(path.join(store.log, `${home.session}.${run.id}.jsonl`), `${JSON.stringify(row)}\n`);
+		fs.appendFileSync(path.join(STORE.log, `${home.session}.${run.id}.jsonl`), `${JSON.stringify(row)}\n`);
 	});
 
 	pi.on("message_end", async (event, ctx) => {
-		if (event.message.role === "assistant") {
-			release?.();
-			release = undefined;
-		}
 		if (!active(ctx)) return;
 		const session = ctx.sessionManager.getSessionId();
-		const who = botName ?? chatName(pi.getSessionName(), session);
-		const rows = rowsOf(store, event.message as Logged, session, who, recentSpills);
-		if (rows.length > 0) {
-			safeAppend(path.join(store.log, `${session}.jsonl`), rows.join(""));
+		const rows = rowsOf(event.message as Logged, BOT ?? chatName(pi.getSessionName(), session));
+		if (rows.length) {
+			fs.appendFileSync(path.join(STORE.log, `${session}.jsonl`), rows.join(""));
+			saved.add((event.message as Logged).timestamp);
 		}
 	});
 
-	pi.on("before_provider_request", async (event, ctx) => {
-		if (active(ctx) && botName !== undefined && currentPin) {
-			const now = Date.now();
-			currentPin = { ...currentPin, lastRequestAt: now };
-			views.set(currentPin.sessionId, currentPin);
-			if (now - lastPinDiskTouchAt >= 15_000) {
-				writePin(store, currentPin.sessionId, currentPin);
-				lastPinDiskTouchAt = now;
-			}
+	function pinned(ctx: ExtensionContext): Pin {
+		let pin = pins(ctx).at(-1);
+		if (pin === undefined) {
+			pin = (fork && views.get(fork.parent)) ?? take();
+			pi.appendEntry(PIN, pin);
 		}
+		views.set(ctx.sessionManager.getSessionId(), pin);
+		return pin;
+	}
+
+	pi.on("before_provider_request", async (event, ctx) => {
 		if (fork === undefined) return undefined;
 		const meta = (event.payload as { metadata?: { user_id?: unknown } } | undefined)?.metadata;
 		if (typeof meta?.user_id === "string") meta.user_id = meta.user_id.replaceAll(fork.self, fork.parent);
 		if (!primed) {
 			primed = true;
-			const key = `${fork.parent}\0${ctx.agent?.name}\0${ctx.model?.provider}/${ctx.model?.id}\0${interactivePinned(ctx).pinnedAt}`;
+			const key = `${fork.parent}\0${ctx.agent?.name}\0${ctx.model?.provider}/${ctx.model?.id}\0${pins(ctx).at(-1)?.upto}`;
 			const lead = leads.get(key);
 			if (lead) await Promise.race([lead, Bun.sleep(PRIME)]);
 			else {
@@ -600,166 +754,36 @@ export default function optchat(pi: ExtensionAPI): void {
 		}
 		return event.payload;
 	});
-
-	async function botContext(messages: Logged[], sessionId: string, ctx: ExtensionContext): Promise<Logged[]> {
-		if (messages.length === 0) return messages;
-		const now = Date.now();
-
-		let pin = currentPin && currentPin.sessionId === sessionId ? currentPin : readPin(store, sessionId);
-		let at = -1;
-		if (pin) {
-			at = messages.findIndex((m) => (m.timestamp ?? 0) >= pin!.anchorTs);
-			if (at >= 0) {
-				while (at < messages.length && messages[at]!.role === "toolResult") at++;
-			}
-		}
-		const mustRoll = !pin || at < 0 || at >= messages.length;
-		const ts = turnStart(messages);
-		const lastUser = messages.findLastIndex((m) => m.role === "user");
-		const isNewTurn =
-			lastUser >= 0 &&
-			(mustRoll || at < ts) &&
-			!messages.slice(lastUser + 1).some((m) => replied(m) || m.role === "toolResult");
-
-		const idleMs = pin ? Math.max(0, now - pin.lastRequestAt) : Number.POSITIVE_INFINITY;
-		const firstAfterStart = isFirstAfterStart;
-		isFirstAfterStart = false;
-
-		const span = ctx.model?.contextWindow ?? 0;
-		const limit = span > 0 ? Math.max(1, span - Math.min(ctx.model?.maxTokens ?? span, Math.floor(span / 4))) : DEFAULT_LIMIT_TOKENS;
-		const systemTokens = tokensOf(ctx.getSystemPrompt?.() ?? "");
-
-		const hardTriggerTokens = Math.floor(limit * HARD_ROLL_RATIO);
-		const hardTargetTokens = Math.floor(limit * HARD_KEEP_RATIO);
-		const idleTargetTokens = Math.min(Math.floor(limit * IDLE_KEEP_RATIO), IDLE_KEEP_MAX_TOKENS);
-
-		const viewOverhead = (target: number) => Math.min(Math.ceil((MAX_TAIL_BYTES + 256) / 4), Math.floor(target * 0.2));
-		const hardKeepBudget = Math.max(0, hardTargetTokens - systemTokens - viewOverhead(hardTargetTokens));
-		const idleKeepBudget = Math.max(0, idleTargetTokens - systemTokens - viewOverhead(idleTargetTokens));
-
-		const isAgyCold = ctx.model?.provider === "antigravity-cli" && (idleMs > CACHE_TTL_MS || firstAfterStart);
-		const trailingBytes = ts >= 0 ? replayTrailingBytes(messages.slice(ts)) : 0;
-		const historyBudget = Math.max(0, AGY_LIMIT_BYTES - trailingBytes - AGY_OVERHEAD_BYTES - AGY_HEADROOM_BYTES);
-
-		const coldByteOverflow =
-			!mustRoll &&
-			isAgyCold &&
-			isNewTurn &&
-			ts >= 0 &&
-			at < ts &&
-			bytes(pin!.view) + replayHistoryBytes(messages.slice(at, ts)) > historyBudget;
-
-		let currentNeed = 0;
-		let tokenScale = 1;
-		if (!mustRoll) {
-			const candidateOut = frame(messages, at, pin!.view, pin!.pinnedAt);
-			currentNeed = estimateTokens(candidateOut, systemTokens, pin!.pinnedAt);
-			let rawMsgTokens = 0;
-			for (let k = at; k < messages.length; k++) rawMsgTokens += tokensOf(messages[k]);
-			const msgNeed = Math.max(0, currentNeed - systemTokens - tokensOf(pin!.view));
-			if (rawMsgTokens > 0 && msgNeed > rawMsgTokens) tokenScale = msgNeed / rawMsgTokens;
-		}
-
-		const emergencyRoll = !mustRoll && currentNeed > limit;
-		const hardRoll = !mustRoll && isNewTurn && currentNeed > hardTriggerTokens;
-		const idleAnchor = !mustRoll && isNewTurn && idleMs > CACHE_TTL_MS ? chooseAnchor(messages, ts, idleKeepBudget, tokenScale) : -1;
-		const idleRoll = idleAnchor > at;
-
-		const shouldRoll = mustRoll || emergencyRoll || hardRoll || idleRoll || coldByteOverflow;
-
-		if (!shouldRoll && pin) {
-			pin = { ...pin, lastRequestAt: now };
-			currentPin = pin;
-			views.set(sessionId, pin);
-			if (now - lastPinDiskTouchAt >= 15_000) {
-				writePin(store, sessionId, pin);
-				lastPinDiskTouchAt = now;
-			}
-			return frame(messages, at, pin.view, pin.pinnedAt);
-		}
-
-		const buildViewFor = (anchorIdx: number): string => {
-			const beforeTs = messages[anchorIdx]?.timestamp ?? Number.POSITIVE_INFINITY;
-			const tail = readLogTail(store, sessionId, beforeTs, MAX_TAIL_BYTES);
-			return renderMemoryView(tail);
-		};
-
-		let newAnchor = idleRoll ? idleAnchor : chooseAnchor(messages, ts, hardKeepBudget, tokenScale);
-		let view = buildViewFor(newAnchor);
-
-		if (isAgyCold && ts >= 0) {
-			while (newAnchor < ts && bytes(view) + replayHistoryBytes(messages.slice(newAnchor, ts)) > historyBudget) {
-				newAnchor = nextUserIndex(messages, newAnchor, ts);
-				view = buildViewFor(newAnchor);
-			}
-		}
-
-		let out = frame(messages, newAnchor, view, now);
-		let need = estimateTokens(out, systemTokens, now);
-		if (need > limit && ts >= 0 && newAnchor < ts) {
-			newAnchor = ts;
-			view = buildViewFor(newAnchor);
-			out = frame(messages, newAnchor, view, now);
-			need = estimateTokens(out, systemTokens, now);
-		}
-		if (need > limit) {
-			const floor = Math.max(newAnchor, Math.max(0, ts));
-			let fold = -1;
-			let rest = systemTokens + tokensOf(frame(messages, messages.length, view, now)[0] ?? "");
-			for (let k = messages.length - 1; k > floor; k--) {
-				rest += tokensOf(messages[k]);
-				if (rest > limit) break;
-				if (replied(messages[k]!) && (fold < 0 || rest <= limit / 2)) fold = k;
-			}
-			if (fold >= 0) {
-				newAnchor = fold;
-				view = buildViewFor(newAnchor);
-				out = frame(messages, newAnchor, view, now);
-				need = estimateTokens(out, systemTokens, now);
-			}
-			if (span > 0 && need > limit) {
-				ctx.abort?.();
-				throw new Error(
-					`optchat: ${botName} would send about ${need} tokens to ${ctx.model?.provider}/${ctx.model?.id}, past the ${limit} its context window leaves after its output, even with its current run folded`,
-				);
-			}
-		}
-
-		const nextPin: PinState = {
-			v: 3,
-			sessionId,
-			anchorTs: messages[newAnchor]?.timestamp ?? 0,
-			pinnedAt: now,
-			lastRequestAt: now,
-			view,
-		};
-		currentPin = nextPin;
-		views.set(sessionId, nextPin);
-		writePin(store, sessionId, nextPin);
-		lastPinDiskTouchAt = now;
-		return out;
-	}
+	pi.on("message_end", async (event) => {
+		if (event.message.role !== "assistant") return;
+		release?.();
+		release = undefined;
+	});
 
 	pi.on("context", async (event, ctx) => {
 		if (!enabled) return undefined;
 		if (!active(ctx)) {
-			const pin = interactivePinned(ctx);
+			const pin = pinned(ctx);
 			if (!pin.view.trim()) return undefined;
-			return {
-				messages: [{ role: "user", content: [{ type: "text" as const, text: pin.view }], timestamp: pin.pinnedAt }, ...event.messages],
-			};
+			return { messages: [{ role: "user", content: [{ type: "text" as const, text: pin.view }], timestamp: pin.time }, ...event.messages] };
 		}
-		if (botName !== undefined) {
-			const messages = await botContext(event.messages as Logged[], ctx.sessionManager.getSessionId(), ctx);
+		if (BOT) {
+			const messages = bot(event.messages as Logged[], ctx.sessionManager.getSessionId(), ctx);
+			const { view, upto, time } = snap as Snapshot;
+			views.set(ctx.sessionManager.getSessionId(), { view, upto, time });
 			return { messages: messages as typeof event.messages };
 		}
-		const pin = interactivePinned(ctx);
+		const pin = pinned(ctx);
 		if (!pin.view.trim()) return undefined;
 		const block = { type: "text" as const, text: pin.view };
-		const idx = event.messages.findIndex((m) => m.role === "user");
-		if (idx < 0) return { messages: [{ role: "user", content: [block], timestamp: pin.pinnedAt }, ...event.messages] };
-		const first = event.messages[idx] as Extract<(typeof event.messages)[number], { role: "user" }>;
+		const at = event.messages.findIndex((message) => message.role === "user");
+		if (at < 0) return { messages: [{ role: "user", content: [block], timestamp: pin.time }, ...event.messages] };
+		const first = event.messages[at] as Extract<(typeof event.messages)[number], { role: "user" }>;
 		const content = typeof first.content === "string" ? [{ type: "text" as const, text: first.content }] : first.content;
-		return { messages: event.messages.with(idx, { ...first, content: [block, ...content] }) };
+		return { messages: event.messages.with(at, { ...first, content: [block, ...content] }) };
+	});
+
+	pi.on("session_compact", async (_event, ctx) => {
+		if (active(ctx) && !BOT) pi.appendEntry(PIN, take());
 	});
 }

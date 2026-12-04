@@ -1497,27 +1497,12 @@ in {
       };
       command = "${pkgs.writeShellScript "omp-box-grants" ''
         set -euo pipefail
-        export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.jq pkgs.openssh]}
-        optchat_dir=${home}/.local/state/optchat
+        export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.openssh]}
         while :; do
           if ssh -q -p ${toString box.port} -i ${box.state}/ssh-key \
                -o LogLevel=ERROR -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no \
                -o BatchMode=yes -o ConnectTimeout=1 -o ServerAliveInterval=2 -o ServerAliveCountMax=1 ${user}@127.0.0.1 \
                test -e /run/omp-box/ready 2>/dev/null; then
-            mkdir -p "$optchat_dir/log" "$optchat_dir/images" "$optchat_dir/spills"
-            grants=$(${pkg}/bin/omp-box list --json 2>/dev/null || echo '[]')
-            for legacy in optchat.log optchat.images; do
-              if printf '%s' "$grants" | jq -e --arg n "$legacy" 'any(.[]; .name == $n)' >/dev/null 2>&1; then
-                ${pkg}/bin/omp-box rm "$legacy" >/dev/null 2>&1 || true
-              fi
-            done
-            if printf '%s' "$grants" | jq -e --arg p "$optchat_dir" 'any(.[]; .path == $p and .mode != "bind")' >/dev/null 2>&1; then
-              ${pkg}/bin/omp-box rm optchat >/dev/null 2>&1 || true
-              grants=$(${pkg}/bin/omp-box list --json 2>/dev/null || echo '[]')
-            fi
-            if ! printf '%s' "$grants" | jq -e --arg p "$optchat_dir" 'any(.[]; .path == $p and .mode == "bind")' >/dev/null 2>&1; then
-              ${pkg}/bin/omp-box add "$optchat_dir" --name optchat >/dev/null 2>&1 || true
-            fi
             if ${pkg}/bin/omp-box reconcile; then
               sleep 30
             else
