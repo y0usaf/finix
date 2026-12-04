@@ -112,7 +112,7 @@
     contextWindow = 65536;
     maxTokens = 16384;
     minFreeVramMiB = 8000;
-    flake = "git+file://${home}/dev/developing/qwen4-ingine?ref=main";
+    flake = "git+file://${home}/dev/developing/qwen4-ingine?ref=perf-1000tps";
   };
   home = config.user.homeDirectory;
   dir = "${home}/${model.dir}";

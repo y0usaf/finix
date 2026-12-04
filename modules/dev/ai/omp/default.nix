@@ -618,6 +618,8 @@ in {
             judge = catalog.judgeModel;
             task = catalog.taskModel;
             tiny = catalog.tinyModel;
+          } // lib.optionalAttrs config.hardware.nvidia.enable {
+            local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
           };
           retry.fallbackChains = catalog.fallbackChains;
           retry.fallbackOn = "usage-limit";
