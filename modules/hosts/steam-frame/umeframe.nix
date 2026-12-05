@@ -87,7 +87,11 @@
     conf="$HOME/.config/frame-hand-tracking"
     ${pkgs.coreutils}/bin/mkdir -p "$conf"
     [ -e "$conf/handtracking.conf" ] || ${pkgs.coreutils}/bin/install -m644 ${umeframe}/share/frame-hand-tracking/config/handtracking.example.conf "$conf/handtracking.conf"
-    [ -e "$conf/driver.txt" ] || ${pkgs.coreutils}/bin/install -m644 ${umeframe}/share/frame-hand-tracking/config/driver.example.txt "$conf/driver.txt"
+    if [ ! -e "$conf/driver.txt" ]; then
+      ${pkgs.gnused}/bin/sed -E 's/^hand_model_when[[:space:]]*=.*/hand_model_when = always/' \
+        ${umeframe}/share/frame-hand-tracking/config/driver.example.txt > "$conf/driver.txt"
+      ${pkgs.coreutils}/bin/chmod 644 "$conf/driver.txt"
+    fi
     paths="$HOME/.config/openvr/openvrpaths.vrpath"
     if [ ! -e "$paths" ]; then
       ${frameSession.inFhs ''install -Dm644 /usr/share/deckard/openvrpaths.vrpath "$HOME/.config/openvr/openvrpaths.vrpath"''}
