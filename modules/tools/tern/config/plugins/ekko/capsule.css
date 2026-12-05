@@ -34,10 +34,16 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
 	box-shadow: var(--dock-shadow);
 	-stencil-rim: var(--dock-rim);
 	transition:
+		left 0.24s var(--out),
 		width 0.2s var(--out),
 		border-radius 0.2s var(--out);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover {
+	width: 170px;
+	border-radius: 18px;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) {
+	left: max(14px, calc(50% - var(--cc-col, 720px) / 2 - 198px));
 	width: 170px;
 	border-radius: 18px;
 }
@@ -84,11 +90,13 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .tn-tx {
 	pointer-events: none;
 	transition: opacity 0.14s var(--ease);
 }
-html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover .tn-vt .nav-row .lbl {
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover .tn-vt .nav-row .lbl,
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) .tn-vt .nav-row .lbl {
 	opacity: 1;
 	pointer-events: auto;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover .tn-vt .nav-row:hover .tn-tx {
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover .tn-vt .nav-row:hover .tn-tx,
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) .tn-vt .nav-row:hover .tn-tx {
 	opacity: 1;
 	pointer-events: auto;
 }
