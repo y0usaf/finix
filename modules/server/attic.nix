@@ -63,7 +63,7 @@
 
         [garbage-collection]
         interval = "12 hours"
-        default-retention-period = "30 days"
+        default-retention-period = "14 days"
       ''}
     '';
     path = [pkgs.coreutils];

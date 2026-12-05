@@ -264,21 +264,24 @@ in {
       pkgs.gnutar
     ];
 
-    user.files = {
-      ".config/omp-bot/env".text = ''
-        case ":$PATH:" in *":${botGuards}/bin:"*) ;; *) PATH="${botGuards}/bin:$PATH"; export PATH ;; esac
-        : "''${OMP_BIN:=${botOmp}/bin/omp}"
-        : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
-        : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
-        export OMP_HELPER_BIN OMP_GOLDFISH_EXT
-        : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
-        : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
-        : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"
-        : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
-        : "''${OMP_BOT_PERSIST:=${persist}}"
-        : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
-      '';
-      ".config/tern/plugins/omp-bot.path".text = "${src}/tern\n";
-    };
+    user.files =
+      {
+        ".config/omp-bot/env".text = ''
+          case ":$PATH:" in *":${botGuards}/bin:"*) ;; *) PATH="${botGuards}/bin:$PATH"; export PATH ;; esac
+          : "''${OMP_BIN:=${botOmp}/bin/omp}"
+          : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
+          : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
+          export OMP_HELPER_BIN OMP_GOLDFISH_EXT
+          : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
+          : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
+          : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"
+          : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
+          : "''${OMP_BOT_PERSIST:=${persist}}"
+          : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
+        '';
+      }
+      // lib.optionalAttrs (config.user.tools.tern.plugins.enable or true) {
+        ".config/tern/plugins/omp-bot.path".text = "${src}/tern\n";
+      };
   };
 }

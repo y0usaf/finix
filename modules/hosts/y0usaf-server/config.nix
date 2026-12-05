@@ -134,6 +134,7 @@ in {
   };
 
   user.account.shell = lib.mkForce "${pkgs.bashInteractive}/bin/bash";
+  user.tools.tern.plugins.enable = false;
 
   finix.persistence.homeServices = ["lloyd"];
 

@@ -551,6 +551,11 @@
     then {}
     else devLinks;
 
+  activeConfigFiles =
+    if config.user.tools.tern.plugins.enable
+    then removeAttrs configFiles (lib.attrNames orphans)
+    else lib.filterAttrs (name: _: !lib.hasPrefix "plugins/" name) configFiles;
+
   files =
     lib.mapAttrs' (name: file: let
       managed = name == "settings.json" || lib.hasPrefix "plugins/" name;
@@ -561,7 +566,8 @@
         force = managed;
         permissions = "0644";
         source = file;
-      }) (removeAttrs configFiles (lib.attrNames orphans))
+      })
+    activeConfigFiles
     // lib.mapAttrs' (name: _:
       lib.nameValuePair ".config/tern/${name}" {
         type = "delete";
@@ -674,41 +680,48 @@
           otherMeshHosts)}
     '';
 in {
-  environment.variables.GIO_EXTRA_MODULES = lib.mkDefault "${pkgs.glib-networking}/lib/gio/modules";
-
-  user.persist.directories = [
-    ".config/tern"
-    ".local/state/tern"
-    ".local/state/brain"
-    ".local/state/cmus-tsp"
-    ".local/state/so.stencil.tern"
-  ];
-
-  user.files = files // carlyOmp;
-
-  finix.persistence.homeServices = ["tern-remote"];
-
-  finit = {
-    tasks.tern-authorized-keys = {
-      description = "seed ~/.ssh/authorized_keys for tern remote (${config.user.name})";
-      user = config.user.name;
-      conditions = lib.optional (config.finix.persistence.homeCondition != null) config.finix.persistence.homeCondition;
-      environment.HOME = config.user.homeDirectory;
-      command = seedAuthorizedKeys;
-    };
-
-    services.tern-remote = {
-      description = "Tern remote sessions (${config.user.name})";
-      user = config.user.name;
-      environment = {
-        HOME = config.user.homeDirectory;
-        XDG_RUNTIME_DIR = config.user.runtimeDir;
-      };
-      command = remoteServe;
-      conditions = ["net/lo/up" config.user.runtimeDirReady];
-      log = true;
-    };
+  options.user.tools.tern.plugins.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
   };
 
-  environment.systemPackages = [package cmusTsp];
+  config = {
+    environment.variables.GIO_EXTRA_MODULES = lib.mkDefault "${pkgs.glib-networking}/lib/gio/modules";
+
+    user.persist.directories = [
+      ".config/tern"
+      ".local/state/tern"
+      ".local/state/brain"
+      ".local/state/cmus-tsp"
+      ".local/state/so.stencil.tern"
+    ];
+
+    user.files = files // carlyOmp;
+
+    finix.persistence.homeServices = ["tern-remote"];
+
+    finit = {
+      tasks.tern-authorized-keys = {
+        description = "seed ~/.ssh/authorized_keys for tern remote (${config.user.name})";
+        user = config.user.name;
+        conditions = lib.optional (config.finix.persistence.homeCondition != null) config.finix.persistence.homeCondition;
+        environment.HOME = config.user.homeDirectory;
+        command = seedAuthorizedKeys;
+      };
+
+      services.tern-remote = {
+        description = "Tern remote sessions (${config.user.name})";
+        user = config.user.name;
+        environment = {
+          HOME = config.user.homeDirectory;
+          XDG_RUNTIME_DIR = config.user.runtimeDir;
+        };
+        command = remoteServe;
+        conditions = ["net/lo/up" config.user.runtimeDirReady];
+        log = true;
+      };
+    };
+
+    environment.systemPackages = [package cmusTsp];
+  };
 }
