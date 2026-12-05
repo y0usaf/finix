@@ -72,6 +72,7 @@
     "ctrl+shift+j": "move_tab_right",
     "ctrl+shift+k": "move_tab_left",
     "ctrl+tab": "show_previous_tab",
+    "ctrl+o": "plugin.ekko.cycle_work_expand",
     "ctrl+shift+l": "unbind",
     "ctrl+shift+\\": "unbind",
     "ctrl+alt+shift+\\": "unbind",
