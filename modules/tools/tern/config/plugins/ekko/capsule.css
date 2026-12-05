@@ -3,8 +3,8 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--vt-w: 44px;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
-	left: calc(72px * var(--tn-zoom, 1));
-	right: calc(72px * var(--tn-zoom, 1));
+	left: calc(198px * var(--tn-zoom, 1));
+	right: calc(198px * var(--tn-zoom, 1));
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
 	top: 50%;

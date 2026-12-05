@@ -170,13 +170,46 @@ local function enforce_settings(cx: WindowCx)
 	end
 end
 
+local PEEK_CSS = "html.lay-dock.tabs-v:not(.tabs-auto) body #sidebar { width: 170px; border-radius: 18px; }\n"
+	.. "html.lay-dock.tabs-v:not(.tabs-auto) body #sidebar .tn-vt .nav-row .lbl { opacity: 1; pointer-events: auto; }"
+local PEEK_MS = 1400
+local last_tab: number? = nil
+local peek_seq = 0
+local peek_open = false
+
+local function peek_capsule()
+	peek_seq += 1
+	local seq = peek_seq
+	if not peek_open then
+		peek_open = true
+		tern.css("capsule-peek", PEEK_CSS)
+	end
+	tern.timer(PEEK_MS, function()
+		if peek_seq == seq then
+			peek_open = false
+			tern.css("capsule-peek", "")
+		end
+	end)
+end
+
 tern.on("window_start", function(cx: WindowCx)
 	enforce_settings(cx)
 	sweep(cx)
+	local focused = cx.session:focused()
+	last_tab = focused and cx.session:tab_of(focused) or nil
 end)
-tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
+tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
 	enforce_settings(cx)
 	sweep(cx)
+	if last_tab ~= nil and ev.tab ~= last_tab then
+		peek_capsule()
+	end
+	last_tab = ev.tab
+end)
+tern.on("unload", function()
+	peek_seq += 1
+	peek_open = false
+	tern.css("capsule-peek", "")
 end)
 
 tern.on("pane_created", function(ev: PaneEvent, cx: WindowCx)
