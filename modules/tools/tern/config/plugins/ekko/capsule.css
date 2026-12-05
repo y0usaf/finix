@@ -1,0 +1,84 @@
+html.lay-dock.tabs-v:not(.tabs-auto) {
+	--vt-room: 0px;
+	--vt-w: 44px;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
+	top: 50%;
+	bottom: auto;
+	left: 14px;
+	transform: translateY(-50%);
+	width: 44px;
+	height: auto;
+	max-height: calc(100vh / var(--tn-zoom, 1) - 140px);
+	padding: 6px;
+	border-radius: 22px;
+	overflow: hidden;
+	color-scheme: dark;
+	--ink: var(--dock-fg);
+	--ink2: rgb(from var(--dock-fg) r g b / 66%);
+	--ink3: rgb(from var(--dock-fg) r g b / 44%);
+	--t1: var(--dock-fg);
+	--t2: rgb(from var(--dock-fg) r g b / 72%);
+	--t3: rgb(from var(--dock-fg) r g b / 56%);
+	--t4: rgb(from var(--dock-fg) r g b / 36%);
+	--l1: rgb(from var(--dock-fg) r g b / 7%);
+	--l2: rgb(from var(--dock-fg) r g b / 12%);
+	--l3: rgb(from var(--dock-fg) r g b / 18%);
+	--l4: rgb(from var(--dock-fg) r g b / 24%);
+	color: var(--t1);
+	background: var(--dock-ink);
+	box-shadow: var(--dock-shadow);
+	-stencil-rim: var(--dock-rim);
+	transition:
+		width 0.2s var(--out),
+		border-radius 0.2s var(--out);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover {
+	width: 170px;
+	border-radius: 18px;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt-find,
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-head {
+	display: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt {
+	flex: 0 1 auto;
+	min-height: 0;
+	gap: 0;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-items > div {
+	gap: 3px;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row {
+	--nav-row-h: 32px;
+	gap: 9px;
+	padding: 0 7px;
+	border-radius: 16px;
+	font-size: 12.5px;
+	overflow: hidden;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row.on {
+	background: var(--accent-fill, rgb(from var(--dock-fg) r g b / 18%));
+	color: #fff;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .tn-dk {
+	--dk: 18px;
+	flex: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .meta.keys {
+	display: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .lbl,
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .tn-tx {
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.14s var(--ease);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover .tn-vt .nav-row .lbl {
+	opacity: 1;
+	pointer-events: auto;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover .tn-vt .nav-row:hover .tn-tx {
+	opacity: 1;
+	pointer-events: auto;
+}

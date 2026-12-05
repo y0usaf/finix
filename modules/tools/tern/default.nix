@@ -230,6 +230,9 @@
       "plugins/tern-lua.path" = pkgs.writeText "tern-lua.path" "${ternLuaPlugin}\n";
       "plugins/agent-tabs/plugin.toml" = ./config/plugins/agent-tabs/plugin.toml;
       "plugins/agent-tabs/window.luau" = ./config/plugins/agent-tabs/window.luau;
+      "plugins/ekko/plugin.toml" = ./config/plugins/ekko/plugin.toml;
+      "plugins/ekko/window.luau" = ./config/plugins/ekko/window.luau;
+      "plugins/ekko/capsule.css" = ./config/plugins/ekko/capsule.css;
       "plugins/block-menu/plugin.toml" = ./config/plugins/block-menu/plugin.toml;
       "plugins/block-menu/window.luau" = generators.sourceFile "window.luau" (generators.luau.render (({
           PickItem,
@@ -285,36 +288,8 @@
           (localFunction launch [{cx = WindowCx;} {command = string;}] ({
             cx,
             command,
-            placement,
-            id,
-            info,
           }: [
-            (local placement [(dot cx "settings:get") (str "agent_placement")])
-            (if' (infix [placement "==" (str "new_tab")]) [
-              [(dot cx "layout:new_tab") (table [(field "command" command)])]
-              return
-            ])
-            (local id [(dot cx "session:focused")])
-            (local info (infix [id "and" [(dot cx "session:pane") id] "or" nil]))
-            (if' (not info) [
-              [(dot cx "layout:new_tab") (table [(field "command" command)])]
-              return
-            ])
-            (if' (infix [placement "==" (str "replace_if_alone")]) ({
-              tab,
-              layout,
-            }: [
-              (local tab [(dot cx "session:tab_of") (dot info "pane")])
-              (local layout (infix [tab "and" [(dot cx "session:layout") tab]]))
-              (if' (infix [layout "and" (dot layout "root.pane")]) ({pane}: [
-                (local pane [(dot cx "layout:split") (dot info "pane") (str "right") (table [(field "command" command)])])
-                (if' pane [
-                  [(dot cx "layout:close") (dot info "pane")]
-                ])
-                return
-              ]))
-            ]))
-            [(dot cx "layout:split") (dot info "pane") (str "right") (table [(field "command" command)])]
+            [(dot cx "layout:new_tab") (table [(field "command" command)])]
           ]))
           blank
           (localFunction menu [{cx = WindowCx;}] ({
@@ -412,7 +387,7 @@
                 (ifElse (dot item "command") [
                     [launch next_cx (dot item "command")]
                   ] (ifElse (dot item "kind") [
-                      [(dot next_cx ":new_block") (dot item "kind")]
+                      [(dot next_cx ":new_block") (dot item "kind") nil (str "tab")]
                     ] (if' (dot item "action") [
                       [(dot next_cx ":action") (dot item "action")]
                     ])))
@@ -577,7 +552,7 @@
 
   files =
     lib.mapAttrs' (name: file: let
-      managed = name == "plugins/tern-lua.path" || name == "settings.json";
+      managed = name == "settings.json" || lib.hasPrefix "plugins/" name;
     in
       lib.nameValuePair ".config/tern/${name}" {
         type = "copy";
