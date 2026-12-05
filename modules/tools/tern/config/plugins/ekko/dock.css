@@ -1,0 +1,347 @@
+:root {
+	--cc-col: min(720px, max(240px, calc(100vw - 440px)));
+	--cc-omp-w: min(720px, calc(100vw - 48px));
+	--cc-shell-w: min(440px, calc(100vw - 48px));
+	--cc-dock-h: 44px;
+	--cc-dock-bottom: 12px;
+	--cc-left-w: 132px;
+	--cc-right-w: 50px;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) aside#sidebar {
+	z-index: 25 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) #carly,
+html.lay-dock.tabs-v:not(.tabs-auto) #cmp,
+html.lay-dock.tabs-v:not(.tabs-auto) .kit-popover-layer,
+html.lay-dock.tabs-v:not(.tabs-auto) #toast-layer {
+	z-index: 40 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ nav#tabbar {
+	z-index: 15 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ nav#tabbar:not(.tn-joined) {
+	z-index: 1 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar.tn-joined {
+	z-index: 45 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat {
+	bottom: calc(68px * var(--tn-zoom, 1)) !important;
+	height: auto !important;
+	z-index: 2 !important;
+	overflow: visible !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tn-stage {
+	bottom: 0 !important;
+	overflow: visible !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tn-pane,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tn-body,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tv,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tv-dock,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .sf-region.sf-dock {
+	overflow: visible !important;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-in {
+	width: var(--cc-shell-w);
+	min-width: 0;
+	max-width: none;
+	flex: none;
+	padding: 0 6px;
+	gap: 4px;
+	justify-content: flex-start;
+	transition: width 0.24s var(--out);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ nav#tabbar:not(.tn-joined) .tb-in {
+	width: var(--cc-omp-w);
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-peers {
+	display: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-session-tab {
+	width: 32px;
+	min-width: 32px;
+	padding: 0;
+	justify-content: center;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-session-tab .nm {
+	display: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd {
+	width: 32px;
+	min-width: 32px;
+	flex: 0 0 32px;
+	padding: 0;
+	justify-content: center;
+	background: transparent;
+	margin-right: 6px;
+	position: relative;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd:hover {
+	background: rgb(from var(--dock-fg) r g b / 10%);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd .lbl,
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd .kbds {
+	display: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd::after {
+	content: "";
+	position: absolute;
+	right: -5px;
+	top: 7px;
+	bottom: 7px;
+	width: 1px;
+	background: rgb(from var(--dock-fg) r g b / 16%);
+	pointer-events: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-tools {
+	display: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-ib-badge {
+	margin-left: auto;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) #tn-band {
+	display: none !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ footer#widgetbar {
+	display: none !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar {
+	position: fixed !important;
+	top: auto !important;
+	bottom: var(--cc-dock-bottom) !important;
+	left: calc(50% - var(--cc-shell-w) / 2 + var(--cc-left-w)) !important;
+	width: calc(var(--cc-shell-w) - var(--cc-left-w) - var(--cc-right-w)) !important;
+	height: var(--cc-dock-h) !important;
+	background: transparent !important;
+	border: 0 !important;
+	box-shadow: none !important;
+	z-index: 16 !important;
+	pointer-events: none;
+	display: flex !important;
+	align-items: center;
+	color-scheme: dark;
+	--ink: var(--dock-fg);
+	--t1: var(--dock-fg);
+	--t2: rgb(from var(--dock-fg) r g b / 78%);
+	--t3: rgb(from var(--dock-fg) r g b / 58%);
+	color: var(--t1);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-row {
+	padding: 0 8px !important;
+	height: var(--cc-dock-h) !important;
+	align-items: center;
+	gap: 10px;
+	background: transparent !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg {
+	pointer-events: auto;
+	color: rgb(from var(--dock-fg) r g b / 88%) !important;
+	font-size: 12.5px;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-ico,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-cwd-dim {
+	color: rgb(from var(--dock-fg) r g b / 52%) !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-cwd-leaf {
+	color: rgb(from var(--dock-fg) r g b / 92%) !important;
+	font-weight: 500;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.editor"] {
+	width: 100%;
+	max-width: var(--cc-col);
+	margin: 0 auto 10px !important;
+	padding: 7px 60px 7px 16px !important;
+	min-height: 44px;
+	border-radius: 22px !important;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	box-shadow: 0 1px 4px rgb(0 0 0 / 5%);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.line"] {
+	margin: 0 !important;
+	padding: 0 !important;
+	min-height: 28px;
+	align-items: center !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.line"] .sf-expand {
+	display: none !important;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] {
+	position: fixed !important;
+	top: auto !important;
+	bottom: var(--cc-dock-bottom) !important;
+	left: calc(50% - var(--cc-omp-w) / 2 + var(--cc-left-w)) !important;
+	width: calc(var(--cc-omp-w) - var(--cc-left-w) - var(--cc-right-w)) !important;
+	height: var(--cc-dock-h) !important;
+	margin: 0 !important;
+	padding: 0 64px 0 8px !important;
+	gap: 8px !important;
+	align-items: center !important;
+	overflow: hidden;
+	z-index: 10 !important;
+	pointer-events: none;
+	color-scheme: dark;
+	--ink: var(--dock-fg);
+	--t1: var(--dock-fg);
+	--t2: rgb(from var(--dock-fg) r g b / 78%);
+	--t3: rgb(from var(--dock-fg) r g b / 58%);
+	--l1: rgb(from var(--dock-fg) r g b / 10%);
+	--l2: rgb(from var(--dock-fg) r g b / 16%);
+	color: var(--t1);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-caption,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-brand,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-place {
+	display: none !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-status.sf-cut,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] [data-role="omp.composer.usage"].sf-cut {
+	display: flex !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.model"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.effort"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-status,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-seg,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.usage"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.rate"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.dictation"] {
+	pointer-events: auto;
+	color: var(--dock-fg);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.model"] {
+	height: 28px;
+	padding: 0 9px 0 7px;
+	border-radius: 14px;
+	background: rgb(from var(--dock-fg) r g b / 10%);
+	font-size: 12.5px;
+	flex: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.model"]:hover {
+	background: rgb(from var(--dock-fg) r g b / 17%);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.model"] .sf-t-accent {
+	color: var(--dock-fg) !important;
+	font-weight: 500;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-status {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 28px;
+	align-items: center;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-seg {
+	height: 26px;
+	padding: 0 7px;
+	border-radius: 13px;
+	font-size: 12px;
+	color: rgb(from var(--dock-fg) r g b / 78%) !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-seg:hover {
+	background: rgb(from var(--dock-fg) r g b / 10%);
+	color: var(--dock-fg) !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.usage"] {
+	margin-left: auto;
+	font-size: 12px;
+	color: rgb(from var(--dock-fg) r g b / 58%) !important;
+	font-variant-numeric: tabular-nums;
+	flex: none;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] {
+	position: fixed !important;
+	top: auto !important;
+	bottom: calc(var(--cc-dock-bottom) + 10px) !important;
+	left: calc(50% + var(--cc-omp-w) / 2 - var(--cc-right-w) - 54px) !important;
+	right: auto !important;
+	width: 48px !important;
+	height: 24px !important;
+	margin: 0 !important;
+	padding: 0 6px !important;
+	border-radius: 12px !important;
+	background: rgb(from var(--dock-fg) r g b / 10%) !important;
+	z-index: 12 !important;
+	display: flex !important;
+	align-items: center;
+	justify-content: center;
+	pointer-events: auto;
+	color-scheme: dark;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-track,
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-total {
+	display: none !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-lbl {
+	position: static !important;
+	font-size: 11.5px !important;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	color: rgb(from var(--dock-fg) r g b / 82%) !important;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"] {
+	position: fixed !important;
+	top: auto !important;
+	bottom: 85px !important;
+	right: calc(50% - var(--cc-col) / 2 + 8px) !important;
+	left: auto !important;
+	z-index: 15 !important;
+	pointer-events: auto !important;
+	height: 30px !important;
+	border-radius: 15px !important;
+	display: inline-flex !important;
+	align-items: center;
+	justify-content: center;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"] {
+	min-width: 34px !important;
+	padding: 0 10px !important;
+	background: light-dark(#007aff, #0a84ff) !important;
+	color: #fff !important;
+	font-size: 12.5px !important;
+	font-weight: 600;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"] .kbd {
+	background: transparent !important;
+	border: 0 !important;
+	box-shadow: none !important;
+	color: #fff !important;
+	padding: 0 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"] {
+	width: 30px !important;
+	min-width: 30px !important;
+	padding: 0 !important;
+	background: light-dark(#ff3b30, #ff453a) !important;
+	color: #fff !important;
+	font-size: 0 !important;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar {
+	opacity: 1;
+	transform: translateY(0);
+	transition: opacity 0.16s ease 0.08s, transform 0.2s var(--out) 0.06s;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"],
+html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"],
+html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel:not(.ph-chat) ~ footer#widgetbar {
+	opacity: 0 !important;
+	pointer-events: none !important;
+	transform: translateY(6px);
+	transition: opacity 0.1s ease 0s, transform 0.12s var(--out) 0s;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-in {
+	transition: width 0.24s var(--out);
+}

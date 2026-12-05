@@ -4,4 +4,4 @@ name = "Ekko"
 version = "0.2.0"
 description = "Locked Dock + floating left capsule, Ekko keybinds, and single-block-per-tab layout."
 window = "window.luau"
-styles = ["capsule.css", "chat.css"]
+styles = ["capsule.css", "chat.css", "dock.css"]

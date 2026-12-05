@@ -134,12 +134,8 @@
       {id = "cwd";}
       {id = "git";}
       {id = "run";}
-      {id = "spacer";}
-      {id = "lines";}
-      {id = "size";}
-      {id = "status";}
     ];
-    widgets_hidden = true;
+    widgets_hidden = false;
     material = "Solid";
     focus_enters_files = false;
     native_surfaces = true;
@@ -366,6 +362,7 @@
       "plugins/ekko/window.luau" = ekkoWindowLuau;
       "plugins/ekko/capsule.css" = ./config/plugins/ekko/capsule.css;
       "plugins/ekko/chat.css" = ./config/plugins/ekko/chat.css;
+      "plugins/ekko/dock.css" = ./config/plugins/ekko/dock.css;
       "plugins/block-menu/plugin.toml" = ./config/plugins/block-menu/plugin.toml;
       "plugins/block-menu/window.luau" = generators.sourceFile "window.luau" (generators.luau.render (({
           PickItem,
