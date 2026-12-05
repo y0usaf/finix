@@ -110,6 +110,40 @@
     cp ${./config/plugins/tern-lua/window.luau} $out/window.luau
     ln -s ${ternLuaRelay} $out/bin/tern-lua-bridge
   '';
+  ternSettings = builtins.fromJSON (builtins.readFile ./config/settings.json);
+
+  lockedSettingKeys = [
+    "theme"
+    "layout"
+    "tabs"
+    "tabs_autohide"
+    "pane_headers"
+    "widgets_hidden"
+    "focus_enters_files"
+    "native_surfaces"
+    "surface_chat"
+    "chat_width"
+    "surface_md_colors"
+    "surface_fold_work"
+    "surface_fold_thinking"
+    "surface_thought_lines"
+    "agent_placement"
+  ];
+
+  toLuauScalar = v:
+    if builtins.isBool v then (if v then "true" else "false")
+    else if builtins.isInt v then toString v
+    else if builtins.isString v then builtins.toJSON v
+    else throw "ekko locked_settings: unsupported value type";
+
+  ekkoLockedSettingsLuau =
+    "{\n"
+    + lib.concatMapStrings (k: "\t${k} = ${toLuauScalar ternSettings.${k}},\n") lockedSettingKeys
+    + "}";
+
+  ekkoWindowLuau = pkgs.writeText "ekko-window.luau" (
+    builtins.replaceStrings ["@LOCKED_SETTINGS@"] [ekkoLockedSettingsLuau] (builtins.readFile ./config/plugins/ekko/window.luau)
+  );
 
   pluginPaths = {
     "plugins/cmus.path" = lib.fileContents ./config/plugins/cmus.path;
@@ -231,7 +265,7 @@
       "plugins/agent-tabs/plugin.toml" = ./config/plugins/agent-tabs/plugin.toml;
       "plugins/agent-tabs/window.luau" = ./config/plugins/agent-tabs/window.luau;
       "plugins/ekko/plugin.toml" = ./config/plugins/ekko/plugin.toml;
-      "plugins/ekko/window.luau" = ./config/plugins/ekko/window.luau;
+      "plugins/ekko/window.luau" = ekkoWindowLuau;
       "plugins/ekko/capsule.css" = ./config/plugins/ekko/capsule.css;
       "plugins/ekko/chat.css" = ./config/plugins/ekko/chat.css;
       "plugins/block-menu/plugin.toml" = ./config/plugins/block-menu/plugin.toml;
@@ -273,12 +307,6 @@
           blank
           (local blocks (rows (table [
             (table [(field "label" (str "Terminal")) (field "detail" (str "shell block")) (field "icon" (str "terminal")) (field "action" (str "new_shell_block"))])
-            (table [(field "label" (str "Browser")) (field "detail" (str "web page")) (field "icon" (str "globe")) (field "action" (str "new_browser_block"))])
-            (table [(field "label" (str "Git")) (field "detail" (str "status, commits")) (field "icon" (str "branch")) (field "action" (str "new_git_block"))])
-            (table [(field "label" (str "Board")) (field "detail" (str "lanes and cards")) (field "icon" (str "kanban")) (field "action" (str "new_board_block"))])
-            (table [(field "label" (str "Canvas")) (field "detail" (str "shapes and notes")) (field "icon" (str "canvas")) (field "action" (str "new_canvas_block"))])
-            (table [(field "label" (str "Task manager")) (field "detail" (str "processes")) (field "icon" (str "list-checks")) (field "action" (str "new_task_manager_block"))])
-            (table [(field "label" (str "Screen")) (field "detail" (str "remote display")) (field "icon" (str "monitor")) (field "action" (str "new_screen_block"))])
           ])))
           blank
           (local agents (rows (table [

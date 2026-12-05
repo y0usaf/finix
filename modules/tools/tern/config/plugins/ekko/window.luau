@@ -133,28 +133,41 @@ local locked_commands: { string } = {
 	"parked_panes",
 	"edit_draft",
 	"review_changes",
+	"new_window",
+	"move_tab_to_window",
+	"move_pane_to_window",
+	"switch_host_window",
+	"theme",
+	"new_browser_block",
+	"new_note",
+	"reopen_note",
+	"new_database",
+	"new_memory_database",
+	"open_database",
+	"open_database_read_only",
+	"open_recent_database",
+	"new_notebook",
+	"open_notebook",
+	"new_board_block",
+	"open_board",
+	"open_as_board",
+	"new_canvas_block",
+	"open_canvas",
+	"new_workplane",
+	"new_task_manager_block",
+	"profile_process",
+	"new_screen_block",
+	"release_screen",
+	"screen_full_screen",
+	"screen_grab",
+	"new_git_block",
 }
 
 for _, cmd in ipairs(locked_commands) do
 	tern.override(cmd, locked)
 end
 
-local locked_settings: { [string]: any } = {
-	layout = "Dock",
-	tabs = "Vertical",
-	tabs_autohide = false,
-	pane_headers = "Never",
-	widgets_hidden = true,
-	focus_enters_files = false,
-	native_surfaces = true,
-	surface_chat = "Reader",
-	chat_width = "Standard",
-	surface_md_colors = "Theme",
-	surface_fold_work = true,
-	surface_fold_thinking = true,
-	surface_thought_lines = 1,
-	agent_placement = "new_tab",
-}
+local locked_settings: { [string]: any } = @LOCKED_SETTINGS@
 
 local function enforce_settings(cx: WindowCx)
 	local patch: { [string]: any } = {}
