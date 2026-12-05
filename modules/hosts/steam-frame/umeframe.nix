@@ -1,5 +1,6 @@
 {
   frameSession,
+  inputPackages,
   lib,
   pkgs,
   ...
@@ -109,11 +110,25 @@ in {
     })
   ];
 
-  user.files = {
-    ".local/share/frame-hand-tracking/driver/fht".source = "${umeframe}/share/fht";
-    ".local/share/frame-hand-tracking/bin/fht_handview".source = "${umeframe}/bin/fht_handview";
-    ".local/share/frame-hand-tracking/models/mediapipe".source = "${umeframe}/share/frame-hand-tracking/models/mediapipe";
-  };
+  user.files =
+    {
+      ".local/share/frame-hand-tracking/driver/fht".source = "${umeframe}/share/fht";
+      ".local/share/frame-hand-tracking/bin/fht_handview".source = "${umeframe}/bin/fht_handview";
+      ".local/share/frame-hand-tracking/models/mediapipe".source = "${umeframe}/share/frame-hand-tracking/models/mediapipe";
+    }
+    // builtins.listToAttrs (map (name: {
+        name = ".local/share/frame-hand-tracking/models/umetrack/${name}";
+        value.source = "${inputPackages.umetrack-models}/${name}";
+      }) [
+        "LICENSE"
+        "umetrack_1view.onnx"
+        "umetrack_1view_int8.onnx"
+        "umetrack_2view.onnx"
+        "umetrack_2view_int8.onnx"
+        "umetrack_hand_model.json"
+        "umetrack_scale.onnx"
+        "umetrack_scale_int8.onnx"
+      ]);
 
   systemd.user.services = {
     steamvr = {

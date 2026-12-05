@@ -14,6 +14,7 @@
             bolo = (builtins.getFlake "path:${inputs.bolo}").packages.aarch64-linux;
             mado.mado-view = frame.inputs.nixpkgs.legacyPackages.aarch64-linux.callPackage "${inputs.mado}/view/package.nix" {};
             cleanker = (builtins.getFlake "path:${inputs.cleanker}").packages.aarch64-linux;
+            umetrack-models = frame.inputs.nixpkgs.legacyPackages.x86_64-linux.callPackage "${inputs.self}/modules/hosts/steam-frame/umetrack-models.nix" {};
           };
         };
         modules = [
