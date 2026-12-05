@@ -11,6 +11,7 @@
     ./audio.nix
     ./bolo.nix
     ./mado.nix
+    ./umeframe.nix
     ./beat-saber.nix
   ];
 
