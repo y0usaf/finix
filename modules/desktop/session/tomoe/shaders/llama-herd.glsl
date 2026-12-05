@@ -23,9 +23,6 @@ const float SPEED = 40.0;
 const float JET_ON = 1.0;
 const float JET_LIFT = 1.5;
 const float PI = 3.14159265;
-const float FOLLOW_IDLE = 20.0;
-const float FOLLOW_STEP = 0.25;
-const float GAP[4] = float[4](0.0, 46.0, 76.0, 106.0);
 
 const int LLAMA_BODY[12] = int[12](0, 1920, 3712, 1920, 384, 384, 385, 511, 511, 510, 330, 0);
 const int LLAMA_TIPS[12] = int[12](640, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 330);
@@ -108,68 +105,10 @@ vec3 scenery(vec2 p, float sw, float ground, float time) {
     return color;
 }
 
-bool herd(float px, float sw, out vec4 xs, out vec4 face, out bool moving) {
-    xs = vec4(0.0);
-    face = vec4(1.0);
-    moving = false;
-    if (iTrailCount < 1) {
-        return false;
-    }
-    vec4 last = iTrail[iTrailCount - 1];
-    if (last.z > FOLLOW_IDLE) {
-        return false;
-    }
-    moving = last.z < FOLLOW_STEP;
-    float x = last.x / px;
-    float walked = 0.0;
-    float dir = 0.0;
-    int found = 1;
-    xs[0] = x;
-    for (int j = iTrailCount - 2; j >= 0 && found < 4; j--) {
-        float nx = iTrail[j].x / px;
-        float step = abs(x - nx);
-        if (step <= 0.0) {
-            continue;
-        }
-        if (dir == 0.0) {
-            dir = sign(x - nx);
-        }
-        for (int k = 1; k < 4; k++) {
-            if (k == found && GAP[k] <= walked + step) {
-                xs[k] = mix(x, nx, (GAP[k] - walked) / step);
-                found++;
-            }
-        }
-        walked += step;
-        x = nx;
-    }
-    if (dir == 0.0) {
-        dir = 1.0;
-    }
-    for (int k = 1; k < 4; k++) {
-        if (k >= found) {
-            xs[k] = x - dir * (GAP[k] - walked);
-        }
-    }
-    face[0] = dir;
-    for (int k = 1; k < 4; k++) {
-        float d = xs[k - 1] - xs[k];
-        face[k] = abs(d) > 0.5 ? sign(d) : face[k - 1];
-    }
-    for (int k = 0; k < 4; k++) {
-        float hw = 6.0 * scale(k);
-        xs[k] = clamp(xs[k], hw, sw - hw);
-    }
-    return true;
-}
-
-vec3 llama(vec2 p, vec2 o, float s, bool air, int coat, vec3 color, float face) {
+vec3 llama(vec2 p, vec2 o, float s, bool air, int coat, vec3 color) {
     vec2 c = floor((p - o) / s);
     if (c.x < 0.0 || c.y < 0.0 || c.x > 11.0 || c.y > 11.0) {
         return color;
-    }
-    if (face < 0.0) {
-        c.x = 11.0 - c.x;
     }
     int row = int(c.y);
     int col = int(c.x);
@@ -236,27 +175,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             }
         }
     }
-    vec4 xs;
-    vec4 face;
-    bool moving;
-    if (p.y >= ground - 64.0 && p.y < ground && herd(px, sw, xs, face, moving)) {
-        for (int i = 3; i >= 0; i--) {
-            float s = scale(i);
-            float hw = 6.0 * s;
-            if (pf.x < xs[i] - hw - 1.0 || pf.x > xs[i] + hw + 1.0) {
-                continue;
-            }
-            float hop = moving ? -abs(sin(PI * 2.4 * iTime + float(i) * 1.3)) * (3.0 + s) : 0.0;
-            vec2 o = vec2(floor(xs[i] - hw), ground - 12.0 * s + floor(hop));
-            color = llama(pf, o, s, hop < -3.0, i, color, face[i]);
-        }
-        fragColor = vec4(color, 1.0);
-        return;
-    }
-    if (iTrailCount > 0 && iTrail[iTrailCount - 1].z <= FOLLOW_IDLE) {
-        fragColor = vec4(color, 1.0);
-        return;
-    }
     for (int i = 3; i >= 0; i--) {
         float s = scale(i);
         if (i != 3 || t < t1) {
@@ -283,7 +201,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
                 }
             }
         }
-        color = llama(pf, o, s, at.y < -3.0 || jet, i, color, 1.0);
+        color = llama(pf, o, s, at.y < -3.0 || jet, i, color);
         if (jet) {
             float flame = t >= t1 + JET_ON + 0.2 ? 4.0 + mod(floor(iTime * 20.0), 3.0) + (flying ? 5.0 : 0.0) : 0.0;
             color = jetpack(pf, o, s, flame, color);

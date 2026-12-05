@@ -195,13 +195,6 @@
   (input tomoe
     (url "github:y0usaf/tomoe")
   )
-  (input tomoe-agent
-    (url "git+ssh://git@github.com/y0usaf/tomoe-agent.git")
-  )
-  (input tomoe-pulp
-    (url "git+ssh://git@github.com/y0usaf/tomoe-pulp.git")
-    (exclude-follow nixpkgs)
-  )
   (input tomoe-stable
     (url "github:y0usaf/finix/0c5ac6ce47499b131a76add93fbad6eaece58977")
     (follows (tomoe "tomoe-stable--tomoe"))

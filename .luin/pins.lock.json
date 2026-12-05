@@ -224,14 +224,6 @@
       "type": "flake",
       "url": "github:y0usaf/tomoe"
     },
-    "tomoe-agent": {
-      "type": "flake",
-      "url": "git+ssh://git@github.com/y0usaf/tomoe-agent.git"
-    },
-    "tomoe-pulp": {
-      "type": "flake",
-      "url": "git+ssh://git@github.com/y0usaf/tomoe-pulp.git"
-    },
     "tomoe-stable": {
       "type": "flake",
       "url": "github:y0usaf/finix/0c5ac6ce47499b131a76add93fbad6eaece58977"
@@ -882,29 +874,6 @@
       "repo": "tomoe",
       "owner": "y0usaf",
       "lastModified": 1796315131
-    },
-    "tomoe-agent": {
-      "lastModified": 1796314488,
-      "ref": "refs/heads/main",
-      "rev": "c95cf280d2aec5ac346463451bc7b0036ea4d876",
-      "revCount": 8,
-      "type": "git",
-      "url": "ssh://git@github.com/y0usaf/tomoe-agent.git",
-      "pinType": "flake",
-      "narHash": "sha256-BvCqte3kuV9QBsAjG5qIwLrsokUZJgVODoUzf7xVMRo=",
-      "follows": {
-        "nixpkgs": ["nixpkgs"]
-      }
-    },
-    "tomoe-pulp": {
-      "narHash": "sha256-EVGg7i2mEBSQzInYgVTvfNZyCzew5BFuQrohkziQ534=",
-      "pinType": "flake",
-      "url": "ssh://git@github.com/y0usaf/tomoe-pulp.git",
-      "type": "git",
-      "revCount": 5,
-      "rev": "2bb4e20f0f898c1c1095feab8a9f85f8763ac5c1",
-      "ref": "refs/heads/main",
-      "lastModified": 1796280802
     },
     "tomoe-stable": {
       "follows": {
