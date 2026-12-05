@@ -1,9 +1,13 @@
-:root:not(#carly) .sf-chat-reader {
+:root:not(#carly) .sf-chat-reader,
+:root:not(#carly) .sf-chat-reader.sf-width-wide,
+:root:not(#carly) .sf-chat-reader.sf-width-full {
 	--carly-out: light-dark(#007aff, #0a84ff);
 	--carly-in: light-dark(#e9e9eb, #2c2c2e);
 	--carly-tail-out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12'%3E%3Cpath fill='%23007aff' d='M1.5 0H10.2V7.4C10.2 9.2 11 10.4 12.2 11.2 9.2 10.9 5 6.8 1.5 6Z'/%3E%3C/svg%3E");
 	--carly-tail-in: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12'%3E%3Cpath fill='%23e9e9eb' d='M1.5 0H10.2V7.4C10.2 9.2 11 10.4 12.2 11.2 9.2 10.9 5 6.8 1.5 6Z'/%3E%3C/svg%3E");
-	--carly-col: 720px;
+	--carly-col: var(--cc-col, 720px);
+	--rd-measure: var(--carly-col);
+	--rd-composer: var(--carly-col);
 	--carly-bubble: min(82%, 560px);
 	--frost-you-fill: transparent;
 	--frost-you-ink: #fff;
@@ -16,13 +20,51 @@
 	--omp-answer-edge: none;
 	--omp-answer-user-edge: none;
 }
-html[data-theme='dark']:not(#carly) .sf-chat-reader {
+html[data-theme='dark']:not(#carly) .sf-chat-reader,
+html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-wide,
+html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	--carly-tail-out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12'%3E%3Cpath fill='%230a84ff' d='M1.5 0H10.2V7.4C10.2 9.2 11 10.4 12.2 11.2 9.2 10.9 5 6.8 1.5 6Z'/%3E%3C/svg%3E");
 	--carly-tail-in: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12'%3E%3Cpath fill='%232c2c2e' d='M1.5 0H10.2V7.4C10.2 9.2 11 10.4 12.2 11.2 9.2 10.9 5 6.8 1.5 6Z'/%3E%3C/svg%3E");
 }
 :root:not(#carly) .tv-block > .sf-chat-reader.sf-main:not([data-surface='omp.rewind']) {
 	--rd-gap: 0px;
 	gap: 0;
+}
+:root:not(#carly) .tv-block > .sf-chat-reader.sf-main > :not([data-role='omp.working']) {
+	align-self: center;
+	width: 100%;
+	max-width: var(--carly-col);
+	margin-inline: auto;
+}
+:root:not(#carly) .sf-chat-reader.sf-dock > .sf-col:not([data-role]) > :not([data-role^='omp.editor']),
+:root:not(#carly) .sf-chat-reader :is(
+	.sf-row[data-role='omp.hud.activity'],
+	.sf-col[data-role='omp.queue'],
+	.sf-row[data-role='omp.hud'],
+	.sf-col[data-role='omp.tray'],
+	.sf-row[data-role='omp.track']
+),
+:root:not(#carly) .sf-chat-reader.sf-dock > .sf-col[data-role='omp.hud.status'] {
+	align-self: center;
+	width: 100%;
+	max-width: var(--carly-col);
+	margin-left: auto;
+	margin-right: auto;
+}
+:root:not(#carly) .sf-chat-reader .sf-row[data-role='omp.hud.activity'] {
+	align-items: center;
+	padding-inline: 0;
+	gap: 10px;
+}
+:root:not(#carly) .sf-chat-reader .sf-row[data-role='omp.hud.activity'] > .sf-tray-dots {
+	order: 2;
+	margin-left: auto;
+	align-self: center;
+}
+:root:not(#carly) .sf-chat-reader .sf-row[data-role='omp.hud.activity'] > .sf-col[data-role='omp.hud.status'] {
+	order: 0;
+	flex: 1 1 0;
+	min-width: 0;
 }
 :where(:root:not(#carly) .tv-block > .sf-chat-reader.sf-main:not([data-surface='omp.rewind']) > :not([data-role='omp.user']):not([data-role^='omp.assistant']):not([data-role='omp.queue']):not([data-role='omp.working']):not([data-role='omp.chat.msg']):not([data-role='omp.bot.you']):not([data-role='omp.bot.reply'])) {
 	margin-top: 6px;
@@ -170,7 +212,7 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader {
 	gap: 4px;
 	width: auto;
 	height: 42px;
-	margin: 0 0 14px max(-8px, calc((100% - var(--carly-col)) / 2 - 8px));
+	margin: 0 0 8px -8px;
 	padding: 0 14px 8px 22px;
 	border-radius: 0;
 	background: var(--carly-in);
@@ -182,6 +224,9 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader {
 	);
 	font-size: 0;
 	color: transparent;
+}
+:root:not(#carly) .sf-chat-reader.sf-main > [data-role='omp.working'] {
+	margin: 0 0 14px max(-8px, calc((100% - var(--carly-col)) / 2 - 8px));
 }
 :root:not(#carly) .sf-chat-reader [data-role='omp.working'] > * {
 	display: none;

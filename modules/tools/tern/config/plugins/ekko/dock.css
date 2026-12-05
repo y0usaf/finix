@@ -1,11 +1,16 @@
 :root {
-	--cc-col: min(720px, max(240px, calc(100vw - 440px)));
+	--cc-col: min(720px, max(240px, calc(100vw - 448px)));
 	--cc-omp-w: min(720px, calc(100vw - 48px));
 	--cc-shell-w: min(440px, calc(100vw - 48px));
+	--cc-joined-w: min(440px, calc(100vw - 48px));
 	--cc-dock-h: 44px;
 	--cc-dock-bottom: 12px;
 	--cc-left-w: 132px;
 	--cc-right-w: 50px;
+	--cc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) body {
+	background: var(--panel) !important;
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) aside#sidebar {
@@ -44,58 +49,128 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .sf-region.sf-dock {
 	overflow: visible !important;
 }
 
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-in {
-	width: var(--cc-shell-w);
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-in {
 	min-width: 0;
 	max-width: none;
 	flex: none;
+	transition: width 0.28s var(--cc-ease), padding 0.24s var(--cc-ease);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-in {
+	width: var(--cc-shell-w);
 	padding: 0 6px;
 	gap: 4px;
 	justify-content: flex-start;
-	transition: width 0.24s var(--out);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ nav#tabbar:not(.tn-joined) .tb-in {
 	width: var(--cc-omp-w);
 }
-
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar.tn-joined .tb-in {
+	width: var(--cc-joined-w);
+}
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-peers {
 	display: none;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-session-tab {
-	width: 32px;
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tn-session-tab {
 	min-width: 32px;
-	padding: 0;
+	overflow: hidden;
+	transition:
+		padding 0.24s var(--cc-ease),
+		gap 0.24s var(--cc-ease),
+		background 0.16s ease;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-session-tab {
+	padding: 0 9px;
+	gap: 0;
 	justify-content: center;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tn-session-tab .nm {
+	display: inline-block;
+	max-width: 110px;
+	overflow: hidden;
+	white-space: nowrap;
+	opacity: 1;
+	transform: translateX(0);
+	transition:
+		max-width 0.24s var(--cc-ease),
+		opacity 0.16s ease 0.06s,
+		transform 0.22s var(--cc-ease) 0.04s;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-session-tab .nm {
-	display: none;
+	max-width: 0;
+	opacity: 0;
+	transform: translateX(-5px);
+	pointer-events: none;
+	transition:
+		max-width 0.2s var(--cc-ease),
+		opacity 0.1s ease,
+		transform 0.16s var(--cc-ease);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-cmd {
+	position: relative;
+	min-width: 32px;
+	max-width: 260px;
+	overflow: visible;
+	transition:
+		max-width 0.26s var(--cc-ease),
+		padding 0.24s var(--cc-ease),
+		gap 0.24s var(--cc-ease),
+		margin 0.24s var(--cc-ease),
+		background 0.18s ease;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd {
-	width: 32px;
-	min-width: 32px;
-	flex: 0 0 32px;
-	padding: 0;
+	max-width: 32px;
+	flex: 0 0 auto;
+	padding: 0 9px;
+	gap: 0;
+	margin-right: 6px;
 	justify-content: center;
 	background: transparent;
-	margin-right: 6px;
-	position: relative;
+	border-radius: 16px;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd:hover {
 	background: rgb(from var(--dock-fg) r g b / 10%);
 }
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-cmd .lbl,
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-cmd .kbds {
+	max-width: 160px;
+	overflow: hidden;
+	white-space: nowrap;
+	opacity: 1;
+	transform: translateX(0);
+	transition:
+		max-width 0.24s var(--cc-ease),
+		opacity 0.16s ease 0.06s,
+		transform 0.22s var(--cc-ease) 0.04s;
+}
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd .lbl,
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd .kbds {
-	display: none;
+	max-width: 0;
+	opacity: 0;
+	margin: 0;
+	padding: 0;
+	transform: translateX(-6px);
+	pointer-events: none;
+	transition:
+		max-width 0.2s var(--cc-ease),
+		opacity 0.1s ease,
+		transform 0.16s var(--cc-ease);
 }
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd::after {
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-cmd::after {
 	content: "";
 	position: absolute;
 	right: -5px;
-	top: 7px;
-	bottom: 7px;
+	top: 50%;
 	width: 1px;
+	height: 16px;
 	background: rgb(from var(--dock-fg) r g b / 16%);
+	opacity: 0;
+	transform: translateY(-50%) scaleY(0.2);
 	pointer-events: none;
+	transition: opacity 0.18s ease, transform 0.22s var(--cc-ease);
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-cmd::after {
+	opacity: 1;
+	transform: translateY(-50%) scaleY(1);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tb-tools {
 	display: none;
@@ -107,51 +182,62 @@ html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-ib-badge {
 html.lay-dock.tabs-v:not(.tabs-auto) #tn-band {
 	display: none !important;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ footer#widgetbar {
-	display: none !important;
-}
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar {
+html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar {
 	position: fixed !important;
 	top: auto !important;
 	bottom: var(--cc-dock-bottom) !important;
 	left: calc(50% - var(--cc-shell-w) / 2 + var(--cc-left-w)) !important;
+	right: auto !important;
 	width: calc(var(--cc-shell-w) - var(--cc-left-w) - var(--cc-right-w)) !important;
 	height: var(--cc-dock-h) !important;
+	padding: 0 8px !important;
 	background: transparent !important;
 	border: 0 !important;
 	box-shadow: none !important;
-	z-index: 16 !important;
-	pointer-events: none;
+	z-index: 20 !important;
 	display: flex !important;
 	align-items: center;
+	overflow: hidden;
 	color-scheme: dark;
 	--ink: var(--dock-fg);
 	--t1: var(--dock-fg);
 	--t2: rgb(from var(--dock-fg) r g b / 78%);
 	--t3: rgb(from var(--dock-fg) r g b / 58%);
-	color: var(--t1);
+	opacity: 1;
+	transform: translateY(0) scale(1);
+	transition:
+		opacity 0.18s ease 0.08s,
+		transform 0.24s var(--cc-ease) 0.06s;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-row {
-	padding: 0 8px !important;
-	height: var(--cc-dock-h) !important;
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ footer#widgetbar {
+	opacity: 0 !important;
+	pointer-events: none !important;
+	transform: translateY(-7px) scale(0.96);
+	transition:
+		opacity 0.12s ease 0s,
+		transform 0.16s var(--cc-ease) 0s;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-row {
+	width: 100%;
+	gap: 6px;
 	align-items: center;
-	gap: 10px;
-	background: transparent !important;
+	justify-content: flex-start;
+	overflow: hidden;
+	min-width: 0;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg {
-	pointer-events: auto;
-	color: rgb(from var(--dock-fg) r g b / 88%) !important;
+html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg {
+	color: var(--dock-fg) !important;
 	font-size: 12.5px;
+	min-width: 0;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-ico,
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-cwd-dim {
+html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-ico,
+html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-cwd-dim {
 	color: rgb(from var(--dock-fg) r g b / 52%) !important;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar .wg-cwd-leaf {
-	color: rgb(from var(--dock-fg) r g b / 92%) !important;
+html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-cwd-leaf {
+	color: var(--dock-fg) !important;
 	font-weight: 500;
 }
-
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.editor"] {
 	width: 100%;
 	max-width: var(--cc-col);
@@ -326,22 +412,97 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	font-size: 0 !important;
 }
 
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"],
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"],
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ footer#widgetbar {
-	opacity: 1;
-	transform: translateY(0);
-	transition: opacity 0.16s ease 0.08s, transform 0.2s var(--out) 0.06s;
+@keyframes cc-dock-roll-in {
+	from {
+		opacity: 0;
+		transform: translateY(8px) scale(0.95);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
 }
-html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]),
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] {
+	opacity: 1;
+	transform: translateY(0) scale(1);
+	animation: cc-dock-roll-in 0.24s var(--cc-ease) backwards;
+	transition:
+		opacity 0.18s ease 0.08s,
+		transform 0.24s var(--cc-ease) 0.06s;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > .sf-status {
+	animation-delay: 0.03s;
+	transition-delay: 0.1s, 0.08s;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > [data-role="omp.composer.usage"] {
+	animation-delay: 0.05s;
+	transition-delay: 0.12s, 0.1s;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] {
+	animation-delay: 0.07s;
+	transition-delay: 0.14s, 0.12s;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]),
 html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"],
 html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel:not(.ph-chat) ~ footer#widgetbar {
 	opacity: 0 !important;
 	pointer-events: none !important;
-	transform: translateY(6px);
-	transition: opacity 0.1s ease 0s, transform 0.12s var(--out) 0s;
+	transform: translateY(8px) scale(0.95);
+	animation: none !important;
+	transition:
+		opacity 0.12s ease 0s,
+		transform 0.16s var(--cc-ease) 0s;
 }
 
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-in {
-	transition: width 0.24s var(--out);
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-dim {
+	background: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet {
+	position: relative !important;
+	left: auto !important;
+	top: auto !important;
+	bottom: auto !important;
+	translate: none !important;
+	margin: auto auto 0 !important;
+	width: min(640px, calc(100% - 24px)) !important;
+	max-width: 640px !important;
+	height: min(440px, calc(100% - 96px), var(--pk-fit, 440px)) !important;
+	border-radius: 22px !important;
+	color-scheme: dark;
+	--dock-anchor: 50%;
+	--dock-control-width: 140px;
+	--ink: var(--dock-fg);
+	--t1: var(--dock-fg);
+	--t2: rgb(from var(--dock-fg) r g b / 72%);
+	--t3: rgb(from var(--dock-fg) r g b / 54%);
+	--t4: rgb(from var(--dock-fg) r g b / 36%);
+	--l1: rgb(from var(--dock-fg) r g b / 8%);
+	--l2: rgb(from var(--dock-fg) r g b / 14%);
+	--l3: rgb(from var(--dock-fg) r g b / 20%);
+	--tv-fg: #f5f5f5;
+	--tv-bg: var(--dock-ink);
+	--cn-pane: var(--dock-ink);
+	--sp-panel: var(--dock-ink);
+	background: var(--dock-ink) !important;
+	box-shadow: var(--dock-shadow) !important;
+	-stencil-rim: var(--dock-rim);
+	-stencil-bridge-name: --dock;
+	-stencil-island: open var(--dock-anchor, 50%) var(--dock-control-width, 140px) 410ms;
+	animation: none !important;
+	overflow: hidden;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet > * {
+	-stencil-island: content;
+	animation: dockFace 230ms linear backwards;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet .pk-sticky {
+	background: var(--dock-ink);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet::after {
+	display: none;
 }
