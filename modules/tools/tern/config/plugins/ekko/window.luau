@@ -139,54 +139,6 @@ for _, cmd in ipairs(locked_commands) do
 	tern.override(cmd, locked)
 end
 
-local work_state = 0
-
-local WORK_LABELS: { [number]: string } = {
-	[0] = "Tools: Intent only",
-	[1] = "Tools: Latest expanded",
-	[2] = "Tools: All expanded",
-}
-
-local WORK_CSS: { [number]: string } = {
-	[0] = [[
-.sf-chat-reader.sf-main > .sf-work-now:not(.st-ask):not([data-role^='omp.ask']) > :is(.sf-tool-body, .sf-tool-more, .sf-card-body, .sf-more, .sf-section-body),
-.sf-chat-reader.sf-main > .sf-work-now:not(.st-ask):not([data-role^='omp.ask']) :is(.sf-tool-body, .sf-tool-more, .sf-section[data-role^='omp.thinking'] > .sf-section-body),
-.sf-chat-reader.sf-main > * > .sf-work-now:not(.st-ask):not([data-role^='omp.ask']) > :is(.sf-tool-body, .sf-tool-more, .sf-card-body, .sf-more, .sf-section-body),
-.sf-chat-reader.sf-main > .sf-tool:not(.sf-work-open):not(.st-ask):not([data-role^='omp.ask']) > :is(.sf-tool-body, .sf-tool-more),
-.sf-chat-reader.sf-main > .sf-card[data-role^='omp.tool']:not(.sf-work-open):not(.st-ask):not([data-role^='omp.ask']) > :is(.sf-card-body, .sf-more) {
-	display: none;
-}
-]],
-	[1] = "",
-	[2] = [[
-.sf-chat-reader.sf-main .sf-tool.collapsed.nopreview > .sf-tool-body:not(:empty),
-.sf-chat-reader.sf-main .sf-card[data-role^='omp.tool'].collapsed.nopreview > .sf-card-body:not(:empty) {
-	display: flex !important;
-}
-.sf-chat-reader.sf-main .sf-tool.clamped > .sf-tool-body,
-.sf-chat-reader.sf-main .sf-card[data-role^='omp.tool'].clamped > .sf-card-body,
-.sf-chat-reader.sf-main .sf-tool .sf-code.clamped > .sf-code-body,
-.sf-chat-reader.sf-main .sf-tool .sf-shell.clamped .sf-shell-panes {
-	max-height: none !important;
-	overflow: visible !important;
-	mask-image: none !important;
-	-webkit-mask-image: none !important;
-}
-.sf-chat-reader.sf-main .sf-tool .sf-term-clip.clamped {
-	height: auto !important;
-	overflow: visible !important;
-	mask-image: none !important;
-	-webkit-mask-image: none !important;
-}
-.sf-chat-reader.sf-main .sf-tool.clamped > .sf-tool-more,
-.sf-chat-reader.sf-main .sf-card[data-role^='omp.tool'].clamped > .sf-more,
-.sf-chat-reader.sf-main .sf-tool .sf-code-more,
-.sf-chat-reader.sf-main .sf-tool .sf-ansi-more {
-	display: none !important;
-}
-]],
-}
-
 local locked_settings: { [string]: any } = {
 	layout = "Dock",
 	tabs = "Vertical",
@@ -198,6 +150,7 @@ local locked_settings: { [string]: any } = {
 	surface_chat = "Reader",
 	chat_width = "Standard",
 	surface_md_colors = "Theme",
+	surface_fold_work = true,
 	surface_fold_thinking = true,
 	surface_thought_lines = 1,
 	agent_placement = "new_tab",
@@ -212,66 +165,12 @@ local function enforce_settings(cx: WindowCx)
 			dirty = true
 		end
 	end
-	local fold_work = work_state ~= 2
-	if cx.settings:get("surface_fold_work") ~= fold_work then
-		patch.surface_fold_work = fold_work
-		dirty = true
-	end
 	if dirty then
 		cx.settings:set_many(patch)
 	end
 end
 
-local function apply_work_state(cx: WindowCx, notify: boolean)
-	tern.css("work_expand", WORK_CSS[work_state] or "")
-	local fold_work = work_state ~= 2
-	if cx.settings:get("surface_fold_work") ~= fold_work then
-		cx.settings:set("surface_fold_work", fold_work)
-	end
-	if notify then
-		cx:toast("info", WORK_LABELS[work_state] or "")
-	end
-end
-
-tern.css("work_expand", WORK_CSS[work_state])
-
-tern.command({
-	id = "cycle_work_expand",
-	title = "Cycle tool detail (Intent / Latest / All)",
-	group = "Surface",
-	run = function(cx: WindowCx)
-		local pane = cx.session:focused()
-		if not pane then
-			work_state = (work_state + 1) % 3
-			apply_work_state(cx, true)
-			return
-		end
-		local info = cx.session:pane(pane)
-		local is_surface = info ~= nil and info.kind == "agent"
-		if not is_surface then
-			local ok, surf = pcall(function()
-				return cx.session:surface(pane, { nodes = 1, depth = 1 })
-			end)
-			if ok and type(surf) == "table" and surf.dock ~= nil then
-				is_surface = true
-			end
-		end
-		if is_surface then
-			work_state = (work_state + 1) % 3
-			apply_work_state(cx, true)
-		elseif info ~= nil and info.kind == "terminal" then
-			pcall(function()
-				cx:run(pane, "\x0f")
-			end)
-		else
-			work_state = (work_state + 1) % 3
-			apply_work_state(cx, true)
-		end
-	end,
-})
-
 tern.on("window_start", function(cx: WindowCx)
-	tern.css("work_expand", WORK_CSS[work_state] or "")
 	enforce_settings(cx)
 	sweep(cx)
 end)

@@ -859,6 +859,10 @@
       startup:
         setupWizard: false
         checkUpdate: false
+        quiet: true
+      display:
+        hideToolActivity: true
+      hideThinkingBlock: true
       advisor:
         enabled: false
       spelling:
@@ -886,6 +890,10 @@
       startup:
         setupWizard: false
         checkUpdate: false
+        quiet: true
+      display:
+        hideToolActivity: true
+      hideThinkingBlock: true
       defaultThinkingLevel: ${catalog.ompThinkingLevel}
       plan:
         enabled: false

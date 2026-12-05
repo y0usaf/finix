@@ -576,6 +576,8 @@ in {
           bash.gitGuard = true;
           startup.checkUpdate = false;
           startup.setupWizard = false;
+          startup.quiet = true;
+          display.hideToolActivity = true;
           setupVersion = 3;
           dev.autoqa = false;
           debug.enabled = false;
