@@ -726,7 +726,7 @@
       trap 'exit 130' INT
       trap 'exit 143' TERM
       mkdir -p "$state/agent" "$state/data" "$state/state" "$state/cache" "$state/tmp" "$state/work"
-      cp "$seed/models.json" "$seed/settings.json" "$seed/models.yml" "$state/agent/"
+      cp "$seed/models.json" "$seed/settings.json" "$seed/models.yml" "$seed/keybindings.yml" "$state/agent/"
       cp "$seed/ablit.yml" "$state/agent/config.yml"
       prompt=""
       if [ "''${1:-}" = "--ablit-system-prompt" ] && [ "$#" -ge 2 ]; then
@@ -939,6 +939,10 @@
     agentsMd = pkgs.writeText "AGENTS.md" config.user.dev.prompts.agentsMd.portable;
     taskAgent = pkgs.writeText "task.md" prompts.taskAgent;
     systemTemplate = pkgs.writeText "SYSTEM_TEMPLATE.md" "{% if mountedCommands %}{{toolCommandDocs}}{% endif %}\n";
+    keybindings = pkgs.writeText "keybindings.yml" (lib.generators.toYAML {} {
+      "app.live.toggle" = [];
+      "app.plan.toggle" = [];
+    });
   };
   seed = pkgs.runCommand "omp-box-seed" {} ''
     mkdir -p $out/store $out/ext $out/bin
@@ -948,6 +952,7 @@
     cp ${files.config} $out/config.yml
     cp ${files.agentsMd} $out/AGENTS.md
     cp ${files.systemTemplate} $out/SYSTEM_TEMPLATE.md
+    cp ${files.keybindings} $out/keybindings.yml
     cp ${files.taskAgent} $out/task.md
     cp ${files.ablitConfig} $out/ablit.yml
     ${lib.concatStrings (lib.mapAttrsToList (name: path: let

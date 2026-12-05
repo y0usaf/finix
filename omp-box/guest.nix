@@ -742,7 +742,7 @@ in {
                     echo "omp-seed: cannot create ${person.home}/.omp" >&2
                 fi
                 if ${pkgs.util-linux}/bin/runuser -u ${person.name} -- ${pkgs.coreutils}/bin/install -d -m 700 ${person.home}/.omp/agent; then
-                  for file in models.json settings.json config.yml models.yml AGENTS.md SYSTEM_TEMPLATE.md; do
+                  for file in models.json settings.json config.yml models.yml AGENTS.md SYSTEM_TEMPLATE.md keybindings.yml; do
                     ${pkgs.util-linux}/bin/runuser -u ${person.name} -- ${pkgs.coreutils}/bin/install -m 600 "$src/$file" ${person.home}/.omp/agent/$file ||
                       echo "omp-seed: cannot install $file for ${person.name}" >&2
                   done

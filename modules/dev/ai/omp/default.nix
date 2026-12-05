@@ -645,7 +645,10 @@ in {
       ".omp/agent/SYSTEM_TEMPLATE.md".text = "{% if mountedCommands %}{{toolCommandDocs}}{% endif %}\n";
       ".omp/agent/keybindings.yml" = {
         generator = lib.generators.toYAML {};
-        value."app.plan.toggle" = [];
+        value = {
+          "app.live.toggle" = [];
+          "app.plan.toggle" = [];
+        };
       };
       ".omp/agent/models.yml".text =
         builtins.readFile ./models.yml
