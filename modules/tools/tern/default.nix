@@ -233,6 +233,7 @@
       "plugins/ekko/plugin.toml" = ./config/plugins/ekko/plugin.toml;
       "plugins/ekko/window.luau" = ./config/plugins/ekko/window.luau;
       "plugins/ekko/capsule.css" = ./config/plugins/ekko/capsule.css;
+      "plugins/ekko/chat.css" = ./config/plugins/ekko/chat.css;
       "plugins/block-menu/plugin.toml" = ./config/plugins/block-menu/plugin.toml;
       "plugins/block-menu/window.luau" = generators.sourceFile "window.luau" (generators.luau.render (({
           PickItem,
