@@ -16,7 +16,11 @@ end
 
 local function own_tab(cx: WindowCx, pane: number)
 	local info = cx.session:pane(pane)
-	if not info or info.floating or info.parked then
+	if not info then
+		return
+	end
+	if info.floating or info.parked then
+		cx.layout:move_to_new_tab(pane, nil, { focus = info.focused })
 		return
 	end
 	local tab = cx.session:tab_of(pane)
@@ -28,6 +32,11 @@ end
 
 local function sweep(cx: WindowCx)
 	local focused = cx.session:focused()
+	for _, info in ipairs(cx.session:panes()) do
+		if info.floating or info.parked then
+			cx.layout:move_to_new_tab(info.pane, nil, { focus = info.pane == focused })
+		end
+	end
 	for _, tab in ipairs(cx.session:tabs()) do
 		local layout = cx.session:layout(tab.id)
 		if layout and layout.root.split then
@@ -60,17 +69,70 @@ local locked_commands: { string } = {
 	"layout:float",
 	"layout:tiles",
 	"layout:studio",
+	"layout:dock",
 	"toggle_tab_orientation",
 	"tabs:horizontal",
+	"tabs:vertical",
 	"toggle_sidebar",
 	"toggle_widget_bar",
 	"edit_widgets",
+	"chat:reader",
 	"chat:spine",
 	"chat:console",
+	"composer_text",
+	"pane_headers:never",
 	"pane_headers:split",
 	"pane_headers:always",
 	"equalize",
 	"interface_style",
+	"zoom",
+	"next_pane",
+	"previous_pane",
+	"move_pane:left",
+	"move_pane:right",
+	"move_pane:up",
+	"move_pane:down",
+	"move_pane_to_tab",
+	"open_url_in_split",
+	"collapse_all_sessions",
+	"native_surfaces",
+	"fold_work",
+	"fold_thinking",
+	"surface_diffs",
+	"surface_headings:auto",
+	"surface_headings:annotated",
+	"surface_headings:sized",
+	"surface_md_colors:auto",
+	"surface_md_colors:plain",
+	"surface_md_colors:theme",
+	"files",
+	"focus_files",
+	"reveal_active_file",
+	"reveal_cwd",
+	"files_pin",
+	"open_folder",
+	"files_filter",
+	"files_collapse_all",
+	"files_toggle_hidden",
+	"pip",
+	"pip_dock:left",
+	"pip_dock:right",
+	"pip_dock:up",
+	"pip_dock:down",
+	"pip_corner:top_left",
+	"pip_corner:top_right",
+	"pip_corner:bottom_left",
+	"pip_corner:bottom_right",
+	"pip_stash_all",
+	"pip_over",
+	"new_browser_pip",
+	"open_url_in_pip",
+	"peek",
+	"mission_control",
+	"park_pane",
+	"parked_panes",
+	"edit_draft",
+	"review_changes",
 }
 
 for _, cmd in ipairs(locked_commands) do
@@ -83,7 +145,15 @@ local locked_settings: { [string]: any } = {
 	tabs_autohide = false,
 	pane_headers = "Never",
 	widgets_hidden = true,
+	focus_enters_files = false,
+	native_surfaces = true,
 	surface_chat = "Reader",
+	chat_width = "Standard",
+	surface_md_colors = "Theme",
+	surface_fold_work = true,
+	surface_fold_thinking = true,
+	surface_thought_lines = 1,
+	agent_placement = "new_tab",
 }
 
 local function enforce_settings(cx: WindowCx)
@@ -105,6 +175,7 @@ tern.on("window_start", function(cx: WindowCx)
 	sweep(cx)
 end)
 tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
+	enforce_settings(cx)
 	sweep(cx)
 end)
 
@@ -116,6 +187,9 @@ tern.on("pane_created", function(ev: PaneEvent, cx: WindowCx)
 		end
 	end)
 end)
+tern.on("float_moved", function(ev: any, cx: WindowCx)
+	own_tab(cx, ev.pane)
+end)
 
 local binds: { { string } } = {
 	{ "ctrl+p>n", "new_tab" },
@@ -124,16 +198,10 @@ local binds: { { string } } = {
 	{ "ctrl+p>x", "close_pane" },
 	{ "ctrl+p>tab", "next_tab_across_sessions" },
 	{ "ctrl+p>shift+tab", "previous_tab_across_sessions" },
-	{ "ctrl+p>h", "focus_pane:left" },
 	{ "ctrl+p>j", "next_tab" },
 	{ "ctrl+p>k", "previous_tab" },
-	{ "ctrl+p>l", "focus_pane:right" },
-	{ "ctrl+p>m", "park_pane" },
-	{ "ctrl+p>s", "parked_panes" },
-	{ "ctrl+p>t", "pip" },
 	{ "ctrl+p>a", "inbox" },
 	{ "ctrl+p>b", "inbox" },
-	{ "ctrl+p>c", "peek" },
 	{ "ctrl+p>p", "find_pane" },
 	{ "ctrl+p>g", "find_pane" },
 	{ "ctrl+shift+u", "find_pane" },
