@@ -2,6 +2,10 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--vt-room: 0px;
 	--vt-w: 44px;
 }
+html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
+	left: calc(72px * var(--tn-zoom, 1));
+	right: calc(72px * var(--tn-zoom, 1));
+}
 html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
 	top: 50%;
 	bottom: auto;

@@ -70,13 +70,40 @@ local locked_commands: { string } = {
 	"pane_headers:split",
 	"pane_headers:always",
 	"equalize",
+	"interface_style",
 }
 
 for _, cmd in ipairs(locked_commands) do
 	tern.override(cmd, locked)
 end
 
-tern.on("window_start", sweep)
+local locked_settings: { [string]: any } = {
+	layout = "Dock",
+	tabs = "Vertical",
+	tabs_autohide = false,
+	pane_headers = "Never",
+	widgets_hidden = true,
+	surface_chat = "Reader",
+}
+
+local function enforce_settings(cx: WindowCx)
+	local patch: { [string]: any } = {}
+	local dirty = false
+	for k, v in pairs(locked_settings) do
+		if cx.settings:get(k) ~= v then
+			patch[k] = v
+			dirty = true
+		end
+	end
+	if dirty then
+		cx.settings:set_many(patch)
+	end
+end
+
+tern.on("window_start", function(cx: WindowCx)
+	enforce_settings(cx)
+	sweep(cx)
+end)
 tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 	sweep(cx)
 end)
