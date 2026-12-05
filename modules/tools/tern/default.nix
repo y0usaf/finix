@@ -110,7 +110,111 @@
     cp ${./config/plugins/tern-lua/window.luau} $out/window.luau
     ln -s ${ternLuaRelay} $out/bin/tern-lua-bridge
   '';
-  ternSettings = builtins.fromJSON (builtins.readFile ./config/settings.json);
+  ternSettings = {
+    theme = "System";
+    copy_on_select = true;
+    cursor = {
+      programs = true;
+      blink = false;
+      trail = "warp";
+    };
+    crt_power_off = true;
+    link_target = "Browser";
+    contrast = "Always";
+    layout = "Dock";
+    tabs = "Vertical";
+    tabs_autohide = false;
+    pane_headers = "Never";
+    font_size = 22;
+    ui_font_size = 18;
+    padding_x = 0;
+    padding_y = 0;
+    system_title_bar = true;
+    widgets = [
+      {id = "cwd";}
+      {id = "git";}
+      {id = "run";}
+      {id = "spacer";}
+      {id = "lines";}
+      {id = "size";}
+      {id = "status";}
+    ];
+    widgets_hidden = true;
+    material = "Solid";
+    focus_enters_files = false;
+    native_surfaces = true;
+    opacity = 0;
+    blur = 0;
+    plugins_disabled = [
+      "chime"
+      "agent-tabs"
+    ];
+    surface_chat = "Reader";
+    chat_width = "Standard";
+    surface_md_colors = "Theme";
+    surface_fold_work = true;
+    surface_fold_thinking = true;
+    surface_thought_lines = 1;
+    new_tabs = "Home";
+    agent_placement = "new_tab";
+    snap_text = true;
+    frames_queued = 1;
+    renderer = "gpu";
+    carly = {
+      model = "anthropic/claude-opus-5-5:high";
+    };
+    keybinds = {
+      "ctrl+delete" = "close_tab";
+      "ctrl+j" = "next_tab";
+      "ctrl+k" = "previous_tab";
+      "ctrl+shift+j" = "move_tab_right";
+      "ctrl+shift+k" = "move_tab_left";
+      "ctrl+tab" = "show_previous_tab";
+      "ctrl+shift+n" = "unbind";
+      "ctrl+shift+m" = "unbind";
+      "ctrl+shift+b" = "unbind";
+      "ctrl+alt+shift+n" = "unbind";
+      "ctrl+shift+z" = "unbind";
+      "ctrl+alt+shift+o" = "unbind";
+      "ctrl+alt+shift+k" = "unbind";
+      "ctrl+alt+shift+e" = "unbind";
+      "ctrl+alt+shift+g" = "unbind";
+      "ctrl+alt+escape" = "unbind";
+      "ctrl+alt+shift+enter" = "unbind";
+      "ctrl+alt+g" = "unbind";
+      "ctrl+shift+l" = "unbind";
+      "ctrl+shift+\\" = "unbind";
+      "ctrl+alt+shift+\\" = "unbind";
+      "ctrl+alt+shift+j" = "unbind";
+      "ctrl+shift+r" = "unbind";
+      "ctrl+shift+]" = "unbind";
+      "ctrl+shift+[" = "unbind";
+      "ctrl+shift+e" = "unbind";
+      "ctrl+0" = "unbind";
+      "ctrl+alt+shift+p" = "unbind";
+      "ctrl+shift+;" = "unbind";
+      "ctrl+alt+shift+b" = "unbind";
+      "ctrl+alt+down" = "unbind";
+      "ctrl+alt+up" = "unbind";
+      "ctrl+shift+down" = "unbind";
+      "ctrl+shift+up" = "unbind";
+      "ctrl+alt+shift+left" = "unbind";
+      "ctrl+alt+shift+right" = "unbind";
+      "ctrl+alt+shift+up" = "unbind";
+      "ctrl+alt+shift+down" = "unbind";
+      "ctrl+alt+shift+home" = "unbind";
+      "ctrl+alt+shift+end" = "unbind";
+      "ctrl+alt+shift+pageup" = "unbind";
+      "ctrl+alt+shift+pagedown" = "unbind";
+      "alt+shift+=" = "unbind";
+      "alt+shift+left" = "unbind";
+      "alt+shift+right" = "unbind";
+      "alt+shift+up" = "unbind";
+      "alt+shift+down" = "unbind";
+    };
+  };
+
+  ternSettingsJson = (pkgs.formats.json {}).generate "settings.json" ternSettings;
 
   lockedSettingKeys = [
     "theme"
@@ -130,15 +234,9 @@
     "agent_placement"
   ];
 
-  toLuauScalar = v:
-    if builtins.isBool v then (if v then "true" else "false")
-    else if builtins.isInt v then toString v
-    else if builtins.isString v then builtins.toJSON v
-    else throw "ekko locked_settings: unsupported value type";
-
   ekkoLockedSettingsLuau =
     "{\n"
-    + lib.concatMapStrings (k: "\t${k} = ${toLuauScalar ternSettings.${k}},\n") lockedSettingKeys
+    + lib.concatMapStrings (k: "\t${k} = ${builtins.toJSON ternSettings.${k}},\n") lockedSettingKeys
     + "}";
 
   ekkoWindowLuau = pkgs.writeText "ekko-window.luau" (
@@ -566,7 +664,7 @@
           ]
         ]))
         generators.luau));
-      "settings.json" = ./config/settings.json;
+      "settings.json" = ternSettingsJson;
     }
     // lib.mapAttrs (name: path: builtins.toFile (builtins.baseNameOf name) "${path}\n") pluginPaths;
 
