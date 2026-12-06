@@ -34,7 +34,7 @@
       (etc-file "luinos/stage1.conf" 420
         ,(str "timeout\t15\n"
               "emergency\t0\n"
-              "mods\tnvme\tthunderbolt\txhci_pci\tahci\tusbhid\tusb_storage\tsd_mod\tbtrfs\n"
+              "mods\tnvme\tthunderbolt\txhci_pci\tahci\tusbhid\tusb_storage\tsd_mod\tbtrfs\tvfat\tnls_cp437\tnls_iso8859-1\tdm_mod\n"
               "btrfs-scan\n"
               "mount-blk\tUUID=" du "\t/sysroot\tbtrfs\tsubvol=@luinos," bo "\n"
               "mount-blk\tUUID=" du "\t/sysroot/btrfs\tbtrfs\tsubvolid=5," bo "\n"
@@ -57,7 +57,8 @@
         ,(str "kernel_version=7.3.4\n"
               "microcode=amd\n"
               "oot_modules=nvidia gpu_unlock zenpower v4l2loopback\n"
-              "initrd_modules=nvme thunderbolt xhci_pci ahci usbhid usb_storage sd_mod btrfs\n"
+              "initrd_modules=nvme thunderbolt xhci_pci ahci usbhid usb_storage sd_mod btrfs vfat nls_cp437 nls_iso8859-1 dm_mod\n"
+              "firmware=linux-firmware\n"
               "disk_uuid=" du "\n"
               "esp_uuid=" eu "\n"
               "limine_timeout=5\n"
@@ -183,6 +184,9 @@
       ; All 4 Finix-authored custom udev rules from repo
       (udev-rule "70-ntsync"
         "KERNEL==\"ntsync\", MODE=\"0644\"")
+
+      (udev-rule "70-i2c"
+        "# allow group i2c and users with a seat use of i2c devices\nACTION==\"add\", KERNEL==\"i2c-[0-9]*\", TAG+=\"uaccess\", GROUP=\"i2c\", MODE=\"660\"")
 
       (udev-rule "99-bolo-uinput"
         "KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"")

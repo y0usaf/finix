@@ -56,6 +56,17 @@
             "options v4l2loopback exclusive_caps=1\n"
             "softdep k10temp post: zenpower"))
 
+    ; NVIDIA device-node & DRM permissions udev rules (60-nvidia.rules)
+    (udev-rule "60-nvidia"
+      ,(str "KERNEL==\"nvidia\", RUN+=\"/var/lib/luin/bin/bash -c 'mknod -m 666 /dev/nvidiactl c 195 255'\"\n"
+            "KERNEL==\"nvidia\", RUN+=\"/var/lib/luin/bin/bash -c 'for i in $$(cat /proc/driver/nvidia/gpus/*/information | grep Minor | cut -d \\  -f 4); do mknod -m 666 /dev/nvidia$${i} c 195 $${i}; done'\"\n"
+            "KERNEL==\"nvidia_modeset\", RUN+=\"/var/lib/luin/bin/bash -c 'mknod -m 666 /dev/nvidia-modeset c 195 254'\"\n"
+            "KERNEL==\"nvidia_uvm\", RUN+=\"/var/lib/luin/bin/bash -c 'mknod -m 666 /dev/nvidia-uvm c $$(grep nvidia-uvm /proc/devices | cut -d \\  -f 1) 0'\"\n"
+            "KERNEL==\"nvidia_uvm\", RUN+=\"/var/lib/luin/bin/bash -c 'mknod -m 666 /dev/nvidia-uvm-tools c $$(grep nvidia-uvm /proc/devices | cut -d \\  -f 1) 1'\"\n"
+            "\n"
+            "KERNEL==\"card*\", SUBSYSTEM==\"drm\", GROUP=\"video\", MODE=\"0660\"\n"
+            "KERNEL==\"renderD*\", SUBSYSTEM==\"drm\", GROUP=\"render\", MODE=\"0660\""))
+
     ; NVIDIA hardware environment defaults (parity with modules/core/nvidia.nix)
     (etc-file "profile.d/50-nvidia-hw.sh" 420
       ,(str "export __GL_SYNC_TO_VBLANK=0\n"
