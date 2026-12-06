@@ -84,12 +84,15 @@ table inet filter {
 
       ; Frame platform metadata & Btrfs shared pool (config.nix + deploy.nix)
       (etc-file "luinos/boot.conf" 420
-        "arch=aarch64\nplatform=steam-frame-deckard\nsoc=qualcomm-snapdragon-8-gen-3\nkernel_format=Image+DTB\nbootloader=qualcomm-abl+efi-aa64\nroot_pool_uuid=4bac5c02-4a89-4377-8388-ce55ef171552\nroot_subvol=@root\nfirmware=steam-frame-vendor+linux-firmware\n")
+        "arch=aarch64\nplatform=steam-frame-deckard\nsoc=qualcomm-sm8650\nkernel=evlaV/deckard-linux-7.2.0\nkernel_format=Image+sm8650-mp.dtb+initrd.uImage\nbootloader=uboot-slot-a\nslot_a_uuid=47e26947-1018-45a7-95ae-4516d0bcf929\nroot_pool_uuid=4bac5c02-4a89-4377-8388-ce55ef171552\nroot_subvol=@root\nfirmware=valve-deckard-0.5.x\ninitrd_firmware=qcom/sm8650/qupv3fw.elf\n")
       (etc-file "luinos/frame.conf" 420
         "charge_limit=80\nwivrn_enable=true\nframecorder_enable=true\nframecolor_enable=true\nbeat_saber_version=1.44.1\nbeat_saber_mods=BSIPA SongCore BeatSaverDownloader BeatSaberMarkupLanguage SiraUtil BS Utils BeatSaverSharp ScoreSaberSharp System.IO.Compression.FileSystem Ini Parser System.IO.Compression\n")
-      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@root" "/" "compress=zstd,noatime")
-      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@luin" "/var/lib/luin" "compress=zstd,noatime")
-
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@root" "/" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@luin" "/var/lib/luin" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@home" "/home" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@games" "/games" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@var" "/var" "compress=zstd:3,noatime")
+      (btrfs-subvol "47e26947-1018-45a7-95ae-4516d0bcf929" "" "/mnt/frame-boot" "subvolid=5,noatime")
       ; Environment variables (config.nix)
       (etc-file "profile.d/frame-env.sh" 420 "export EDITOR=nvim\nexport VISUAL=nvim\n")
 
