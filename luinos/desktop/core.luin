@@ -1,0 +1,455 @@
+; LuinOS Desktop Core Module (y0usaf-desktop)
+; Ports modules/core/{nvidia,input,podman,xdg}.nix, modules/finix/desktop/{audio,session}.nix,
+; and modules/desktop/session/{fonts,wayland,xdg-portals}.nix.
+; Exports (mod-desktop-core) returning declarative defos entries.
+
+(import "fmt_json.luin")
+(import "fmt_ini.luin")
+(import "fmt_kv.luin")
+(import "fmt_xml.luin")
+
+(defmfn _fc-accept (fam)
+  `(el "pattern" ()
+     (el "patelt" (("name" "family"))
+       (el "string" () ,fam))))
+
+(defmfn mod-desktop-core ()
+  `(
+    ;; -------------------------------------------------------------------------
+    ;; NVIDIA: blacklist nouveau, system + user application profiles
+    ;; -------------------------------------------------------------------------
+    (modprobe-conf "finix-desktop-blacklist" "blacklist nouveau")
+
+    (etc-file-gen "nvidia/nvidia-application-profiles-rc.d/50-limit-free-buffer-pool.json" 420
+      (json out
+        (obj
+          ("rules"
+            (arr
+              (obj
+                ("pattern" (obj ("feature" "true") ("matches" "")))
+                ("profile" "No VidMem Reuse"))
+              (obj
+                ("pattern" (obj ("feature" "true") ("matches" "")))
+                ("profile" "CudaNoStablePerfLimit")))))))
+
+    (home-file-gen ".nv/nvidia-application-profiles-rc.d/50-ingine" 420
+      (json out
+        (obj
+          ("rules"
+            (arr
+              (obj
+                ("pattern" (obj ("feature" "procname") ("matches" "ingine-serve")))
+                ("profile" (arr "0x166c5e" 0)))
+              (obj
+                ("pattern" (obj ("feature" "procname") ("matches" "ingine-bench")))
+                ("profile" (arr "0x166c5e" 0))))))))
+
+    ;; -------------------------------------------------------------------------
+    ;; Input: Vial programmable keyboard hidraw access (99-vial.rules)
+    ;; -------------------------------------------------------------------------
+    (udev-rule "99-vial"
+      ,(str "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{serial}==\"*vial:f64c2b3c*\", MODE=\"0660\", GROUP=\"users\"\n"
+            "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{serial}==\"*vial:f64c2b3c*\", TAG+=\"uaccess\""))
+
+    ;; -------------------------------------------------------------------------
+    ;; Podman: rootless subuid/subgid, container policy, registries & docker shim
+    ;; -------------------------------------------------------------------------
+    (subuid "y0usaf" 100000 65536)
+    (subgid "y0usaf" 100000 65536)
+
+    (etc-file-gen "containers/policy.json" 420
+      (json out
+        (obj
+          ("default" (arr (obj ("type" "insecureAcceptAnything")))))))
+
+    (etc-file "containers/registries.conf" 420
+      "unqualified-search-registries = [\"docker.io\", \"ghcr.io\"]\n")
+
+    (etc-file "luinos/bin/docker" 493
+      "#!/bin/sh\nexec /var/lib/luin/bin/podman \"$@\"\n")
+
+    ;; -------------------------------------------------------------------------
+    ;; XDG, Wayland, NVIDIA, Cursor, Dev & Session Environment (/etc/profile.d/)
+    ;; Full ~85-export session-vars.sh parity with live y0usaf-desktop
+    ;; -------------------------------------------------------------------------
+    (etc-file-gen "profile.d/session-vars.sh" 420
+      (env-file out
+        ;; XDG base & user directories
+        ("XDG_CONFIG_HOME" "/home/y0usaf/.config")
+        ("XDG_DATA_HOME" "/home/y0usaf/.local/share")
+        ("XDG_STATE_HOME" "/home/y0usaf/.local/state")
+        ("XDG_CACHE_HOME" "/home/y0usaf/.cache")
+        ("XDG_SCREENSHOTS_DIR" "/home/y0usaf/Pictures/Screenshots")
+        ("XDG_WALLPAPERS_DIR" "/home/y0usaf/Pictures/Wallpapers")
+        ;; Default apps
+        ("BROWSER" "librewolf")
+        ("EDITOR" "nvim")
+        ("TERMINAL" "cudaterm-finix")
+        ;; Wayland / compositor / toolkits
+        ("XDG_SESSION_TYPE" "wayland")
+        ("XDG_CURRENT_DESKTOP" "tomoe")
+        ("WLR_NO_HARDWARE_CURSORS" "1")
+        ("NIXOS_OZONE_WL" "1")
+        ("QT_QPA_PLATFORM" "wayland")
+        ("ELECTRON_OZONE_PLATFORM_HINT" "wayland")
+        ("GDK_BACKEND" "wayland")
+        ("GDK_DPI_SCALE" "1.500000")
+        ("SDL_VIDEODRIVER" "wayland,x11")
+        ("CLUTTER_BACKEND" "wayland")
+        ("MOZ_ENABLE_WAYLAND" "1")
+        ("MOZ_USE_XINPUT2" "1")
+        ;; Cursors
+        ("XCURSOR_PATH" "/home/y0usaf/.local/share/icons:/var/lib/luin/share/icons:/run/current-system/sw/share/icons:/run/current-system/sw/share/pixmaps")
+        ("XCURSOR_THEME" "Dew-Cursor")
+        ("XCURSOR_SIZE" "32")
+        ("HYPRCURSOR_THEME" "Dew-Cursor")
+        ("HYPRCURSOR_SIZE" "36")
+        ;; NVIDIA / GPU / CUDA / Gaming
+        ("__GL_SYNC_TO_VBLANK" "0")
+        ("__GL_VRR_ALLOWED" "1")
+        ("__GL_MaxFramesAllowed" "1")
+        ("__GL_YIELD" "usleep")
+        ("__GL_SHADER_DISK_CACHE_PATH" "/home/y0usaf/.cache/nv")
+        ("CUDA_CACHE_PATH" "/home/y0usaf/.cache/nv")
+        ("CUDA_DISABLE_PERF_BOOST" "1")
+        ("LIBVA_DRIVER_NAME" "nvidia")
+        ("NVIDIA_DRIVER_CAPABILITIES" "all")
+        ("DXVK_NVAPI_DRS_SETTINGS" (sh "NGX_DLSS_SR_OVERRIDE=on,NGX_DLSS_RR_OVERRIDE=on,NGX_DLSS_FG_OVERRIDE=on,NGX_DLSS_SR_OVERRIDE_RENDER_PRESET_SELECTION=render_preset_latest,NGX_DLSS_RR_OVERRIDE_RENDER_PRESET_SELECTION=render_preset_latest"))
+        ("PROTON_ENABLE_NGX_UPDATER" "1")
+        ;; Android
+        ("ANDROID_USER_HOME" "/home/y0usaf/.local/share/android")
+        ("ANDROID_AVD_HOME" "/home/y0usaf/.local/share/android/avd")
+        ("ADB_VENDOR_KEY" "/home/y0usaf/.config/android")
+        ;; Shell & CLI history
+        ("HISTFILE" "/home/y0usaf/.local/state/bash/history")
+        ("LESSHISTFILE" "/home/y0usaf/.local/state/less/history")
+        ("SQLITE_HISTORY" "/home/y0usaf/.local/state/sqlite_history")
+        ("NODE_REPL_HISTORY" "/home/y0usaf/.local/state/node_repl_history")
+        ;; Rust / Bun / Node / NPM / Go / Dotnet / Nim / Java / Gradle / Python
+        ("CARGO_HOME" "/home/y0usaf/.local/share/cargo")
+        ("RUSTUP_HOME" "/home/y0usaf/.local/share/rustup")
+        ("BUN_INSTALL" "/home/y0usaf/.local/share/bun")
+        ("BUN_INSTALL_CACHE_DIR" "/home/y0usaf/.cache/bun")
+        ("BUNFIG" "/home/y0usaf/.config/bun/bunfig.toml")
+        ("DOTNET_CLI_HOME" "/home/y0usaf/.local/share/dotnet")
+        ("GOPATH" "/home/y0usaf/.local/share/go")
+        ("NIMBLE_DIR" "/home/y0usaf/.local/share/nimble")
+        ("NUGET_PACKAGES" "/home/y0usaf/.cache/NuGetPackages")
+        ("PYENV_ROOT" "/home/y0usaf/.local/share/pyenv")
+        ("PIP_CACHE_DIR" "/home/y0usaf/.cache/pip")
+        ("PYTHONSTARTUP" "/home/y0usaf/.config/python/pythonrc")
+        ("PYTHONUSERBASE" "/home/y0usaf/.local/share/python")
+        ("PYTHON_HISTORY" "/home/y0usaf/.local/state/python_history")
+        ("VIRTUAL_ENV_HOME" "/home/y0usaf/.local/share/venvs")
+        ("IPYTHONDIR" "/home/y0usaf/.config/ipython")
+        ("KERAS_HOME" "/home/y0usaf/.local/state/keras")
+        ("_JAVA_OPTIONS" (sh "-Djava.util.prefs.userRoot=/home/y0usaf/.config/java"))
+        ("GRADLE_USER_HOME" "/home/y0usaf/.local/share/gradle")
+        ("NPM_CONFIG_USERCONFIG" "/home/y0usaf/.config/npm/npmrc")
+        ("NPM_CONFIG_PREFIX" "/home/y0usaf/.local/share/npm")
+        ("NPM_CONFIG_CACHE" "/home/y0usaf/.cache/npm")
+        ("NPM_CONFIG_INIT_MODULE" "/home/y0usaf/.config/npm/config/npm-init.js")
+        ;; AI agents & host sockets
+        ("CLAUDE_CONFIG_DIR" "/home/y0usaf/.config/claude")
+        ("CODEX_HOME" "/home/y0usaf/.config/codex")
+        ("AUTH_ROUTER_SOCKET" "/run/user/1001/auth-router.sock")
+        ("MINT_CTL_SOCKET" "/run/user/1001/mint-execd.sock")
+        ("AMP_REMOTE_CONTROL_TERMINAL" "1")
+        ("PI_SKIP_VERSION_CHECK" "1")
+        ;; Cloud / containers / crypto / misc XDG declutter
+        ("AWS_CONFIG_FILE" "/home/y0usaf/.config/aws/config")
+        ("AWS_SHARED_CREDENTIALS_FILE" "/home/y0usaf/.config/aws/credentials")
+        ("AZURE_CONFIG_DIR" "/home/y0usaf/.local/share/azure")
+        ("GNUPGHOME" "/home/y0usaf/.local/share/gnupg")
+        ("DOCKER_CONFIG" "/home/y0usaf/.config/docker")
+        ("PARALLEL_HOME" "/home/y0usaf/.config/parallel")
+        ("DVDCSS_CACHE" "/home/y0usaf/.cache/dvdcss")
+        ("GTK2_RC_FILES" "/home/y0usaf/.config/gtk-2.0/gtkrc")
+        ("SSB_HOME" "/home/y0usaf/.local/share/zoom")
+        ("WINEPREFIX" "/home/y0usaf/.local/share/wine")
+        ("TEXMFVAR" "/home/y0usaf/.cache/texlive/texmf-var")
+        ;; System runtime paths, certs & toolchain
+        ("CC" "/var/lib/luin/bin/gcc")
+        ("LD" "/var/lib/luin/bin/ld")
+        ("TZDIR" "/etc/zoneinfo")
+        ("SSL_CERT_FILE" "/etc/ssl/certs/ca-bundle.crt")
+        ("REQUESTS_CA_BUNDLE" "/etc/ssl/certs/ca-bundle.crt")
+        ("GIO_EXTRA_MODULES" "/var/lib/luin/lib/gio/modules")))
+
+    (etc-file "profile.d/xdg-runtime-dir.sh" 420
+      ,(str "if [ -z \"${XDG_RUNTIME_DIR:-}\" ]; then\n"
+            "  export XDG_RUNTIME_DIR=\"/run/user/$(id -u)\"\n"
+            "fi\n"))
+
+    (etc-file "profile.d/display.sh" 420
+      ,(str "if [ -z \"${DISPLAY:-}\" ]; then\n"
+            "  for _x in /tmp/.X11-unix/X*; do\n"
+            "    [ -S \"$_x\" ] || continue\n"
+            "    export DISPLAY=\":${_x##*/X}\"\n"
+            "    break\n"
+            "  done\n"
+            "  unset _x\n"
+            "fi\n"))
+
+    (home-file-gen ".config/user-dirs.dirs" 420
+      (kv out KV_EQ
+        ("XDG_DESKTOP_DIR" (q "/home/y0usaf/Desktop"))
+        ("XDG_DOWNLOAD_DIR" (q "/home/y0usaf/Downloads"))
+        ("XDG_TEMPLATES_DIR" (q "/home/y0usaf/Templates"))
+        ("XDG_PUBLICSHARE_DIR" (q "/home/y0usaf/Public"))
+        ("XDG_DOCUMENTS_DIR" (q "/home/y0usaf/Documents"))
+        ("XDG_MUSIC_DIR" (q "/home/y0usaf/Music"))
+        ("XDG_PICTURES_DIR" (q "/home/y0usaf/Pictures"))
+        ("XDG_VIDEOS_DIR" (q "/home/y0usaf/Videos"))
+        ("XDG_SCREENSHOTS_DIR" (q "/home/y0usaf/Pictures/Screenshots"))
+        ("XDG_WALLPAPERS_DIR" (q "/home/y0usaf/Pictures/Wallpapers"))))
+
+    ;; -------------------------------------------------------------------------
+    ;; Audio: PipeWire + WirePlumber + RNNoise LADSPA + Steam Frame ROC Sink
+    ;; -------------------------------------------------------------------------
+    (etc-file-gen "pipewire/pipewire.conf.d/60-frame-sink.conf" 420
+      (json out
+        (obj
+          ("context.modules"
+            (arr
+              (obj
+                ("name" "libpipewire-module-roc-sink")
+                ("flags" (arr "nofail"))
+                ("args"
+                  (obj
+                    ("remote.ip" "192.168.2.237")
+                    ("remote.source.port" 10001)
+                    ("remote.repair.port" 10002)
+                    ("remote.control.port" 10003)
+                    ("fec.code" "rs8m")
+                    ("sink.name" "frame-audio")
+                    ("sink.props"
+                      (obj
+                        ("node.name" "frame-audio")
+                        ("node.description" "Frame")
+                        ("audio.rate" 48000)
+                        ("priority.session" 100)
+                        ("node.pause-on-idle" false)
+                        ("node.always-process" true)))
+                    ("audio.position" "[ FL FR ]")))))))))
+
+    (etc-file-gen "pipewire/pipewire.conf.d/99-input-denoising.conf" 420
+      (json out
+        (obj
+          ("context.modules"
+            (arr
+              (obj
+                ("name" "libpipewire-module-filter-chain")
+                ("args"
+                  (obj
+                    ("node.description" "Noise Cancelling source")
+                    ("media.name" "Noise Cancelling source")
+                    ("filter.graph"
+                      (obj
+                        ("nodes"
+                          (arr
+                            (obj
+                              ("type" "ladspa")
+                              ("name" "rnnoise")
+                              ("plugin" "librnnoise_ladspa")
+                              ("label" "noise_suppressor_mono")
+                              ("control"
+                                (obj
+                                  ("VAD Threshold (%)" 50)
+                                  ("VAD Grace Period (ms)" 20)
+                                  ("Retroactive VAD Grace (ms)" 0))))))))
+                    ("audio.rate" 48000)
+                    ("audio.position" (arr "MONO"))
+                    ("capture.props"
+                      (obj
+                        ("node.name" "capture.rnnoise_source")
+                        ("node.passive" true)
+                        ("audio.rate" 48000)
+                        ("audio.channels" 1)))
+                    ("playback.props"
+                      (obj
+                        ("node.name" "rnnoise_source")
+                        ("media.class" "Audio/Source")
+                        ("audio.channels" 1)))))))))))
+
+    (etc-file "luinos/bin/wait-pipewire-sock" 493
+      ,(str "#!/bin/sh\n"
+            "set -eu\n"
+            "sock=\"${XDG_RUNTIME_DIR:-/run/user/1001}/pipewire-0\"\n"
+            "i=0\n"
+            "while [ \"$i\" -lt 60 ]; do\n"
+            "  [ -S \"$sock\" ] && exec \"$@\"\n"
+            "  i=$((i + 1))\n"
+            "  sleep 1\n"
+            "done\n"
+            "echo \"wait-pipewire-sock: pipewire-0 never appeared\" >&2\n"
+            "exit 1\n"))
+
+    (etc-file "luinos/bin/wait-session-bus" 493
+      ,(str "#!/bin/sh\n"
+            "set -eu\n"
+            "sock=\"${XDG_RUNTIME_DIR:-/run/user/1001}/tomoe.tomoe-0.bus\"\n"
+            "until [ -S \"$sock\" ]; do\n"
+            "  sleep 2\n"
+            "done\n"
+            "exec \"$@\"\n"))
+
+    (user-service "pipewire" "y0usaf" 1001 100 "/home/y0usaf"
+      "/bin/sh" "-c" "exec nice -n -20 /var/lib/luin/bin/pipewire")
+    (cell-env "pipewire" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
+    (cell-group "pipewire" 17)
+    (after "pipewire" "xdg-runtime-dir")
+
+    (user-service "wireplumber" "y0usaf" 1001 100 "/home/y0usaf"
+      "/etc/luinos/bin/wait-pipewire-sock" "/var/lib/luin/bin/wireplumber")
+    (cell-env "wireplumber" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
+    (cell-group "wireplumber" 17)
+    (after "wireplumber" "xdg-runtime-dir" "persist-binds" "pipewire")
+
+    (user-service "pipewire-pulse" "y0usaf" 1001 100 "/home/y0usaf"
+      "/etc/luinos/bin/wait-pipewire-sock" "/var/lib/luin/bin/pipewire-pulse")
+    (cell-env "pipewire-pulse" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
+    (cell-group "pipewire-pulse" 17)
+    (after "pipewire-pulse" "xdg-runtime-dir" "pipewire")
+
+    ;; -------------------------------------------------------------------------
+    ;; Seat management (seatd) & XDG Desktop Portals (tomoe + gtk + gnome)
+    ;; -------------------------------------------------------------------------
+    (service-s6 "seatd" 10 "/var/lib/luin/bin/seatd" "-n" "10" "-u" "root" "-g" "seat")
+    (after "seatd" "udevd")
+    (cell-cgroup "seatd" "system" "" "" "" "")
+
+    (etc-file-gen "xdg/xdg-desktop-portal/tomoe-portals.conf" 420
+      (ini out
+        (section "preferred"
+          ("default" "*")
+          ("org.freedesktop.impl.portal.ScreenCast" "tomoe"))))
+
+    (etc-file-gen "xdg/xdg-desktop-portal/portals/tomoe.portal" 420
+      (ini out
+        (section "portal"
+          ("DBusName" "org.freedesktop.impl.portal.desktop.tomoe")
+          ("Interfaces" "org.freedesktop.impl.portal.ScreenCast")
+          ("UseIn" "tomoe"))))
+
+    (etc-file-gen "dbus-1/services/org.freedesktop.impl.portal.desktop.tomoe.service" 420
+      (ini out
+        (section "D-BUS Service"
+          ("Name" "org.freedesktop.impl.portal.desktop.tomoe")
+          ("Exec" "/var/lib/luin/libexec/xdg-desktop-portal-tomoe"))))
+
+    (etc-file-gen "dbus-1/services/org.freedesktop.impl.portal.desktop.gtk.service" 420
+      (ini out
+        (section "D-BUS Service"
+          ("Name" "org.freedesktop.impl.portal.desktop.gtk")
+          ("Exec" "/var/lib/luin/libexec/xdg-desktop-portal-gtk"))))
+
+    (etc-file-gen "dbus-1/services/org.freedesktop.portal.Desktop.service" 420
+      (ini out
+        (section "D-BUS Service"
+          ("Name" "org.freedesktop.portal.Desktop")
+          ("Exec" "/var/lib/luin/libexec/xdg-desktop-portal"))))
+
+    (home-file-gen ".local/share/xdg-desktop-portal/portals/gnome.portal" 420
+      (ini out
+        (section "portal"
+          ("DBusName" "org.freedesktop.impl.portal.desktop.gnome")
+          ("Interfaces" (list "org.freedesktop.impl.portal.ScreenCast" "org.freedesktop.impl.portal.Screenshot" "org.freedesktop.impl.portal.RemoteDesktop"))
+          ("UseIn" (list "niri" "gnome")))))
+
+    (home-file-gen ".local/share/xdg-desktop-portal/portals/gtk.portal" 420
+      (ini out
+        (section "portal"
+          ("DBusName" "org.freedesktop.impl.portal.desktop.gtk")
+          ("Interfaces" (list "org.freedesktop.impl.portal.FileChooser" "org.freedesktop.impl.portal.AppChooser" "org.freedesktop.impl.portal.Print" "org.freedesktop.impl.portal.Notification" "org.freedesktop.impl.portal.Settings"))
+          ("UseIn" (list "niri" "gtk")))))
+
+    (user-service "xdg-desktop-portal" "y0usaf" 1001 100 "/home/y0usaf"
+      "/etc/luinos/bin/wait-session-bus" "/var/lib/luin/libexec/xdg-desktop-portal")
+    (cell-env "xdg-desktop-portal" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus")
+    (cell-env "xdg-desktop-portal" "WAYLAND_DISPLAY=tomoe-0")
+    (cell-env "xdg-desktop-portal" "XDG_CURRENT_DESKTOP=tomoe")
+    (cell-env "xdg-desktop-portal" "XDG_DESKTOP_PORTAL_DIR=/etc/xdg/xdg-desktop-portal/portals")
+    (after "xdg-desktop-portal" "xdg-runtime-dir" "pipewire")
+
+    (user-service "xdg-desktop-portal-gtk" "y0usaf" 1001 100 "/home/y0usaf"
+      "/etc/luinos/bin/wait-session-bus" "/var/lib/luin/libexec/xdg-desktop-portal-gtk")
+    (cell-env "xdg-desktop-portal-gtk" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus")
+    (cell-env "xdg-desktop-portal-gtk" "WAYLAND_DISPLAY=tomoe-0")
+    (cell-env "xdg-desktop-portal-gtk" "XDG_CURRENT_DESKTOP=tomoe")
+    (after "xdg-desktop-portal-gtk" "xdg-runtime-dir")
+
+    ;; -------------------------------------------------------------------------
+    ;; Fontconfig: system local.conf + user ~/.config/fontconfig/fonts.conf
+    ;; Exact 20-family allowlist + Nib default + 109 DPI rendering
+    ;; -------------------------------------------------------------------------
+    (etc-file-gen "fonts/local.conf" 420
+      (xml out
+        (decl)
+        (doctype "fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"")
+        (el "fontconfig" ()
+          (el "dir" () "/var/lib/luin/share/fonts")
+          (el "dir" () "/run/current-system/sw/share/fonts")
+          (el "dir" (("prefix" "xdg")) "fonts")
+          (el "cachedir" () "/var/cache/fontconfig")
+          (el "cachedir" (("prefix" "xdg")) "fontconfig"))))
+
+    (home-file-gen ".config/fontconfig/fonts.conf" 420
+      (xml out
+        (decl)
+        (doctype "fontconfig SYSTEM \"fonts.dtd\"")
+        (el "fontconfig" ()
+          (el "selectfont" ()
+            (el "rejectfont" ()
+              (el "pattern" ()
+                (el "patelt" (("name" "family"))
+                  (el "string" () "*")))))
+          (el "selectfont" ()
+            (el "acceptfont" ()
+              ,(_fc-accept "Nib")
+              ,(_fc-accept "Noto Sans CJK")
+              ,(_fc-accept "Symbols Nerd Font")
+              ,(_fc-accept "Crimson Pro")
+              ,(_fc-accept "IBM Plex Mono")
+              ,(_fc-accept "X VF")
+              ,(_fc-accept "X Mono VF")
+              ,(_fc-accept "IBM Plex Sans")
+              ,(_fc-accept "Departure Mono")
+              ,(_fc-accept "EB Garamond")
+              ,(_fc-accept "CommitMono 275")
+              ,(_fc-accept "Iosevka Term Slab Compact")
+              ,(_fc-accept "Spectral")
+              ,(_fc-accept "Atkinson Hyperlegible Mono Sonic")
+              ,(_fc-accept "Cozette Vector Px")
+              ,(_fc-accept "Noto Color Emoji")
+              ,(_fc-accept "Quaver Mono")
+              ,(_fc-accept "Quaver Mono Condensed")
+              ,(_fc-accept "m5x7 Mono")
+              ,(_fc-accept "m5x7 Mono Condensed")))
+          (el "match" ()
+            (el "test" (("name" "family"))
+              (el "string" () "*"))
+            (el "edit" (("name" "family") ("mode" "prepend"))
+              (el "string" () "Nib")))
+          (el "alias" (("binding" "strong"))
+            (el "family" () "monospace")
+            (el "prefer" ()
+              (el "family" () "Nib")
+              (el "family" () "Noto Sans CJK")
+              (el "family" () "Symbols Nerd Font")
+              (el "family" () "Noto Color Emoji")))
+          (el "alias" (("binding" "strong"))
+            (el "family" () "sans-serif")
+            (el "prefer" ()
+              (el "family" () "Nib")
+              (el "family" () "Noto Sans CJK")
+              (el "family" () "Symbols Nerd Font")
+              (el "family" () "Noto Color Emoji")))
+          (el "match" (("target" "font"))
+            (el "edit" (("name" "antialias") ("mode" "assign")) (el "bool" () "true"))
+            (el "edit" (("name" "hinting") ("mode" "assign")) (el "bool" () "true"))
+            (el "edit" (("name" "hintstyle") ("mode" "assign")) (el "const" () "hintslight"))
+            (el "edit" (("name" "rgba") ("mode" "assign")) (el "const" () "rgb"))
+            (el "edit" (("name" "autohint") ("mode" "assign")) (el "bool" () "true"))
+            (el "edit" (("name" "lcdfilter") ("mode" "assign")) (el "const" () "lcdlight"))
+            (el "edit" (("name" "dpi") ("mode" "assign")) (el "double" () "109"))))))))

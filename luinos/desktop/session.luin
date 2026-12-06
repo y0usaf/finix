@@ -1,0 +1,247 @@
+; LuinOS Desktop Session Module (y0usaf-desktop)
+; Ports modules/desktop/session/{gtk,cursor,daylight,foot,cudaterm,monstar,mimeapps}.nix.
+; Exports (mod-desktop-session) returning declarative defos entries.
+
+(import "fmt_ini.luin")
+(import "fmt_css.luin")
+(import "fmt_yaml.luin")
+
+(defmfn _gtk3-shadow-ring ()
+  (let ((ring (str "0.05rem 0 0.05rem alpha(@theme_bg_color, 0.3),\n"
+                   "-0.05rem 0 0.05rem alpha(@theme_bg_color, 0.3),\n"
+                   "0 0.05rem 0.05rem alpha(@theme_bg_color, 0.3),\n"
+                   "0 -0.05rem 0.05rem alpha(@theme_bg_color, 0.3),\n"
+                   "0.05rem 0.05rem 0.05rem alpha(@theme_bg_color, 0.3),\n"
+                   "-0.05rem 0.05rem 0.05rem alpha(@theme_bg_color, 0.3),\n"
+                   "0.05rem -0.05rem 0.05rem alpha(@theme_bg_color, 0.3),\n"
+                   "-0.05rem -0.05rem 0.05rem alpha(@theme_bg_color, 0.3)")))
+    (str ring ",\n" ring ",\n" ring ",\n" ring)))
+
+(defmfn mod-desktop-session ()
+  `(
+    ;; -------------------------------------------------------------------------
+    ;; GTK 3 & GTK 4 configs, Adwaita-dark fallback, and file chooser bookmarks
+    ;; -------------------------------------------------------------------------
+    (etc-file-gen "xdg/themes/Adwaita-dark/gtk-3.0/gtk.css" 420
+      (css out
+        (import "resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css")))
+
+    (home-file-gen ".config/gtk-3.0/settings.ini" 420
+      (ini out
+        (section "Settings"
+          ("gtk-cursor-theme-name" "Dew-Cursor")
+          ("gtk-cursor-theme-size" 32)
+          ("gtk-font-name" "Nib 12")
+          ("gtk-xft-antialias" 1)
+          ("gtk-xft-dpi" 111616)
+          ("gtk-xft-hinting" 1)
+          ("gtk-xft-hintstyle" "hintslight")
+          ("gtk-xft-rgba" "rgb"))))
+
+    (home-file-gen ".config/gtk-3.0/gtk.css" 420
+      (css out
+        (rule "*"
+          ("font-family" "\"Nib\"")
+          ("color" "@theme_fg_color")
+          ("background" "transparent")
+          ("outline-width" "0")
+          ("outline-offset" "0")
+          ("border-radius" "0")
+          ("text-shadow" ,(_gtk3-shadow-ring)))
+        (rule "*:hover"
+          ("background" "rgba(100, 149, 237, 0.1)"))
+        (rule "*:selected"
+          ("background" "rgba(100, 149, 237, 0.5)"))
+        (rule "button"
+          ("min-height" "1rem")
+          ("padding" "0.05rem 0.25rem"))
+        (rule "menu"
+          ("background" "transparent"))
+        (rule "window"
+          ("background" "alpha(@theme_bg_color, 0)"))))
+
+    (home-file ".config/gtk-3.0/bookmarks" 420
+      ,(str "file:///home/y0usaf/Downloads Downloads\n"
+            "file:///home/y0usaf/Documents Documents\n"
+            "file:///home/y0usaf/dev dev\n"
+            "file:///home/y0usaf/cu-workbench/repos CookUnity\n"
+            "file:///home/y0usaf/Music Music\n"
+            "file:///home/y0usaf/DCIM Pictures\n"
+            "file:///home/y0usaf/finix Finix\n"
+            "file:///tmp tmp\n"))
+
+    (home-file-gen ".config/gtk-4.0/settings.ini" 420
+      (ini out
+        (section "Settings"
+          ("gtk-cursor-theme-name" "Dew-Cursor")
+          ("gtk-cursor-theme-size" 32)
+          ("gtk-font-name" "Nib 12"))))
+
+    (home-file-gen ".config/gtk-4.0/gtk.css" 420
+      (css out
+        (rule "*"
+          ("border-radius" "0"))))
+
+    ;; -------------------------------------------------------------------------
+    ;; Cursors: Dew-Cursor live light/dark switcher (cursor-apply)
+    ;; -------------------------------------------------------------------------
+    (etc-file "luinos/bin/cursor-apply" 493
+      ,(str "#!/bin/sh\n"
+            "set -eu\n"
+            "case \"${1:-}\" in\n"
+            "  light) theme=Dew-Light ;;\n"
+            "  dark)  theme=Dew-Dark ;;\n"
+            "  *) echo \"usage: cursor-apply <light|dark>\" >&2; exit 1 ;;\n"
+            "esac\n"
+            "target=\"\"\n"
+            "for dir in /var/lib/luin/share/icons /run/current-system/sw/share/icons; do\n"
+            "  if [ -d \"$dir/$theme\" ]; then\n"
+            "    target=\"$dir/$theme\"\n"
+            "    break\n"
+            "  fi\n"
+            "done\n"
+            "data=\"${XDG_DATA_HOME:-$HOME/.local/share}\"\n"
+            "mkdir -p \"$data/icons\"\n"
+            "if [ -n \"$target\" ]; then\n"
+            "  ln -sfn \"$target\" \"$data/icons/Dew-Cursor\"\n"
+            "fi\n"
+            "if command -v dconf >/dev/null 2>&1; then\n"
+            "  dconf write /org/gnome/desktop/interface/cursor-theme \"'$theme'\"\n"
+            "  dconf write /org/gnome/desktop/interface/cursor-size 32\n"
+            "fi\n"))
+
+    ;; -------------------------------------------------------------------------
+    ;; Daylight automation: darkman + gammastep configs, helpers & user services
+    ;; -------------------------------------------------------------------------
+    (etc-file-gen "xdg/darkman/config.yaml" 420
+      (yaml out
+        (obj
+          ("lat" 43.65)
+          ("lng" -79.38)
+          ("usegeoclue" false)
+          ("portal" false))))
+
+    (home-file-gen ".config/darkman/config.yaml" 420
+      (yaml out
+        (obj
+          ("lat" 43.65)
+          ("lng" -79.38)
+          ("usegeoclue" false)
+          ("portal" false))))
+
+    (etc-file "luinos/darkman-scripts/darkman/theme" 493
+      ,(str "#!/bin/sh\n"
+            "case \"${1:-}\" in\n"
+            "  light) exec /etc/luinos/bin/theme light ;;\n"
+            "  dark)  exec /etc/luinos/bin/theme dark ;;\n"
+            "esac\n"))
+
+    (etc-file "luinos/bin/wait-for-wayland" 493
+      ,(str "#!/bin/sh\n"
+            "set -eu\n"
+            "until timeout 5 wayland-info >/dev/null 2>&1; do\n"
+            "  sleep 2\n"
+            "done\n"
+            "exec \"$@\"\n"))
+
+    (etc-file "luinos/bin/night-light-toggle" 493
+      ,(str "#!/bin/sh\n"
+            "exec pkill -USR1 -u y0usaf -f 'gammastep '\n"))
+
+    (home-file ".config/tomoe/conf.d/10-night-light.lisp" 420
+      ,(str "(in-package #:tomoe-user)\n"
+            "(define-extension \"night-light\" (:reads (:command)) (snapshot state event)\n"
+            "  (declare (ignore snapshot))\n"
+            "  (values state\n"
+            "          (list (define-command \"toggle-night-light\" :description \"Toggle the night light filter.\")\n"
+            "                (bind-key (list :alt) \"n\" \"toggle-night-light\" :description \"Toggle Night Light\"))\n"
+            "          (when (and (eq (getf event :type) :command)\n"
+            "                     (equal (getf event :name) \"toggle-night-light\"))\n"
+            "            (list (launch \"/etc/luinos/bin/night-light-toggle\")))))\n"))
+
+    (user-service "darkman" "y0usaf" 1001 100 "/home/y0usaf"
+      "/etc/luinos/bin/wait-session-bus" "/var/lib/luin/bin/darkman" "run")
+    (cell-env "darkman" "XDG_CONFIG_DIRS=/etc/xdg")
+    (cell-env "darkman" "XDG_DATA_DIRS=/etc/luinos/darkman-scripts")
+    (cell-env "darkman" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus")
+    (after "darkman" "persist-binds" "xdg-runtime-dir")
+
+    (user-service "gammastep" "y0usaf" 1001 100 "/home/y0usaf"
+      "/etc/luinos/bin/wait-for-wayland" "/var/lib/luin/bin/gammastep"
+      "-m" "wayland" "-l" "43.65:-79.38" "-t" "6500:3400" "-v")
+    (cell-env "gammastep" "WAYLAND_DISPLAY=tomoe-0")
+    (cell-backoff "gammastep" 10000)
+    (after "gammastep" "persist-binds" "xdg-runtime-dir")
+
+    ;; -------------------------------------------------------------------------
+    ;; Terminals: foot, cudaterm, monstar (16pt Nib, 24px line-height, glass=0)
+    ;; -------------------------------------------------------------------------
+    (home-file-gen ".config/foot/foot.ini" 420
+      (ini out
+        (section "bell"
+          ("urgent" "yes"))
+        (section "colors-dark"
+          ("alpha" 0)
+          ("alpha-mode" "matching"))
+        (section "cursor"
+          ("blink" "no")
+          ("style" "underline"))
+        (section "key-bindings"
+          ("clipboard-copy" "Control+c XF86Copy")
+          ("clipboard-paste" "Control+v XF86Paste"))
+        (section "main"
+          ("bold-text-in-bright" "yes")
+          ("dpi-aware" "yes")
+          ("font" "Nib:size=16, Symbols Nerd Font:size=16, Noto Sans CJK:size=16, Noto Color Emoji:size=16")
+          ("include" "~/.cache/theme/foot.ini")
+          ("line-height" "24px")
+          ("term" "xterm-256color"))
+        (section "mouse"
+          ("alternate-scroll-mode" "yes")
+          ("hide-when-typing" "no"))))
+
+    (home-file ".config/cudaterm/config" 420
+      "background-opacity = 0\n")
+
+    (home-file ".config/monstar/config" 420
+      ,(str "font-size = 16\n"
+            "background-opacity = 0\n"
+            "line-height = 24px\n"
+            "theme = /home/y0usaf/.cache/theme/monstar\n"))
+
+    ;; -------------------------------------------------------------------------
+    ;; MIME default applications (~/.config/mimeapps.list)
+    ;; -------------------------------------------------------------------------
+    (home-file-gen ".config/mimeapps.list" 420
+      (mimeapps out
+        (section "Added Associations"
+          ("text/html" (list "librewolf.desktop"))
+          ("x-scheme-handler/ftp" (list "librewolf.desktop"))
+          ("x-scheme-handler/http" (list "librewolf.desktop"))
+          ("x-scheme-handler/https" (list "librewolf.desktop")))
+        (section "Default Applications"
+          ("application/gzip" (list "file-roller.desktop"))
+          ("application/x-7z-compressed" (list "file-roller.desktop"))
+          ("application/x-compressed-tar" (list "file-roller.desktop"))
+          ("application/x-extension-htm" (list "librewolf.desktop"))
+          ("application/x-extension-html" (list "librewolf.desktop"))
+          ("application/x-extension-shtml" (list "librewolf.desktop"))
+          ("application/x-extension-xhtml" (list "librewolf.desktop"))
+          ("application/x-tar" (list "file-roller.desktop"))
+          ("application/xhtml+xml" (list "librewolf.desktop"))
+          ("application/zip" (list "file-roller.desktop"))
+          ("image/bmp" (list "imv.desktop"))
+          ("image/gif" (list "imv.desktop"))
+          ("image/jpeg" (list "imv.desktop"))
+          ("image/png" (list "imv.desktop"))
+          ("image/tiff" (list "imv.desktop"))
+          ("inode/directory" (list "pcmanfm.desktop"))
+          ("text/html" (list "librewolf.desktop"))
+          ("video/mp4" (list "mpv.desktop"))
+          ("video/webm" (list "mpv.desktop"))
+          ("video/x-matroska" (list "mpv.desktop"))
+          ("x-scheme-handler/chrome" (list "librewolf.desktop"))
+          ("x-scheme-handler/discord" (list "discord.desktop"))
+          ("x-scheme-handler/ftp" (list "librewolf.desktop"))
+          ("x-scheme-handler/http" (list "librewolf.desktop"))
+          ("x-scheme-handler/https" (list "librewolf.desktop")))))))
