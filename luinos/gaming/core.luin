@@ -1,0 +1,123 @@
+; LuinOS Gaming Core Module (y0usaf-desktop)
+; Ports modules/gaming/{core,steam,proton,emulation}.nix, p4g nofile limit,
+; ntsync/uinput/uhid kernel tweaks, Steam Input/VR udev rules, and GameMode policy.
+(import "fmt_ini.luin")
+
+; Standalone persistence helper for non-y0usaf-desktop hosts (all 35 gaming dirs;
+; already included in base/persistence.luin for y0usaf-desktop).
+(defmfn mod-gaming-persist-dirs ()
+  '(
+    (user-persist-dir "y0usaf" ".barony")
+    (user-persist-dir "y0usaf" ".config/unity3d")
+    (user-persist-dir "y0usaf" ".local/share/.Wurst encryption")
+    (user-persist-dir "y0usaf" ".local/share/.renpy")
+    (user-persist-dir "y0usaf" ".local/share/Baba_Is_You")
+    (user-persist-dir "y0usaf" ".local/share/Brotato")
+    (user-persist-dir "y0usaf" ".local/share/CassetteBeasts")
+    (user-persist-dir "y0usaf" ".local/share/Celeste")
+    (user-persist-dir "y0usaf" ".local/share/HallsOfTorment")
+    (user-persist-dir "y0usaf" ".local/share/Noobs Are Coming (Save)")
+    (user-persist-dir "y0usaf" ".local/share/PrismLauncher")
+    (user-persist-dir "y0usaf" ".local/share/Rocket League")
+    (user-persist-dir "y0usaf" ".local/share/SlayTheSpire2")
+    (user-persist-dir "y0usaf" ".local/share/Smart Code ltd")
+    (user-persist-dir "y0usaf" ".local/share/SteamWorld Heist")
+    (user-persist-dir "y0usaf" ".local/share/Ultrapool")
+    (user-persist-dir "y0usaf" ".local/share/YourOnlyMoveIsHUSTLE")
+    (user-persist-dir "y0usaf" ".local/share/aspyr-media")
+    (user-persist-dir "y0usaf" ".local/share/balatroai")
+    (user-persist-dir "y0usaf" ".local/share/binding of isaac rebirth")
+    (user-persist-dir "y0usaf" ".local/share/com.overboy.noobsarecoming")
+    (user-persist-dir "y0usaf" ".local/share/godot/app_userdata")
+    (user-persist-dir "y0usaf" ".local/share/hackerpg")
+    (user-persist-dir "y0usaf" ".local/share/lootplot")
+    (user-persist-dir "y0usaf" ".local/share/osu")
+    (user-persist-dir "y0usaf" ".local/share/shapez.io")
+    (user-persist-dir "y0usaf" ".local/share/shipofharkinian")
+    (user-persist-dir "y0usaf" ".local/share/skua-wine")
+    (user-persist-dir "y0usaf" ".local/share/wine")
+    (user-persist-dir "y0usaf" ".SteamCloud")
+    (user-persist-dir "y0usaf" ".config/millennium")
+    (user-persist-dir "y0usaf" ".steam")
+    (user-persist-dir "y0usaf" ".config/Cemu")
+    (user-persist-dir "y0usaf" ".local/share/Cemu")
+    (user-persist-dir "y0usaf" ".local/share/dolphin-emu")
+  ))
+
+(defmfn mod-gaming-core ()
+  `(
+    ;; Proton-GE & Steam runtime environment (modules/gaming/proton.nix, steam.nix)
+    (etc-file "profile.d/gaming.sh" 420
+      ,(str "export PROTON_ENABLE_NGX_UPDATER=1\n"
+            "export DXVK_NVAPI_DRS_SETTINGS='NGX_DLSS_SR_OVERRIDE=on,NGX_DLSS_RR_OVERRIDE=on,NGX_DLSS_FG_OVERRIDE=on,NGX_DLSS_SR_OVERRIDE_RENDER_PRESET_SELECTION=render_preset_latest,NGX_DLSS_RR_OVERRIDE_RENDER_PRESET_SELECTION=render_preset_latest'\n"
+            "export STEAM_EXTRA_COMPAT_TOOLS_PATHS=/nix/store/4h3snsrv4p5rqwd1if41dws4bqff8mjk-proton-ge-bin-GE-Proton11-12-steamcompattool\n"
+            "export WINEPREFIX=\"${WINEPREFIX:-$HOME/.local/share/wine}\"\n"))
+
+    ;; Steam Input & SteamVR controller/HMD udev rules (systemd-stripped, modules/gaming/steam.nix)
+    (etc-file-from "udev/rules.d/60-steam-input.rules" 420
+      "/nix/store/n285wpfg87ahbh8sl719w8wxmcvs9a80-steam-devices-udev-rules-definit/lib/udev/rules.d/60-steam-input.rules")
+    (etc-file-from "udev/rules.d/60-steam-vr.rules" 420
+      "/nix/store/n285wpfg87ahbh8sl719w8wxmcvs9a80-steam-devices-udev-rules-definit/lib/udev/rules.d/60-steam-vr.rules")
+
+    ;; Proton NTSync device permissions (drop-in 71-*, non-colliding with base/os.luin 70-ntsync)
+    (udev-rule "71-gaming-ntsync"
+      "KERNEL==\"ntsync\", MODE=\"0644\"")
+
+    ;; Gaming kernel modules & VM tuning (drop-in files, non-colliding with base/os & hw)
+    (etc-file "modules-load.d/gaming.conf" 420 "ntsync\nuhid\nuinput\n")
+    (etc-file "sysctl.d/70-gaming.conf" 420 "vm.max_map_count = 1048576\n")
+
+    ;; File descriptor & GameMode nice limits (drop-in, non-colliding with base/os limits.conf)
+    (etc-file "security/limits.d/90-gaming.conf" 420
+      "y0usaf - nofile 524288\n@gamemode - nice -10\n")
+
+    ;; GameMode polkit authorization & declarative /etc/gamemode.ini
+    (polkit-rule "50-gamemode"
+      ,(str "/* Allow users in gamemode group to invoke GameMode helpers without auth */\n"
+            "polkit.addRule(function (action, subject) {\n"
+            "    if ((action.id == \"com.feralinteractive.GameMode.governor-helper\" ||\n"
+            "         action.id == \"com.feralinteractive.GameMode.gpu-helper\" ||\n"
+            "         action.id == \"com.feralinteractive.GameMode.cpu-helper\" ||\n"
+            "         action.id == \"com.feralinteractive.GameMode.procsys-helper\") &&\n"
+            "        subject.isInGroup(\"gamemode\")) {\n"
+            "        return polkit.Result.YES;\n"
+            "    }\n"
+            "});"))
+
+    (etc-file-gen "gamemode.ini" 420
+      (ini out
+        (section "general"
+          ("reaper_freq" 5)
+          ("desiredgov" "performance")
+          ("igpu_desiredgov" "powersave")
+          ("softrealtime" "auto")
+          ("renice" 10)
+          ("ioprio" 0)
+          ("inhibit_screensaver" 1))
+        (section "gpu"
+          ("apply_gpu_optimisations" 0))))
+
+    ;; GameMode D-Bus session activation (systemd-stripped for LuinOS)
+    (etc-file-gen "dbus-1/session-services/com.feralinteractive.GameMode.service" 420
+      (ini out
+        (section "D-BUS Service"
+          ("Name" "com.feralinteractive.GameMode")
+          ("Exec" "/nix/store/y1x0f2r3ag7g8308gk20kzmfka0nfkln-gamemode-1.8.2/bin/gamemoded -d"))))
+
+    ;; Declarative gaming package & persistence manifests
+    (etc-file "luinos/gaming-packages.list" 420
+      ,(str "# name\trole\tstore_path\n"
+            "steam\tsteam-millennium\t/nix/store/6qxi26h2rmnr12fzi16kw47g7f8287wk-steam-with-millennium-1.0.0.87\n"
+            "steam-run\tfhs-runner\t/nix/store/b18xmfv4zvbf4pk11mw4if0i4905smxd-steam-run-1.0.0.87\n"
+            "proton-ge-bin\tcompat-tool\t/nix/store/4h3snsrv4p5rqwd1if41dws4bqff8mjk-proton-ge-bin-GE-Proton11-12-steamcompattool\n"
+            "gamescope\tcompositor\t/nix/store/3am8789fw6z8pc468rinaq4ihbwfrb1i-gamescope-3.17.0\n"
+            "gamemode\tperf-daemon\t/nix/store/y1x0f2r3ag7g8308gk20kzmfka0nfkln-gamemode-1.8.2\n"
+            "prismlauncher\tminecraft\t/nix/store/3yxlwih4xmsw76aya70s2jc3lm4lwmfy-prismlauncher-11.1.1\n"
+            "protontricks\tproton-helper\t/nix/store/xfjckkdmqi40n0wmn0x9di6793jfwa3f-protontricks-1.15.0\n"
+            "dualsensectl\tcontroller\t/nix/store/6gxgpmj9iwfgkcqxfj79c8zdpkhgjnh3-dualsensectl-0.7\n"
+            "dolphin-emu\temulator\t/nix/store/0ixwbm8k6nk85ywxnlpla49m3mybi6b7-dolphin-emu-2609b\n"
+            "cemu\temulator\t/nix/store/7ba5v3wadymkipnl5b9ygc0pj44i09lj-cemu-2.6\n"
+            "p4g-setup\tmod-installer\t/nix/store/ajd5w1vj1w391j1mds1sprm4n7xz0g7r-p4g-setup\n"))
+
+    (etc-file "luinos/gaming-persist-dirs.list" 420
+      ".barony\n.config/unity3d\n.local/share/.Wurst encryption\n.local/share/.renpy\n.local/share/Baba_Is_You\n.local/share/Brotato\n.local/share/CassetteBeasts\n.local/share/Celeste\n.local/share/HallsOfTorment\n.local/share/Noobs Are Coming (Save)\n.local/share/PrismLauncher\n.local/share/Rocket League\n.local/share/SlayTheSpire2\n.local/share/Smart Code ltd\n.local/share/SteamWorld Heist\n.local/share/Ultrapool\n.local/share/YourOnlyMoveIsHUSTLE\n.local/share/aspyr-media\n.local/share/balatroai\n.local/share/binding of isaac rebirth\n.local/share/com.overboy.noobsarecoming\n.local/share/godot/app_userdata\n.local/share/hackerpg\n.local/share/lootplot\n.local/share/osu\n.local/share/shapez.io\n.local/share/shipofharkinian\n.local/share/skua-wine\n.local/share/wine\n.SteamCloud\n.config/millennium\n.steam\n.config/Cemu\n.local/share/Cemu\n.local/share/dolphin-emu\n")))
