@@ -1,0 +1,170 @@
+; LuinOS hardware module for y0usaf-desktop (identity, stage-2 modules, NVIDIA/gpu_unlock/zenpower/v4l2loopback, displays, firewall, scheduler, btrbk).
+(defmfn mod-host-desktop-hw ()
+  `((hostname "y0usaf-desktop")
+    (timezone "America/Toronto")
+    (locale "en_US.UTF-8")
+
+    ; /etc/hosts (parity with modules/finix/common.nix)
+    (host "127.0.0.1" "localhost")
+    (host "127.0.0.2" "y0usaf-desktop")
+    (host "::1" "localhost")
+
+    ; /etc/os-release
+    (etc-file "os-release" 420
+      ,(str "NAME=LuinOS\n"
+            "PRETTY_NAME=\"LuinOS (y0usaf-desktop)\"\n"
+            "ID=luinos\n"
+            "ID_LIKE=finix\n"
+            "VERSION=\"rolling\"\n"
+            "VERSION_ID=\"rolling\"\n"
+            "DEFAULT_HOSTNAME=y0usaf-desktop\n"
+            "ANSI_COLOR=\"0;38;2;231;56;71\"\n"
+            "HOME_URL=\"https://github.com/y0usaf/finix\"\n"))
+
+    ; Stage-2 kernel modules (NVIDIA + gpu_unlock + AMD telemetry + desktop/gaming + net)
+    (kernel-module "gpu_unlock")
+    (kernel-module "nvidia")
+    (kernel-module "nvidia_modeset")
+    (kernel-module "nvidia_uvm")
+    (kernel-module "nvidia_drm")
+    (kernel-module "kvm-amd")
+    (kernel-module "k10temp")
+    (kernel-module "nct6775")
+    (kernel-module "zenpower")
+    (kernel-module "igc")
+    (kernel-module "v4l2loopback")
+    (kernel-module "zram")
+    (kernel-module "uinput")
+    (kernel-module "uhid")
+    (kernel-module "ntsync")
+    (kernel-module "i2c-dev")
+    (kernel-module "fuse")
+    (kernel-module "loop")
+    (kernel-module "atkbd")
+    (kernel-module "tun")
+    (kernel-module "ctr")
+
+    ; Deterministic NVIDIA / gpu_unlock load ordering
+    (after "mod-nvidia" "mod-gpu_unlock")
+    (after "mod-nvidia_modeset" "mod-nvidia")
+    (after "mod-nvidia_uvm" "mod-nvidia")
+    (after "mod-nvidia_drm" "mod-nvidia_modeset")
+
+    ; Host-specific modprobe options for NVIDIA, gpu_unlock, zenpower, and v4l2loopback
+    (modprobe-conf "y0usaf-desktop-hw"
+      ,(str "# y0usaf-desktop hardware module options (RTX 4090 + gpu_unlock + Ryzen 9 7950X zenpower + v4l2loopback)\n"
+            "options nvidia NVreg_UsePageAttributeTable=1 NVreg_EnableResizableBar=1 NVreg_RegistryDwords=RmEnableAggressiveVblank=1 NVreg_TemporaryFilePath=/var/tmp\n"
+            "options nvidia_modeset disable_vrr_memclk_switch=1\n"
+            "options nvidia_drm modeset=1 fbdev=1\n"
+            "options gpu_unlock targets=all\n"
+            "options v4l2loopback exclusive_caps=1\n"
+            "softdep k10temp post: zenpower"))
+
+    ; NVIDIA application profiles (parity with modules/core/nvidia.nix)
+    (etc-file "nvidia/nvidia-application-profiles-rc.d/50-limit-free-buffer-pool.json" 420
+      "{\"rules\":[{\"pattern\":{\"feature\":\"true\",\"matches\":\"\"},\"profile\":\"No VidMem Reuse\"},{\"pattern\":{\"feature\":\"true\",\"matches\":\"\"},\"profile\":\"CudaNoStablePerfLimit\"}]}\n")
+
+    ; NVIDIA hardware environment defaults (parity with modules/core/nvidia.nix)
+    (etc-file "profile.d/50-nvidia-hw.sh" 420
+      ,(str "export __GL_SYNC_TO_VBLANK=0\n"
+            "export __GL_VRR_ALLOWED=1\n"
+            "export __GL_MaxFramesAllowed=1\n"
+            "export __GL_YIELD=usleep\n"
+            "export CUDA_DISABLE_PERF_BOOST=1\n"
+            "export LIBVA_DRIVER_NAME=nvidia\n"
+            "export NVIDIA_DRIVER_CAPABILITIES=all\n"))
+
+    ; Display hardware config: DP-4 (Samsung Odyssey Neo G9 5120x1440, 109 DPI + EDID ICC) & HDMI-A-2 (1920x1080@60 @ 5120,0)
+    (etc-file "luinos/displays.conf" 420
+      ,(str "dpi=109\n"
+            "output DP-4 mode=5120x1440 position=0,0 icc_xml=/etc/luinos/displays/ls49ag95.iccprofile.xml icc=/var/lib/luinos/icc/ls49ag95.icc\n"
+            "output HDMI-A-2 mode=1920x1080@60 position=5120,0\n"))
+
+    (etc-file "luinos/displays/ls49ag95.iccprofile.xml" 420
+      ,(str "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n"
+            "<profile>\n"
+            " <name>Samsung LS49AG95 EDID</name>\n"
+            " <description>Samsung Odyssey Neo G9 (LS49AG95) from EDID</description>\n"
+            " <copyright>No copyright, use freely</copyright>\n"
+            " <manufacturer>Samsung</manufacturer>\n"
+            " <model>LS49AG95</model>\n"
+            " <license>CC0</license>\n"
+            " <data_source>edid</data_source>\n"
+            " <gamma>2.2</gamma>\n"
+            " <whitepoint>D65</whitepoint>\n"
+            " <primaries>\n"
+            "  <red>\n"
+            "   <x>0.6943</x>\n"
+            "   <y>0.2929</y>\n"
+            "   <Y>0.192465</Y>\n"
+            "  </red>\n"
+            "  <green>\n"
+            "   <x>0.2744</x>\n"
+            "   <y>0.6591</y>\n"
+            "   <Y>0.735896</Y>\n"
+            "  </green>\n"
+            "  <blue>\n"
+            "   <x>0.1484</x>\n"
+            "   <y>0.0566</y>\n"
+            "   <Y>0.071639</Y>\n"
+            "  </blue>\n"
+            " </primaries>\n"
+            "</profile>\n"))
+
+    (task-cmd "icc-profile-dp4"
+      "if [ ! -s /var/lib/luinos/icc/ls49ag95.icc ] && command -v cd-create-profile >/dev/null 2>&1; then mkdir -p /var/lib/luinos/icc && cd-create-profile -o /var/lib/luinos/icc/ls49ag95.icc /etc/luinos/displays/ls49ag95.iccprofile.xml; fi")
+
+    ; nftables filter table (parity with modules/hosts/shared.nix + y0usaf-desktop/config.nix)
+    (nftables
+      ,(str "flush ruleset\n"
+            "table inet filter {\n"
+            "  chain input {\n"
+            "    type filter hook input priority filter; policy drop;\n"
+            "\n"
+            "    iifname \"lo\" accept\n"
+            "    iifname \"tailscale0\" accept comment \"tailnet peers are authenticated; primary sshd:2222 path\"\n"
+            "    ct state established,related accept\n"
+            "    ct state invalid drop\n"
+            "    meta l4proto { icmp, ipv6-icmp } accept\n"
+            "\n"
+            "    udp sport 67 udp dport 68 accept comment \"dhcpcd lease traffic\"\n"
+            "    iifname \"eno1\" tcp dport 2222 accept comment \"sshd LAN fallback: wired NIC only - never wlp96s0\"\n"
+            "    tcp dport { 25565, 27015, 27036 } accept comment \"minecraft host; steam dedicatedServer; steam remotePlay\"\n"
+            "    udp dport { 21027, 27015, 41641 } accept comment \"syncthing LAN discovery; steam dedicatedServer; tailscale direct path\"\n"
+            "    udp dport 27031-27036 accept comment \"steam remotePlay\"\n"
+            "    tcp dport 2234 accept comment \"nicotine-plus Soulseek\"\n"
+            "    udp dport 2234 accept comment \"nicotine-plus Soulseek\"\n"
+            "    iifname \"eno1\" tcp dport 9757 accept comment \"mado for the Steam Frame\"\n"
+            "    iifname \"eno1\" udp dport 9757 accept comment \"mado for the Steam Frame\"\n"
+            "    iifname \"eno1\" udp dport 8376 accept comment \"tern remote sessions over the LAN\"\n"
+            "    iifname \"eno1\" udp dport 51820 accept comment \"wireguard mesh: hub on the server\"\n"
+            "    iifname \"wg0\" accept comment \"wireguard mesh: traffic from mesh peers that ends here\"\n"
+            "  }\n"
+            "  chain forward {\n"
+            "    type filter hook forward priority filter; policy drop;\n"
+            "  }\n"
+            "}"))
+
+    ; sched_ext latency-aware scheduler (parity with y0usaf-desktop/config.nix)
+    (service-cmd "scx-lavd"
+      "mountpoint -q /sys/kernel/debug || mount -t debugfs debugfs /sys/kernel/debug; exec scx_lavd --no-core-compaction")
+    (cell-backoff "scx-lavd" 1000)
+
+    ; Move session cargo/rustc builds into throttled build/cargo cgroup (32 threads -> 16 threads cap)
+    (service-cmd "cargo-cgroup"
+      "cg=/sys/fs/cgroup/build/cargo; mkdir -p \"$cg\"; echo 1600000 > \"$cg/cpu.max\" 2>/dev/null || true; trap 'rmdir \"$cg\" 2>/dev/null; exit 0' TERM INT; while sleep 1; do pids=$(pgrep -d, '^\\.?(cargo|rustc|clippy-driver)' || true); while [ -n \"$pids\" ]; do for pid in $(printf '%s' \"$pids\" | tr ',' ' '); do case $(cat \"/proc/$pid/cgroup\" 2>/dev/null) in 0::/user/*) echo \"$pid\" > \"$cg/cgroup.procs\" 2>/dev/null || true ;; esac; done; pids=$(pgrep -d, -P \"$pids\" || true); done; done")
+    (cell-backoff "cargo-cgroup" 1000)
+
+    ; btrbk hourly Btrfs snapshots of @persist and @dev
+    (tmpfile-dir "/btrfs/_snapshots" 493 "root" "root")
+    (etc-file "btrbk/btrbk.conf" 420
+      ,(str "timestamp_format long\n"
+            "snapshot_preserve_min 1d\n"
+            "snapshot_preserve 48h 14d 4w\n"
+            "\n"
+            "volume /btrfs\n"
+            "  snapshot_dir _snapshots\n"
+            "  subvolume @persist\n"
+            "  subvolume @dev\n"))
+    (timer "btrbk-snapshots" 3600
+      "command -v btrbk >/dev/null 2>&1 && btrbk -q -c /etc/btrbk/btrbk.conf run || true")))

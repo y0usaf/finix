@@ -1,0 +1,45 @@
+; LuinOS WireGuard mesh module for y0usaf-desktop (wg0 10.44.0.2/24 -> hub y0usaf-server 192.168.2.66:51820).
+; Private keys are NEVER hardcoded; loaded at runtime from /persist/secrets/wireguard/wg0.key (fallback /var/lib/wireguard/wg0.key).
+(defmfn mod-host-wireguard ()
+  `((kernel-module "wireguard")
+    (persist-dir "/var/lib/wireguard")
+    (tmpfile-dir "/var/lib/wireguard" 448 "root" "root")
+
+    ; Declarative wg0 config (public parameters only; private key read from /persist/secrets/wireguard/wg0.key at runtime)
+    (etc-file "wireguard/wg0.conf" 384
+      ,(str "# Managed by LuinOS (y0usaf-desktop WireGuard mesh)\n"
+            "# PrivateKey is intentionally omitted here and loaded at runtime from\n"
+            "# /persist/secrets/wireguard/wg0.key (fallback /var/lib/wireguard/wg0.key).\n"
+            "[Interface]\n"
+            "Address = 10.44.0.2/24\n"
+            "ListenPort = 51820\n"
+            "MTU = 1420\n"
+            "\n"
+            "# Hub peer: y0usaf-server\n"
+            "[Peer]\n"
+            "PublicKey = TAfVYr9KQOsVJ4JPJRZ+N6qZnKN9U3jgqHVS64dL+nM=\n"
+            "Endpoint = 192.168.2.66:51820\n"
+            "AllowedIPs = 10.44.0.0/24\n"
+            "PersistentKeepalive = 25\n"))
+
+    ; Public mesh peer directory (matches modules/hosts/wireguard.nix)
+    (etc-file "wireguard/mesh.conf" 420
+      ,(str "hub=y0usaf-server\n"
+            "peer y0usaf-server 10.44.0.1 TAfVYr9KQOsVJ4JPJRZ+N6qZnKN9U3jgqHVS64dL+nM= 192.168.2.66:51820\n"
+            "peer y0usaf-desktop 10.44.0.2 OutYhdciDE4/l0tudd+QFINtAKmIldvoiPm17hy0gxQ= none\n"
+            "peer phone 10.44.0.3 JFTSgHniL6Rr+4jmYHtkSsWpW0NWgBOFpvcKAZm8Q3k= none\n"))
+
+    ; Bring up wg0 using persisted secret key
+    (task-cmd "wireguard-wg0"
+      ,(str "set -eu; "
+            "key=\"\"; "
+            "for k in /persist/secrets/wireguard/wg0.key /var/lib/wireguard/wg0.key /persist/var/lib/wireguard/wg0.key; do "
+            "if [ -r \"$k\" ]; then key=\"$k\"; break; fi; "
+            "done; "
+            "if [ -z \"$key\" ]; then echo \"wireguard-wg0: missing private key (/persist/secrets/wireguard/wg0.key)\" >&2; exit 0; fi; "
+            "ip link show wg0 >/dev/null 2>&1 || ip link add dev wg0 type wireguard; "
+            "wg set wg0 private-key \"$key\" listen-port 51820 "
+            "peer TAfVYr9KQOsVJ4JPJRZ+N6qZnKN9U3jgqHVS64dL+nM= endpoint 192.168.2.66:51820 allowed-ips 10.44.0.0/24 persistent-keepalive 25; "
+            "ip -4 addr replace 10.44.0.2/24 dev wg0; "
+            "ip link set wg0 mtu 1420 up"))
+    (after "wireguard-wg0" "mod-wireguard")))
