@@ -100,3 +100,19 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) .tn-vt .
 	opacity: 1;
 	pointer-events: auto;
 }
+@media (max-width: 1600px) {
+	html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) {
+		left: 14px;
+		width: 44px;
+		border-radius: 22px;
+	}
+	html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat):hover {
+		width: 170px;
+		border-radius: 18px;
+	}
+	html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat):not(:hover) .tn-vt .nav-row .lbl,
+	html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat):not(:hover) .tn-vt .nav-row:hover .tn-tx {
+		opacity: 0;
+		pointer-events: none;
+	}
+}
