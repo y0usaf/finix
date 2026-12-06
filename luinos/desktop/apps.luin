@@ -1,0 +1,896 @@
+; LuinOS desktop applications & user daemons module (y0usaf-desktop):
+; Ports browsers (LibreWolf policies/prefs/profile/userChrome.css + 21 userscripts, Nyxt, webapps),
+; Discord/Vesktop/Vencord, Bolo (bolod user-service + 99-bolo-uinput.rules + manifest.json),
+; Mado (frame-hands), OBS, Stremio, cmus, blueman autostart, Czkawka/Slack/Obsidian wrappers,
+; udiskie (user-service), and syncthing (user-service + seed XML).
+; References static repo assets via home-tree / home-file-from with zero duplication.
+(import "std.luin")
+(import "fmt_json.luin")
+(import "fmt_ini.luin")
+(import "fmt_css.luin")
+
+(defn _apps-asset ((rel (ptr u8)) (abs (ptr u8))) (ptr u8)
+  (let ((st (stack-buf 256)))
+    (if (== (syscall 262 -100 rel st 0) 0) rel abs)))
+
+(defmfn mod-desktop-apps ()
+  `(; --- Browsers: LibreWolf enterprise policies & locked prefs ---
+    (etc-file-gen "librewolf/policies/policies.json" 420
+      (json out
+        (obj
+          ("policies"
+            (obj
+              ("DisableTelemetry" true)
+              ("DisablePocket" true)
+              ("DisableFormHistory" true)
+              ("DisableFirefoxAccounts" false)
+              ("NoDefaultBookmarks" true)
+              ("NewTabPage" false)
+              ("FirefoxHome"
+                (obj
+                  ("Search" false)
+                  ("TopSites" false)
+                  ("Highlights" false)
+                  ("Pocket" false)
+                  ("Snippets" false)
+                  ("Locked" true)))
+              ("Homepage"
+                (obj
+                  ("URL" "about:blank")
+                  ("Locked" true)
+                  ("StartPage" "homepage")))
+              ("EnableTrackingProtection"
+                (obj
+                  ("Value" true)
+                  ("Locked" false)))
+              ("SearchEngines"
+                (obj
+                  ("PreventInstalls" true)
+                  ("Add"
+                    (arr
+                      (obj
+                        ("Name" "Google")
+                        ("URLTemplate" "https://www.google.com/search?q={searchTerms}"))))
+                  ("Remove" (arr "DuckDuckGo" "Wikipedia (en)" "Bing"))
+                  ("Default" "Google")))
+              ("SanitizeOnShutdown"
+                (obj
+                  ("History" true)
+                  ("FormData" true)
+                  ("Downloads" true)
+                  ("Sessions" true)
+                  ("Cookies" false)
+                  ("Cache" true)
+                  ("SiteSettings" false)
+                  ("OfflineApps" true)))
+              ("ExtensionSettings"
+                (obj
+                  ("*"
+                    (obj
+                      ("installation_mode" "blocked")
+                      ("allowed_types" (arr "extension" "theme"))))
+                  ("uBlock0@raymondhill.net"
+                    (obj
+                      ("install_url" "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi")
+                      ("installation_mode" "force_installed")
+                      ("allowed_in_private_browsing" true)))
+                  ("jid1-QoFqdK4qzUfGWQ@jetpack"
+                    (obj ("installation_mode" "blocked")))
+                  ("vimium-c@gdh1995.cn"
+                    (obj
+                      ("install_url" "https://addons.mozilla.org/firefox/downloads/latest/vimium-c/latest.xpi")
+                      ("installation_mode" "force_installed")
+                      ("allowed_in_private_browsing" true)))
+                  ("{aecec67f-0d10-4fa7-b7c7-609a2db280cf}"
+                    (obj
+                      ("install_url" "https://addons.mozilla.org/firefox/downloads/latest/violentmonkey/latest.xpi")
+                      ("installation_mode" "force_installed")
+                      ("allowed_in_private_browsing" true)))
+                  ("twitch5@coolcmd"
+                    (obj
+                      ("install_url" "https://addons.mozilla.org/firefox/downloads/latest/twitch_5/latest.xpi")
+                      ("installation_mode" "force_installed")
+                      ("allowed_in_private_browsing" true)))
+                  ("sponsorBlocker@ajay.app"
+                    (obj
+                      ("install_url" "https://addons.mozilla.org/firefox/downloads/latest/sponsorblock/latest.xpi")
+                      ("installation_mode" "force_installed")
+                      ("allowed_in_private_browsing" true)))
+                  ("conventional-comments-addon@pullpo.io"
+                    (obj
+                      ("install_url" "https://addons.mozilla.org/firefox/downloads/latest/conventional-comments-pullpo/latest.xpi")
+                      ("installation_mode" "force_installed")
+                      ("allowed_in_private_browsing" true))))))))))
+
+    (etc-file "librewolf/librewolf.cfg" 420
+      ,(str "lockPref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n"
+            "lockPref(\"browser.theme.content-theme\", 2);\n"
+            "lockPref(\"browser.theme.toolbar-theme\", 2);\n"
+            "lockPref(\"layout.css.prefers-color-scheme.content-override\", 2);\n"
+            "lockPref(\"browser.uidensity\", 1);\n"
+            "lockPref(\"browser.nova.enabled\", true);\n"
+            "lockPref(\"extensions.webextensions.remote\", true);\n"
+            "lockPref(\"browser.tabs.inTitlebar\", 0);\n"
+            "lockPref(\"browser.toolbars.bookmarks.visibility\", \"never\");\n"
+            "lockPref(\"toolkit.tabbox.switchByScrolling\", true);\n"
+            "lockPref(\"media.hardware-video-decoding.enabled\", true);\n"
+            "lockPref(\"media.ffmpeg.vaapi.enabled\", false);\n"
+            "lockPref(\"browser.sessionstore.interval\", 15000);\n"
+            "lockPref(\"network.http.max-persistent-connections-per-server\", 10);\n"
+            "lockPref(\"browser.cache.disk.enable\", true);\n"
+            "lockPref(\"browser.sessionhistory.max_entries\", 50);\n"
+            "lockPref(\"network.prefetch-next\", true);\n"
+            "lockPref(\"browser.theme.dark-private-windows\", false);\n"
+            "lockPref(\"browser.ml.enable\", false);\n"
+            "lockPref(\"browser.ml.chat.enabled\", false);\n"
+            "lockPref(\"extensions.ml.enabled\", false);\n"
+            "lockPref(\"browser.ml.linkPreview.enabled\", false);\n"
+            "lockPref(\"browser.tabs.groups.smart.enabled\", false);\n"
+            "lockPref(\"browser.tabs.groups.smart.userEnabled\", false);\n"
+            "lockPref(\"privacy.resistFingerprinting\", false);\n"
+            "lockPref(\"font.name-list.monospace.x-unicode\", \"Nib, Noto Sans CJK, Symbols Nerd Font, Noto Color Emoji\");\n"
+            "lockPref(\"font.name-list.monospace.x-western\", \"Nib, Noto Sans CJK, Symbols Nerd Font, Noto Color Emoji\");\n"
+            "lockPref(\"font.name-list.sans-serif.x-unicode\", \"Nib, Noto Sans CJK, Symbols Nerd Font, Noto Color Emoji\");\n"
+            "lockPref(\"font.name-list.sans-serif.x-western\", \"Nib, Noto Sans CJK, Symbols Nerd Font, Noto Color Emoji\");\n"
+            "lockPref(\"font.name-list.serif.x-unicode\", \"Nib, Noto Sans CJK, Symbols Nerd Font, Noto Color Emoji\");\n"
+            "lockPref(\"font.name-list.serif.x-western\", \"Nib, Noto Sans CJK, Symbols Nerd Font, Noto Color Emoji\");\n"
+            "lockPref(\"media.getusermedia.audio.processing.aec\", 0);\n"
+            "lockPref(\"media.getusermedia.audio.processing.aec.enabled\", false);\n"
+            "lockPref(\"media.getusermedia.audio.processing.agc\", 0);\n"
+            "lockPref(\"media.getusermedia.audio.processing.agc.enabled\", false);\n"
+            "lockPref(\"media.getusermedia.audio.processing.agc2.forced\", false);\n"
+            "lockPref(\"media.getusermedia.audio.processing.noise\", 0);\n"
+            "lockPref(\"media.getusermedia.audio.processing.noise.enabled\", false);\n"
+            "lockPref(\"media.getusermedia.audio.processing.hpf.enabled\", false);\n"
+            "defaultPref(\"browser.display.use_document_fonts\", 0);\n"))
+
+    (home-file-gen ".librewolf/profiles.ini" 420
+      (ini out
+        (section "General"
+          ("StartWithLastProfile" 1)
+          ("Version" 2))
+        (section "Profile0"
+          ("Default" 1)
+          ("IsRelative" 1)
+          ("Name" "default")
+          ("Path" "y0usaf"))))
+
+    (home-file-from ".librewolf/y0usaf/chrome/userChrome.css" 420
+      (_apps-asset "modules/desktop/apps/browsers/userChrome.css"
+                   "/home/y0usaf/finix/modules/desktop/apps/browsers/userChrome.css"))
+
+    ; All 21 userscripts imported via home-tree (zero duplication)
+    (home-tree ".config/librewolf/userscripts"
+      (_apps-asset "modules/desktop/apps/browsers/userscripts"
+                   "/home/y0usaf/finix/modules/desktop/apps/browsers/userscripts"))
+
+    ; Nyxt CEF Wayland config
+    (home-file ".config/nyxt/config.lisp" 420
+      ,(str "(sb-int:encapsulate 'nyxt/renderer/cef::configure-appimage-cef 'wayland\n"
+            "  (lambda (f interface)\n"
+            "    (funcall f interface)\n"
+            "    (setf (cef:launch-options interface)\n"
+            "          (append (cef:launch-options interface)\n"
+            "                  '(\"--ozone-platform=wayland\" \"--use-angle=gl\" \"--disable-features=Vulkan\")))))\n"))
+
+    ; Chromium webapps (.desktop entries)
+    (home-file-gen ".local/share/applications/gcp-console.desktop" 420
+      (desktop-entry out
+        ("Categories" (list "Development" "Network"))
+        ("Comment" "Google Cloud Platform Console")
+        ("Exec" "chromium --app=https://console.cloud.google.com --enable-features=WebContentsForceDark %U")
+        ("Name" "GCP Console")
+        ("Terminal" false)
+        ("Type" "Application")))
+
+    (home-file-gen ".local/share/applications/google-meet.desktop" 420
+      (desktop-entry out
+        ("Categories" (list "Network" "VideoConference" "Chat"))
+        ("Comment" "Video conferencing by Google")
+        ("Exec" "chromium --app=https://meet.google.com --enable-features=WebContentsForceDark %U")
+        ("Name" "Google Meet")
+        ("Terminal" false)
+        ("Type" "Application")))
+
+    (home-file-gen ".local/share/applications/keybard.desktop" 420
+      (desktop-entry out
+        ("Categories" (list "Utility" "System"))
+        ("Comment" "Keyboard testing utility")
+        ("Exec" "chromium --app=https://captdeaf.github.io/keybard --enable-features=WebContentsForceDark %U")
+        ("Name" "Keybard")
+        ("Terminal" false)
+        ("Type" "Application")))
+
+    (home-file-gen ".local/share/applications/linear.desktop" 420
+      (desktop-entry out
+        ("Categories" (list "Development" "ProjectManagement"))
+        ("Comment" "Linear issue tracking and project management")
+        ("Exec" "chromium --app=https://linear.app --enable-features=WebContentsForceDark %U")
+        ("Name" "Linear")
+        ("Terminal" false)
+        ("Type" "Application")))
+
+    ; --- Discord / Vesktop / Vencord ---
+    (home-file-gen ".config/discord/settings.json" 420
+      (json out
+        (obj
+          ("DANGEROUS_ENABLE_DEVTOOLS_ONLY_ENABLE_IF_YOU_KNOW_WHAT_YOURE_DOING" true)
+          ("MINIMIZE_TO_TRAY" false)
+          ("OPEN_ON_STARTUP" false)
+          ("SKIP_HOST_UPDATE" true)
+          ("SKIP_MODULE_UPDATE" true)
+          ("enableHardwareAcceleration" true)
+          ("openH264Enabled" true)
+          ("openasar"
+            (obj
+              ("cmdPreset" "balanced")
+              ("css" "@import url(\"file:///home/y0usaf/.config/Vencord/themes/disblock.css\");\n@import url(\"file:///home/y0usaf/.config/Vencord/themes/system-font.css\");\n@import url(\"file:///home/y0usaf/.config/Vencord/themes/palette.css\");\n@import url(\"file:///home/y0usaf/.config/Vencord/themes/square.css\");\n")
+              ("quickstart" false)
+              ("setup" true))))))
+
+    (home-file ".config/discord/0.0.125/modules/discord_desktop_core/index.js" 420
+      "module.exports = require(\"/home/y0usaf/.config/discord/0.0.125/modules/discord_desktop_core/core.asar\");")
+
+    (home-file-gen ".config/Vencord/themes/disblock.css" 420
+      (css out
+        (rule ":root"
+          ("--display-clan-tags" "none")
+          ("--display-active-now" "none")
+          ("--display-hover-reaction-emoji" "none")
+          ("--bool-show-name-gradients" "false"))))
+
+    (home-file ".config/Vencord/themes/square.css" 420
+      ,(str "*:not([class*=\"avatar\"]):not([class*=\"avatar\"] *),\n"
+            "*::before,\n"
+            "*::after {\n"
+            "  border-radius: 0 !important;\n"
+            "}\n"))
+
+    (home-file ".config/Vencord/themes/system-font.css" 420
+      ,(str ":root {\n"
+            "  /* Use system fonts for UI */\n"
+            "  --font-primary: \"Nib\", \"Noto Sans CJK\", \"Noto Color Emoji\" !important;\n"
+            "  --font-display: \"Nib\", \"Noto Sans CJK\", \"Noto Color Emoji\" !important;\n"
+            "  --font-headline: \"Nib\", \"Noto Sans CJK\", \"Noto Color Emoji\" !important;\n"
+            "  --font-code: \"Nib\", \"Noto Sans CJK\" !important;\n"
+            "}\n"))
+
+    (home-file ".config/Vencord/themes/visual-refresh.css" 420
+      ,(str "/* Hide the Visual Refresh title bar */\n"
+            ".visual-refresh {\n"
+            "  --custom-app-top-bar-height: 0px !important;\n"
+            "  div.base__5e434 > div.bar_c38106 {\n"
+            "    display: none;\n"
+            "  }\n"
+            "}\n"
+            "\n"
+            "/* Adjust guild list top offset after hiding title bar */\n"
+            ".visual-refresh {\n"
+            "  ul[data-list-id=\"guildsnav\"] > div.itemsContainer_ef3116 {\n"
+            "    margin-top: 8px;\n"
+            "  }\n"
+            "}\n"
+            "\n"
+            "/* Make \"Read All\" vencord button text smaller */\n"
+            "button.vc-ranb-button {\n"
+            "  font-size: 9.5pt;\n"
+            "  font-weight: normal;\n"
+            "}\n"
+            "\n"
+            "/* Hide Discover button */\n"
+            "div[data-list-item-id=\"guildsnav___guild-discover-button\"] {\n"
+            "  display: none !important;\n"
+            "}\n"
+            "\n"
+            "/* Hide the buttons next to mute and deafen */\n"
+            "div[class^=buttons__] {\n"
+            "  gap: 2px;\n"
+            "  div[class^=micButtonParent__] {\n"
+            "    button[role=\"switch\"] {\n"
+            "      border-radius: var(--radius-sm) !important;\n"
+            "      ~ button {\n"
+            "        display: none;\n"
+            "      }\n"
+            "    }\n"
+            "  }\n"
+            "}\n"))
+
+    (home-file-gen ".config/vesktop/settings.json" 420
+      (json out
+        (obj
+          ("arRPC" false)
+          ("discordBranch" "stable")
+          ("minimizeToTray" false)
+          ("splashColor" "rgb(219, 220, 223)"))))
+
+    (home-file-gen ".config/vesktop/settings/settings.json" 420
+      (json out
+        (obj
+          ("autoUpdate" true)
+          ("autoUpdateNotification" true)
+          ("useQuickCss" true)
+          ("enabledThemes" (arr "palette.css"))
+          ("themeLinks" (arr))
+          ("frameless" false)
+          ("transparent" false)
+          ("eagerPatches" false)
+          ("enableReactDevtools" false)
+          ("winCtrlQ" false)
+          ("disableMinSize" false)
+          ("winNativeTitleBar" false)
+          ("plugins"
+            (obj
+              ("CommandsAPI" (obj ("enabled" true)))
+              ("MessageAccessoriesAPI" (obj ("enabled" true)))
+              ("MessageEventsAPI" (obj ("enabled" true)))
+              ("UserSettingsAPI" (obj ("enabled" true)))
+              ("CrashHandler" (obj ("enabled" true)))
+              ("FakeNitro"
+                (obj
+                  ("enabled" true)
+                  ("enableStickerBypass" true)
+                  ("enableStreamQualityBypass" true)
+                  ("enableEmojiBypass" true)
+                  ("transformEmojis" true)
+                  ("transformStickers" true)
+                  ("transformCompoundSentence" false)))
+              ("ShikiCodeblocks" (obj ("enabled" true)))
+              ("WebKeybinds" (obj ("enabled" true)))
+              ("WebScreenShareFixes" (obj ("enabled" true)))
+              ("BadgeAPI" (obj ("enabled" true)))
+              ("NoTrack" (obj ("enabled" true) ("disableAnalytics" true)))
+              ("Settings" (obj ("enabled" true) ("settingsLocation" "aboveNitro")))
+              ("DisableDeepLinks" (obj ("enabled" true)))
+              ("SupportHelper" (obj ("enabled" true)))
+              ("WebContextMenus" (obj ("enabled" true)))))
+          ("notifications"
+            (obj
+              ("timeout" 5000)
+              ("position" "bottom-right")
+              ("useNative" "not-focused")
+              ("logLimit" 50)))
+          ("cloud"
+            (obj
+              ("authenticated" false)
+              ("url" "https://api.vencord.dev/")
+              ("settingsSync" false)
+              ("settingsSyncVersion" 1756398454870))))))
+
+    (home-file-gen ".config/vesktop/state.json" 420
+      (json out
+        (obj
+          ("displayId" 43)
+          ("firstLaunch" false)
+          ("windowBounds"
+            (obj
+              ("height" 1418)
+              ("width" 2543)
+              ("x" 0)
+              ("y" 0))))))
+
+    (home-file ".local/bin/discord-nvidia" 493
+      ,(str "#!/bin/sh\n"
+            "vendor=/run/opengl-driver/share/glvnd/egl_vendor.d/10_nvidia.json\n"
+            "node=\n"
+            "for dir in /sys/class/drm/renderD*; do\n"
+            "  if [ \"$(basename \"$(readlink -f \"$dir/device/driver\" 2>/dev/null)\")\" = nvidia ]; then\n"
+            "    node=\"/dev/dri/$(basename \"$dir\")\"\n"
+            "    break\n"
+            "  fi\n"
+            "done\n"
+            "if [ -e \"$vendor\" ]; then\n"
+            "  __EGL_VENDOR_LIBRARY_FILENAMES=$vendor\n"
+            "  export __EGL_VENDOR_LIBRARY_FILENAMES\n"
+            "fi\n"
+            "if [ -n \"$node\" ]; then\n"
+            "  exec discord --enable-features=WaylandWindowDecorations,WaylandLinuxDrmSyncobj --disable-smooth-scrolling --render-node-override=\"$node\" \"$@\"\n"
+            "fi\n"
+            "exec discord --enable-features=WaylandWindowDecorations,WaylandLinuxDrmSyncobj --disable-smooth-scrolling \"$@\"\n"))
+
+    ; --- Bolo speech-to-text (udev + manifest + bolod user-service) ---
+    (udev-rule "99-bolo-uinput"
+      "KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"")
+
+    (home-file-gen ".config/bolo/manifest.json" 420
+      (json out
+        (obj
+          ("version" 1)
+          ("active" "fluid-speech-pro")
+          ("provider" "cuda")
+          ("threads" null)
+          ("pipe_to" "{ printf 'keyup leftctrl rightctrl leftalt rightalt leftshift rightshift leftmeta rightmeta\\ntypedelay 1\\ntypehold 1\\ntype '; tr '\\n' ' '; } | dotool")
+          ("models"
+            (arr
+              (obj
+                ("name" "fluid-speech-pro")
+                ("engine" "sherpa-onnx-transducer")
+                ("encoder" "/var/lib/luin/share/bolo/models/fluid-speech-pro/encoder-model.onnx")
+                ("decoder" "/var/lib/luin/share/bolo/models/fluid-speech-pro/decoder.onnx")
+                ("joiner" "/var/lib/luin/share/bolo/models/fluid-speech-pro/joiner.onnx")
+                ("tokens" "/var/lib/luin/share/bolo/models/fluid-speech-pro/vocab.txt"))
+              (obj
+                ("name" "parakeet-v3-int8")
+                ("engine" "sherpa-onnx-transducer")
+                ("encoder" "/var/lib/luin/share/bolo/models/parakeet-v3-int8/encoder.int8.onnx")
+                ("decoder" "/var/lib/luin/share/bolo/models/parakeet-v3-int8/decoder.int8.onnx")
+                ("joiner" "/var/lib/luin/share/bolo/models/parakeet-v3-int8/joiner.int8.onnx")
+                ("tokens" "/var/lib/luin/share/bolo/models/parakeet-v3-int8/tokens.txt"))))
+          ("vocabulary"
+            (arr
+              (obj ("word" "Hyprland") ("aliases" (arr "hyper land" "hipper land")))
+              (obj ("word" "ekko") ("aliases" (arr "eck oh" "eh ko")))
+              (obj ("word" "finix") ("aliases" (arr "fee nix" "finnix" "fi nix")))
+              (obj ("word" "moon") ("aliases" (arr)))
+              (obj ("word" "niri") ("aliases" (arr "neary" "nyree")))
+              (obj ("word" "sherpa-onnx") ("aliases" (arr "sherpa onyx" "sherpa onix")))
+              (obj ("word" "tomoe") ("aliases" (arr "toe moe" "tomo eh")))
+              (obj ("word" "y0usaf") ("aliases" (arr "you sef" "yousef" "you saf")))))
+          ("vocab_fuzzy" 0.85)
+          ("turn"
+            (obj
+              ("vad" (obj ("open" 8.0) ("min_silence" 2.5)))
+              ("start_timeout" 10.0)
+              ("max_speech" null))))))
+
+    (user-service "bolod" "y0usaf" 1001 100 "/home/y0usaf"
+      "/bin/sh" "-c"
+      "i=0; while [ \"$i\" -lt 600 ]; do [ -S /run/user/1001/pipewire-0 ] && exec bolod; sleep 1; i=$((i + 1)); done; echo 'bolod-start: pipewire-0 never appeared' >&2; exit 1")
+    (cell-env "bolod" "BOLO_MANIFEST=/home/y0usaf/.config/bolo/manifest.json")
+    (cell-env "bolod" "WAYLAND_DISPLAY=tomoe-0")
+    (cell-env "bolod" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus")
+    (after "bolod" "xdg-runtime-dir" "persist-binds")
+
+    ; --- Mado (Steam Frame hand-tracking toggle helper) ---
+    (home-file ".local/bin/frame-hands" 493
+      ,(str "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "action=\"${1:-toggle}\"\n"
+            "case \"$action\" in\n"
+            "  on|off|toggle|status) ;;\n"
+            "  *)\n"
+            "    echo \"usage: frame-hands [on|off|toggle|status]\" >&2\n"
+            "    exit 2\n"
+            "    ;;\n"
+            "esac\n"
+            "exec ssh -o ConnectTimeout=3 steam-frame sh -s -- \"$action\" <<'EOF'\n"
+            "set -eu\n"
+            "action=\"$1\"\n"
+            "conf=\"$HOME/.config/frame-hand-tracking/handtracking.conf\"\n"
+            "[ -f \"$conf\" ] || exit 1\n"
+            "cur=$(sed -nE 's/^[[:space:]]*enabled[[:space:]]*=[[:space:]]*([01]).*/\\1/p' \"$conf\" | tail -n 1)\n"
+            "cur=\"${cur:-1}\"\n"
+            "case \"$action\" in\n"
+            "  status)\n"
+            "    printf '%s\\n' \"$cur\"\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "  on) next=1 ;;\n"
+            "  off) next=0 ;;\n"
+            "  toggle) next=$((1 - cur)) ;;\n"
+            "esac\n"
+            "tmp=\"$conf.toggle.tmp\"\n"
+            "if grep -qE '^[[:space:]]*enabled[[:space:]]*=' \"$conf\"; then\n"
+            "  sed -E \"s/^([[:space:]]*enabled[[:space:]]*=).*/\\1 $next/\" \"$conf\" > \"$tmp\"\n"
+            "else\n"
+            "  { cat \"$conf\"; printf '\\nenabled = %d\\n' \"$next\"; } > \"$tmp\"\n"
+            "fi\n"
+            "mv \"$tmp\" \"$conf\"\n"
+            "printf '%s\\n' \"$next\"\n"
+            "EOF\n"))
+
+    ; --- OBS, Stremio, Czkawka, Slack, Obsidian launch wrappers ---
+    (home-file ".local/bin/obs-cuda" 493
+      ,(str "#!/bin/sh\n"
+            "export LD_LIBRARY_PATH=\"/run/opengl-driver/lib:/run/opengl-driver-32/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"\n"
+            "exec obs \"$@\"\n"))
+
+    (home-file ".local/bin/stremio" 493
+      ,(str "#!/bin/sh\n"
+            "[ -e /dev/nvidia0 ] && export GSK_RENDERER=opengl\n"
+            "exec stremio-linux-shell --no-window-decorations \"$@\"\n"))
+
+    (home-file ".local/bin/krokiet-scaled" 493
+      ,(str "#!/bin/sh\n"
+            "export SLINT_SCALE_FACTOR=\"${SLINT_SCALE_FACTOR:-1.5}\"\n"
+            "exec krokiet \"$@\"\n"))
+
+    (home-file ".local/bin/slack-wrapped" 493
+      ,(str "#!/bin/sh\n"
+            "exec slack --disable-remote-fonts \"$@\"\n"))
+
+    (home-file ".local/bin/obsidian-wrapped" 493
+      ,(str "#!/bin/sh\n"
+            "exec obsidian --force-device-scale-factor=1.5 --disable-smooth-scrolling --enable-gpu-rasterization --enable-zero-copy \"$@\"\n"))
+
+    ; --- cmus ---
+    (home-file ".config/cmus/rc" 420
+      ,(str "colorscheme palette\n"
+            "set softvol=true\n"
+            "set softvol_state=100 100\n"
+            "\n"))
+
+    (home-file-from ".config/cmus/palette.theme" 420
+      (_apps-asset "modules/desktop/apps/cmus.theme"
+                   "/home/y0usaf/finix/modules/desktop/apps/cmus.theme"))
+
+    (home-file ".local/bin/cmus-tsp-shim" 493
+      ,(str "#!/bin/sh\n"
+            "if [ -n \"${CMUS_TSP_CHILD-}\" ] || [ \"${TERM_PROGRAM-}\" != tern ]; then\n"
+            "  exec cmus \"$@\"\n"
+            "fi\n"
+            "exec python3 /home/y0usaf/dev/developing/tern-cmus/cmus-tsp \"$@\"\n"))
+
+    ; --- Blueman autostart ---
+    (home-file-gen ".config/autostart/blueman.desktop" 420
+      (desktop-entry out
+        ("Name" "Blueman Applet")
+        ("Comment" "Blueman Bluetooth Manager")
+        ("Icon" "blueman")
+        ("Exec" "blueman-applet")
+        ("Terminal" false)
+        ("Type" "Application")
+        ("Categories" (list "Settings" "HardwareSettings"))))
+
+    ; --- udiskie automount user-service ---
+    (user-service "udiskie" "y0usaf" 1001 100 "/home/y0usaf"
+      "/bin/sh" "-c" "exec udiskie --automount")
+    (after "udiskie" "net-lo" "xdg-runtime-dir")
+
+    ; --- Syncthing seed XML & user-service ---
+    (etc-file "luinos/syncthing-seed.xml" 420
+      ,(str "<configuration version=\"52\">\n"
+            "<folder id=\"ti9yk-zu3xs\" label=\"DCIM\" path=\"~/DCIM\" type=\"sendreceive\" rescanIntervalS=\"3600\" fsWatcherEnabled=\"true\" fsWatcherDelayS=\"10\" fsWatcherTimeoutS=\"0\" ignorePerms=\"false\" autoNormalize=\"true\">\n"
+            "    <filesystemType>basic</filesystemType>\n"
+            "      <device id=\"KII4S2Y-KWA6M4K-MCQAUOO-C6PMX4L-V5JVDPW-HHZF52D-HP57BNH-EKCCZQC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"EAHAPON-XKBJVGI-44SGTXR-WU6BF5U-WZKHJXS-7QNTBHQ-D4ICOVA-I346HQ7\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"GY3T3SL-3JOOX3I-2SE72PF-V6ZSTIE-QI4EIYK-OBL6IDV-4IWLDDG-VM2ATAG\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"JYAIN4T-MXQYDAP-2M6CSKX-KKRYVJC-5GMSRYP-LSZRRRV-QSOWY7W-YNQGOAC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "    <minDiskFree unit=\"%\">1</minDiskFree>\n"
+            "    <versioning>\n"
+            "        <cleanupIntervalS>3600</cleanupIntervalS>\n"
+            "        <fsPath></fsPath>\n"
+            "        <fsType>basic</fsType>\n"
+            "        <params>\n"
+            "            <param key=\"cleanoutDays\" val=\"0\"></param>\n"
+            "        </params>\n"
+            "    </versioning>\n"
+            "    <copiers>0</copiers>\n"
+            "    <pullerMaxPendingKiB>0</pullerMaxPendingKiB>\n"
+            "    <hashers>0</hashers>\n"
+            "    <order>random</order>\n"
+            "    <ignoreDelete>false</ignoreDelete>\n"
+            "    <scanProgressIntervalS>0</scanProgressIntervalS>\n"
+            "    <pullerPauseS>0</pullerPauseS>\n"
+            "    <pullerDelayS>1</pullerDelayS>\n"
+            "    <maxConflicts>10</maxConflicts>\n"
+            "    <disableSparseFiles>false</disableSparseFiles>\n"
+            "    <paused>false</paused>\n"
+            "    <markerName>.stfolder</markerName>\n"
+            "    <copyOwnershipFromParent>false</copyOwnershipFromParent>\n"
+            "    <modTimeWindowS>0</modTimeWindowS>\n"
+            "    <maxConcurrentWrites>16</maxConcurrentWrites>\n"
+            "    <disableFsync>false</disableFsync>\n"
+            "    <blockPullOrder>standard</blockPullOrder>\n"
+            "    <copyRangeMethod>standard</copyRangeMethod>\n"
+            "    <caseSensitiveFS>false</caseSensitiveFS>\n"
+            "    <junctionsAsDirs>false</junctionsAsDirs>\n"
+            "    <syncOwnership>false</syncOwnership>\n"
+            "    <sendOwnership>false</sendOwnership>\n"
+            "    <syncXattrs>false</syncXattrs>\n"
+            "    <sendXattrs>false</sendXattrs>\n"
+            "    <xattrFilter>\n"
+            "        <maxSingleEntrySize>1024</maxSingleEntrySize>\n"
+            "        <maxTotalSize>4096</maxTotalSize>\n"
+            "    </xattrFilter>\n"
+            "</folder>\n"
+            "<folder id=\"oty33-aq3dt\" label=\"Music\" path=\"~/Music\" type=\"sendreceive\" rescanIntervalS=\"3600\" fsWatcherEnabled=\"true\" fsWatcherDelayS=\"10\" fsWatcherTimeoutS=\"0\" ignorePerms=\"false\" autoNormalize=\"true\">\n"
+            "    <filesystemType>basic</filesystemType>\n"
+            "      <device id=\"KII4S2Y-KWA6M4K-MCQAUOO-C6PMX4L-V5JVDPW-HHZF52D-HP57BNH-EKCCZQC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"EAHAPON-XKBJVGI-44SGTXR-WU6BF5U-WZKHJXS-7QNTBHQ-D4ICOVA-I346HQ7\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"GY3T3SL-3JOOX3I-2SE72PF-V6ZSTIE-QI4EIYK-OBL6IDV-4IWLDDG-VM2ATAG\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"JYAIN4T-MXQYDAP-2M6CSKX-KKRYVJC-5GMSRYP-LSZRRRV-QSOWY7W-YNQGOAC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "    <minDiskFree unit=\"%\">1</minDiskFree>\n"
+            "    <versioning>\n"
+            "        <cleanupIntervalS>3600</cleanupIntervalS>\n"
+            "        <fsPath></fsPath>\n"
+            "        <fsType>basic</fsType>\n"
+            "        <params>\n"
+            "            <param key=\"cleanoutDays\" val=\"0\"></param>\n"
+            "        </params>\n"
+            "    </versioning>\n"
+            "    <copiers>0</copiers>\n"
+            "    <pullerMaxPendingKiB>0</pullerMaxPendingKiB>\n"
+            "    <hashers>0</hashers>\n"
+            "    <order>random</order>\n"
+            "    <ignoreDelete>false</ignoreDelete>\n"
+            "    <scanProgressIntervalS>0</scanProgressIntervalS>\n"
+            "    <pullerPauseS>0</pullerPauseS>\n"
+            "    <pullerDelayS>1</pullerDelayS>\n"
+            "    <maxConflicts>10</maxConflicts>\n"
+            "    <disableSparseFiles>false</disableSparseFiles>\n"
+            "    <paused>false</paused>\n"
+            "    <markerName>.stfolder</markerName>\n"
+            "    <copyOwnershipFromParent>false</copyOwnershipFromParent>\n"
+            "    <modTimeWindowS>0</modTimeWindowS>\n"
+            "    <maxConcurrentWrites>16</maxConcurrentWrites>\n"
+            "    <disableFsync>false</disableFsync>\n"
+            "    <blockPullOrder>standard</blockPullOrder>\n"
+            "    <copyRangeMethod>standard</copyRangeMethod>\n"
+            "    <caseSensitiveFS>false</caseSensitiveFS>\n"
+            "    <junctionsAsDirs>false</junctionsAsDirs>\n"
+            "    <syncOwnership>false</syncOwnership>\n"
+            "    <sendOwnership>false</sendOwnership>\n"
+            "    <syncXattrs>false</syncXattrs>\n"
+            "    <sendXattrs>false</sendXattrs>\n"
+            "    <xattrFilter>\n"
+            "        <maxSingleEntrySize>1024</maxSingleEntrySize>\n"
+            "        <maxTotalSize>4096</maxTotalSize>\n"
+            "    </xattrFilter>\n"
+            "</folder>\n"
+            "<folder id=\"zbxzv-35v4e\" label=\"Pictures\" path=\"~/Pictures\" type=\"sendreceive\" rescanIntervalS=\"3600\" fsWatcherEnabled=\"true\" fsWatcherDelayS=\"10\" fsWatcherTimeoutS=\"0\" ignorePerms=\"false\" autoNormalize=\"true\">\n"
+            "    <filesystemType>basic</filesystemType>\n"
+            "      <device id=\"KII4S2Y-KWA6M4K-MCQAUOO-C6PMX4L-V5JVDPW-HHZF52D-HP57BNH-EKCCZQC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"EAHAPON-XKBJVGI-44SGTXR-WU6BF5U-WZKHJXS-7QNTBHQ-D4ICOVA-I346HQ7\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"GY3T3SL-3JOOX3I-2SE72PF-V6ZSTIE-QI4EIYK-OBL6IDV-4IWLDDG-VM2ATAG\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"JYAIN4T-MXQYDAP-2M6CSKX-KKRYVJC-5GMSRYP-LSZRRRV-QSOWY7W-YNQGOAC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "    <minDiskFree unit=\"%\">1</minDiskFree>\n"
+            "    <versioning>\n"
+            "        <cleanupIntervalS>3600</cleanupIntervalS>\n"
+            "        <fsPath></fsPath>\n"
+            "        <fsType>basic</fsType>\n"
+            "        <params>\n"
+            "            <param key=\"cleanoutDays\" val=\"0\"></param>\n"
+            "        </params>\n"
+            "    </versioning>\n"
+            "    <copiers>0</copiers>\n"
+            "    <pullerMaxPendingKiB>0</pullerMaxPendingKiB>\n"
+            "    <hashers>0</hashers>\n"
+            "    <order>random</order>\n"
+            "    <ignoreDelete>false</ignoreDelete>\n"
+            "    <scanProgressIntervalS>0</scanProgressIntervalS>\n"
+            "    <pullerPauseS>0</pullerPauseS>\n"
+            "    <pullerDelayS>1</pullerDelayS>\n"
+            "    <maxConflicts>10</maxConflicts>\n"
+            "    <disableSparseFiles>false</disableSparseFiles>\n"
+            "    <paused>false</paused>\n"
+            "    <markerName>.stfolder</markerName>\n"
+            "    <copyOwnershipFromParent>false</copyOwnershipFromParent>\n"
+            "    <modTimeWindowS>0</modTimeWindowS>\n"
+            "    <maxConcurrentWrites>16</maxConcurrentWrites>\n"
+            "    <disableFsync>false</disableFsync>\n"
+            "    <blockPullOrder>standard</blockPullOrder>\n"
+            "    <copyRangeMethod>standard</copyRangeMethod>\n"
+            "    <caseSensitiveFS>false</caseSensitiveFS>\n"
+            "    <junctionsAsDirs>false</junctionsAsDirs>\n"
+            "    <syncOwnership>false</syncOwnership>\n"
+            "    <sendOwnership>false</sendOwnership>\n"
+            "    <syncXattrs>false</syncXattrs>\n"
+            "    <sendXattrs>false</sendXattrs>\n"
+            "    <xattrFilter>\n"
+            "        <maxSingleEntrySize>1024</maxSingleEntrySize>\n"
+            "        <maxTotalSize>4096</maxTotalSize>\n"
+            "    </xattrFilter>\n"
+            "</folder>\n"
+            "<folder id=\"bv79n-fh4kx\" label=\"Tokens\" path=\"~/Tokens\" type=\"sendreceive\" rescanIntervalS=\"3600\" fsWatcherEnabled=\"true\" fsWatcherDelayS=\"10\" fsWatcherTimeoutS=\"0\" ignorePerms=\"false\" autoNormalize=\"true\">\n"
+            "    <filesystemType>basic</filesystemType>\n"
+            "      <device id=\"KII4S2Y-KWA6M4K-MCQAUOO-C6PMX4L-V5JVDPW-HHZF52D-HP57BNH-EKCCZQC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"EAHAPON-XKBJVGI-44SGTXR-WU6BF5U-WZKHJXS-7QNTBHQ-D4ICOVA-I346HQ7\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"ICJT4KW-Q4KTA73-W2CO2HS-DCG6AFG-NXZTZPA-UI34ITG-4LW4NOT-BGB36AB\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"GY3T3SL-3JOOX3I-2SE72PF-V6ZSTIE-QI4EIYK-OBL6IDV-4IWLDDG-VM2ATAG\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "      <device id=\"JYAIN4T-MXQYDAP-2M6CSKX-KKRYVJC-5GMSRYP-LSZRRRV-QSOWY7W-YNQGOAC\" introducedBy=\"\">\n"
+            "          <encryptionPassword></encryptionPassword>\n"
+            "      </device>\n"
+            "    <minDiskFree unit=\"%\">1</minDiskFree>\n"
+            "    <versioning>\n"
+            "        <cleanupIntervalS>3600</cleanupIntervalS>\n"
+            "        <fsPath></fsPath>\n"
+            "        <fsType>basic</fsType>\n"
+            "        <params>\n"
+            "            <param key=\"cleanoutDays\" val=\"0\"></param>\n"
+            "        </params>\n"
+            "    </versioning>\n"
+            "    <copiers>0</copiers>\n"
+            "    <pullerMaxPendingKiB>0</pullerMaxPendingKiB>\n"
+            "    <hashers>0</hashers>\n"
+            "    <order>random</order>\n"
+            "    <ignoreDelete>false</ignoreDelete>\n"
+            "    <scanProgressIntervalS>0</scanProgressIntervalS>\n"
+            "    <pullerPauseS>0</pullerPauseS>\n"
+            "    <pullerDelayS>1</pullerDelayS>\n"
+            "    <maxConflicts>10</maxConflicts>\n"
+            "    <disableSparseFiles>false</disableSparseFiles>\n"
+            "    <paused>false</paused>\n"
+            "    <markerName>.stfolder</markerName>\n"
+            "    <copyOwnershipFromParent>false</copyOwnershipFromParent>\n"
+            "    <modTimeWindowS>0</modTimeWindowS>\n"
+            "    <maxConcurrentWrites>16</maxConcurrentWrites>\n"
+            "    <disableFsync>false</disableFsync>\n"
+            "    <blockPullOrder>standard</blockPullOrder>\n"
+            "    <copyRangeMethod>standard</copyRangeMethod>\n"
+            "    <caseSensitiveFS>false</caseSensitiveFS>\n"
+            "    <junctionsAsDirs>false</junctionsAsDirs>\n"
+            "    <syncOwnership>false</syncOwnership>\n"
+            "    <sendOwnership>false</sendOwnership>\n"
+            "    <syncXattrs>false</syncXattrs>\n"
+            "    <sendXattrs>false</sendXattrs>\n"
+            "    <xattrFilter>\n"
+            "        <maxSingleEntrySize>1024</maxSingleEntrySize>\n"
+            "        <maxTotalSize>4096</maxTotalSize>\n"
+            "    </xattrFilter>\n"
+            "</folder>\n"
+            "<device id=\"KII4S2Y-KWA6M4K-MCQAUOO-C6PMX4L-V5JVDPW-HHZF52D-HP57BNH-EKCCZQC\" name=\"desktop\" compression=\"metadata\" introducer=\"false\" skipIntroductionRemovals=\"false\" introducedBy=\"\">\n"
+            "    <address>dynamic</address>\n"
+            "    <paused>false</paused>\n"
+            "    <autoAcceptFolders>false</autoAcceptFolders>\n"
+            "    <maxSendKbps>0</maxSendKbps>\n"
+            "    <maxRecvKbps>0</maxRecvKbps>\n"
+            "    <maxRequestKiB>0</maxRequestKiB>\n"
+            "    <untrusted>false</untrusted>\n"
+            "    <remoteGUIPort>0</remoteGUIPort>\n"
+            "    <numConnections>0</numConnections>\n"
+            "</device>\n"
+            "<device id=\"ICJT4KW-Q4KTA73-W2CO2HS-DCG6AFG-NXZTZPA-UI34ITG-4LW4NOT-BGB36AB\" name=\"framework\" compression=\"metadata\" introducer=\"false\" skipIntroductionRemovals=\"false\" introducedBy=\"\">\n"
+            "    <address>dynamic</address>\n"
+            "    <paused>false</paused>\n"
+            "    <autoAcceptFolders>false</autoAcceptFolders>\n"
+            "    <maxSendKbps>0</maxSendKbps>\n"
+            "    <maxRecvKbps>0</maxRecvKbps>\n"
+            "    <maxRequestKiB>0</maxRequestKiB>\n"
+            "    <untrusted>false</untrusted>\n"
+            "    <remoteGUIPort>0</remoteGUIPort>\n"
+            "    <numConnections>0</numConnections>\n"
+            "</device>\n"
+            "<device id=\"EAHAPON-XKBJVGI-44SGTXR-WU6BF5U-WZKHJXS-7QNTBHQ-D4ICOVA-I346HQ7\" name=\"laptop\" compression=\"metadata\" introducer=\"false\" skipIntroductionRemovals=\"false\" introducedBy=\"\">\n"
+            "    <address>dynamic</address>\n"
+            "    <paused>false</paused>\n"
+            "    <autoAcceptFolders>false</autoAcceptFolders>\n"
+            "    <maxSendKbps>0</maxSendKbps>\n"
+            "    <maxRecvKbps>0</maxRecvKbps>\n"
+            "    <maxRequestKiB>0</maxRequestKiB>\n"
+            "    <untrusted>false</untrusted>\n"
+            "    <remoteGUIPort>0</remoteGUIPort>\n"
+            "    <numConnections>0</numConnections>\n"
+            "</device>\n"
+            "<device id=\"JYAIN4T-MXQYDAP-2M6CSKX-KKRYVJC-5GMSRYP-LSZRRRV-QSOWY7W-YNQGOAC\" name=\"SM-F946W\" compression=\"never\" introducer=\"false\" skipIntroductionRemovals=\"false\" introducedBy=\"\">\n"
+            "    <address>dynamic</address>\n"
+            "    <paused>false</paused>\n"
+            "    <autoAcceptFolders>false</autoAcceptFolders>\n"
+            "    <maxSendKbps>0</maxSendKbps>\n"
+            "    <maxRecvKbps>0</maxRecvKbps>\n"
+            "    <maxRequestKiB>0</maxRequestKiB>\n"
+            "    <untrusted>false</untrusted>\n"
+            "    <remoteGUIPort>0</remoteGUIPort>\n"
+            "    <numConnections>0</numConnections>\n"
+            "</device>\n"
+            "<device id=\"GY3T3SL-3JOOX3I-2SE72PF-V6ZSTIE-QI4EIYK-OBL6IDV-4IWLDDG-VM2ATAG\" name=\"server\" compression=\"metadata\" introducer=\"false\" skipIntroductionRemovals=\"false\" introducedBy=\"\">\n"
+            "    <address>dynamic</address>\n"
+            "    <paused>false</paused>\n"
+            "    <autoAcceptFolders>false</autoAcceptFolders>\n"
+            "    <maxSendKbps>0</maxSendKbps>\n"
+            "    <maxRecvKbps>0</maxRecvKbps>\n"
+            "    <maxRequestKiB>0</maxRequestKiB>\n"
+            "    <untrusted>false</untrusted>\n"
+            "    <remoteGUIPort>0</remoteGUIPort>\n"
+            "    <numConnections>0</numConnections>\n"
+            "</device>\n"
+            "<gui enabled=\"true\" tls=\"false\" sendBasicAuthPrompt=\"false\">\n"
+            "    <address>127.0.0.1:8384</address>\n"
+            "    <metricsWithoutAuth>false</metricsWithoutAuth>\n"
+            "    <apikey></apikey>\n"
+            "    <theme>default</theme>\n"
+            "    <sessionCookieDurationS>604800</sessionCookieDurationS>\n"
+            "    <sessionCookiePath>/</sessionCookiePath>\n"
+            "</gui>\n"
+            "<ldap></ldap>\n"
+            "<options>\n"
+            "    <listenAddress>default</listenAddress>\n"
+            "    <globalAnnounceServer>default</globalAnnounceServer>\n"
+            "    <globalAnnounceEnabled>true</globalAnnounceEnabled>\n"
+            "    <localAnnounceEnabled>true</localAnnounceEnabled>\n"
+            "    <localAnnouncePort>21027</localAnnouncePort>\n"
+            "    <localAnnounceMCAddr>[ff12::8384]:21027</localAnnounceMCAddr>\n"
+            "    <maxSendKbps>0</maxSendKbps>\n"
+            "    <maxRecvKbps>0</maxRecvKbps>\n"
+            "    <reconnectionIntervalS>20</reconnectionIntervalS>\n"
+            "    <relaysEnabled>true</relaysEnabled>\n"
+            "    <relayReconnectIntervalM>10</relayReconnectIntervalM>\n"
+            "    <startBrowser>true</startBrowser>\n"
+            "    <natEnabled>true</natEnabled>\n"
+            "    <natLeaseMinutes>60</natLeaseMinutes>\n"
+            "    <natRenewalMinutes>30</natRenewalMinutes>\n"
+            "    <natTimeoutSeconds>10</natTimeoutSeconds>\n"
+            "    <urAccepted>-1</urAccepted>\n"
+            "    <urSeen>3</urSeen>\n"
+            "    <urUniqueID></urUniqueID>\n"
+            "    <urURL>https://data.syncthing.net/newdata</urURL>\n"
+            "    <urPostInsecurely>false</urPostInsecurely>\n"
+            "    <urInitialDelayS>1800</urInitialDelayS>\n"
+            "    <autoUpgradeIntervalH>12</autoUpgradeIntervalH>\n"
+            "    <upgradeToPreReleases>false</upgradeToPreReleases>\n"
+            "    <keepTemporariesH>24</keepTemporariesH>\n"
+            "    <cacheIgnoredFiles>false</cacheIgnoredFiles>\n"
+            "    <progressUpdateIntervalS>5</progressUpdateIntervalS>\n"
+            "    <limitBandwidthInLan>false</limitBandwidthInLan>\n"
+            "    <minHomeDiskFree unit=\"%\">1</minHomeDiskFree>\n"
+            "    <releasesURL>https://upgrades.syncthing.net/meta.json</releasesURL>\n"
+            "    <overwriteRemoteDeviceNamesOnConnect>false</overwriteRemoteDeviceNamesOnConnect>\n"
+            "    <tempIndexMinBlocks>10</tempIndexMinBlocks>\n"
+            "    <unackedNotificationID>authenticationUserAndPassword</unackedNotificationID>\n"
+            "    <trafficClass>0</trafficClass>\n"
+            "    <setLowPriority>true</setLowPriority>\n"
+            "    <maxFolderConcurrency>0</maxFolderConcurrency>\n"
+            "    <crashReportingURL>https://crash.syncthing.net/newcrash</crashReportingURL>\n"
+            "    <crashReportingEnabled>true</crashReportingEnabled>\n"
+            "    <stunKeepaliveStartS>180</stunKeepaliveStartS>\n"
+            "    <stunKeepaliveMinS>20</stunKeepaliveMinS>\n"
+            "    <stunServer>default</stunServer>\n"
+            "    <maxConcurrentIncomingRequestKiB>0</maxConcurrentIncomingRequestKiB>\n"
+            "    <announceLANAddresses>true</announceLANAddresses>\n"
+            "    <sendFullIndexOnUpgrade>false</sendFullIndexOnUpgrade>\n"
+            "    <auditEnabled>false</auditEnabled>\n"
+            "    <auditFile></auditFile>\n"
+            "    <connectionLimitEnough>0</connectionLimitEnough>\n"
+            "    <connectionLimitMax>0</connectionLimitMax>\n"
+            "    <connectionPriorityTcpLan>10</connectionPriorityTcpLan>\n"
+            "    <connectionPriorityQuicLan>20</connectionPriorityQuicLan>\n"
+            "    <connectionPriorityTcpWan>30</connectionPriorityTcpWan>\n"
+            "    <connectionPriorityQuicWan>40</connectionPriorityQuicWan>\n"
+            "    <connectionPriorityRelay>50</connectionPriorityRelay>\n"
+            "    <connectionPriorityUpgradeThreshold>0</connectionPriorityUpgradeThreshold>\n"
+            "</options>\n"
+            "<defaults>\n"
+            "    <folder id=\"\" label=\"\" path=\"\" type=\"sendreceive\" rescanIntervalS=\"3600\" fsWatcherEnabled=\"true\" fsWatcherDelayS=\"10\" fsWatcherTimeoutS=\"0\" ignorePerms=\"false\" autoNormalize=\"true\">\n"
+            "        <filesystemType>basic</filesystemType>\n"
+            "        <minDiskFree unit=\"%\">1</minDiskFree>\n"
+            "    </folder>\n"
+            "    <device id=\"\" compression=\"metadata\" introducer=\"false\" skipIntroductionRemovals=\"false\" introducedBy=\"\">\n"
+            "        <address>dynamic</address>\n"
+            "        <paused>false</paused>\n"
+            "        <autoAcceptFolders>false</autoAcceptFolders>\n"
+            "        <maxSendKbps>0</maxSendKbps>\n"
+            "        <maxRecvKbps>0</maxRecvKbps>\n"
+            "        <maxRequestKiB>0</maxRequestKiB>\n"
+            "        <untrusted>false</untrusted>\n"
+            "        <remoteGUIPort>0</remoteGUIPort>\n"
+            "        <numConnections>0</numConnections>\n"
+            "    </device>\n"
+            "    <ignores></ignores>\n"
+            "</defaults>\n"
+            "</configuration>\n"))
+
+    (user-service "syncthing" "y0usaf" 1001 100 "/home/y0usaf"
+      "/bin/sh" "-c"
+      "set -e; CFG=/home/y0usaf/.config/syncthing/config.xml; mkdir -p /home/y0usaf/.config/syncthing; if [ ! -f \"$CFG\" ] || ! grep -q '<folder id=' \"$CFG\"; then install -m 600 /etc/luinos/syncthing-seed.xml \"$CFG\"; fi; exec syncthing --config=/home/y0usaf/.config/syncthing --data=/home/y0usaf/.config/syncthing --gui-address=127.0.0.1:8384 --no-browser")
+    (after "syncthing" "persist-binds" "net-lo")))

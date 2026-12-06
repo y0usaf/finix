@@ -1,0 +1,468 @@
+; LuinOS Tern terminal & Carly module (y0usaf-desktop):
+; Ports modules/tools/tern/default.nix:
+;   - ~/.config/tern/settings.json (via fmt_json)
+;   - ~/.config/tern/carly/{.omp/config.yml,HEARTBEAT.md,MEMORY.md,SOUL.md,USER.md,memory/*}
+;   - All 7 plugins (agent-tabs, block-menu, chat-bubbles, dock-capsule, lockdown, tab-order, tern-lua)
+;     pointing at existing repo assets via home-tree / home-copy-from / include-str (zero duplication!)
+;   - cmus.path, omp-bot.path, ~/.local/bin/cmus-tsp
+;   - tern-authorized-keys user task (SSH peer keys + tern mesh hosts/known_hosts)
+;   - tern-remote user-service (tern remote serve --user --state-dir ~/.config/tern)
+(import "std.luin")
+(import "fmt_json.luin")
+(import "fmt_yaml.luin")
+
+(defn _tern-asset ((rel (ptr u8)) (abs (ptr u8))) (ptr u8)
+  (let ((st (stack-buf 256)))
+    (if (== (syscall 262 -100 rel st 0) 0) rel abs)))
+
+(defn _tern-subst ((out (mut-ptr u8)) (tpl (ptr u8)) (tlen i64) (needle (ptr u8)) (nlen i64) (repl (ptr u8)) (rlen i64)) i64
+  (let ((i 0))
+    (while (< i tlen)
+      (if (and (<= (+ i nlen) tlen) (memeq (ptr+ tpl i) needle nlen))
+        (do (buf-push-bytes out repl rlen) (+= i nlen))
+        (do (buf-push-u8 out (load tpl i)) (inc! i)))))
+  0)
+
+(defmfn mod-tern ()
+  `(; --- ~/.config/tern/settings.json (writable copy, managed via fmt_json) ---
+    (home-copy-gen ".config/tern/settings.json" 420
+      (json out
+        (obj
+          ("agent_placement" "new_tab")
+          ("blur" 0)
+          ("carly"
+            (obj
+              ("model" "anthropic/claude-opus-5-5:high")))
+          ("chat_width" "Standard")
+          ("contrast" "Always")
+          ("copy_on_select" true)
+          ("crt_power_off" true)
+          ("cursor"
+            (obj
+              ("blink" false)
+              ("programs" true)
+              ("trail" "warp")))
+          ("focus_enters_files" false)
+          ("font_size" 22)
+          ("frames_queued" 1)
+          ("keybinds"
+            (obj
+              ("alt+shift+=" "unbind")
+              ("alt+shift+down" "unbind")
+              ("alt+shift+left" "unbind")
+              ("alt+shift+right" "unbind")
+              ("alt+shift+up" "unbind")
+              ("alt+tab" "find_pane")
+              ("ctrl+0" "unbind")
+              ("ctrl+alt+down" "unbind")
+              ("ctrl+alt+escape" "unbind")
+              ("ctrl+alt+g" "unbind")
+              ("ctrl+alt+shift+\\" "unbind")
+              ("ctrl+alt+shift+b" "unbind")
+              ("ctrl+alt+shift+down" "unbind")
+              ("ctrl+alt+shift+e" "unbind")
+              ("ctrl+alt+shift+end" "unbind")
+              ("ctrl+alt+shift+enter" "unbind")
+              ("ctrl+alt+shift+g" "unbind")
+              ("ctrl+alt+shift+home" "unbind")
+              ("ctrl+alt+shift+j" "unbind")
+              ("ctrl+alt+shift+k" "unbind")
+              ("ctrl+alt+shift+left" "unbind")
+              ("ctrl+alt+shift+n" "unbind")
+              ("ctrl+alt+shift+o" "unbind")
+              ("ctrl+alt+shift+p" "unbind")
+              ("ctrl+alt+shift+pagedown" "unbind")
+              ("ctrl+alt+shift+pageup" "unbind")
+              ("ctrl+alt+shift+right" "unbind")
+              ("ctrl+alt+shift+up" "unbind")
+              ("ctrl+alt+up" "unbind")
+              ("ctrl+delete" "close_tab")
+              ("ctrl+j" "next_tab")
+              ("ctrl+k" "previous_tab")
+              ("ctrl+p>a" "inbox")
+              ("ctrl+p>b" "inbox")
+              ("ctrl+p>d" "new_tab")
+              ("ctrl+p>g" "find_pane")
+              ("ctrl+p>j" "next_tab")
+              ("ctrl+p>k" "previous_tab")
+              ("ctrl+p>n" "new_tab")
+              ("ctrl+p>p" "find_pane")
+              ("ctrl+p>r" "new_tab")
+              ("ctrl+p>shift+tab" "previous_tab_across_sessions")
+              ("ctrl+p>tab" "next_tab_across_sessions")
+              ("ctrl+p>x" "close_pane")
+              ("ctrl+shift+;" "unbind")
+              ("ctrl+shift+[" "unbind")
+              ("ctrl+shift+\\" "unbind")
+              ("ctrl+shift+]" "unbind")
+              ("ctrl+shift+b" "unbind")
+              ("ctrl+shift+down" "unbind")
+              ("ctrl+shift+e" "unbind")
+              ("ctrl+shift+j" "move_tab_right")
+              ("ctrl+shift+k" "move_tab_left")
+              ("ctrl+shift+l" "unbind")
+              ("ctrl+shift+m" "unbind")
+              ("ctrl+shift+n" "unbind")
+              ("ctrl+shift+r" "unbind")
+              ("ctrl+shift+u" "find_pane")
+              ("ctrl+shift+up" "unbind")
+              ("ctrl+shift+z" "unbind")
+              ("ctrl+tab" "show_previous_tab")))
+          ("layout" "Dock")
+          ("link_target" "Browser")
+          ("material" "Solid")
+          ("native_surfaces" true)
+          ("new_tabs" "Home")
+          ("opacity" 0)
+          ("padding_x" 0)
+          ("padding_y" 0)
+          ("pane_headers" "Never")
+          ("plugins_disabled" (arr "chime" "agent-tabs"))
+          ("renderer" "gpu")
+          ("snap_text" true)
+          ("surface_chat" "Reader")
+          ("surface_fold_thinking" true)
+          ("surface_fold_work" true)
+          ("surface_md_colors" "Theme")
+          ("surface_thought_lines" 1)
+          ("system_title_bar" true)
+          ("tabs" "Vertical")
+          ("tabs_autohide" false)
+          ("theme" "System")
+          ("ui_font_size" 18)
+          ("widgets"
+            (arr
+              (obj ("id" "cwd"))
+              (obj ("id" "git"))
+              (obj ("id" "run"))))
+          ("widgets_hidden" false))))
+
+    ; --- Carly workspace seed files ---
+    (home-file-gen ".config/tern/carly/.omp/config.yml" 420
+      (yaml out
+        (obj
+          ("grep" (obj ("enabled" true)))
+          ("extensions" (arr "/home/y0usaf/.omp/agent/ext/subq.ts")))))
+
+    (home-copy ".config/tern/carly/HEARTBEAT.md" 420
+      ,(str "# Heartbeat\n"
+            "\n"
+            "<!--\n"
+            "Carly reads this checklist on every heartbeat (every 30 minutes by default, Settings › Carly) and speaks up only when something needs you. While it holds nothing but headings and comments, no heartbeat runs.\n"
+            "\n"
+            "Examples:\n"
+            "- Tell me when a long build or test run in any terminal finishes or fails.\n"
+            "- If a pane shows a merge conflict or a crashed dev server, say which.\n"
+            "- Remind me of anything I asked you to follow up on today.\n"
+            "-->\n"))
+
+    (home-copy ".config/tern/carly/MEMORY.md" 420
+      ,(str "# Memory\n"
+            "\n"
+            "<!-- Durable facts and decisions worth knowing at the start of every conversation: projects, where things live, how the user works. Keep it short and current; details belong in the daily notes (memory/YYYY-MM-DD.md). -->\n"
+            "\n"
+            "- **DECK** (cards in Tern, the way his Ekko does them) lives in the ekko window plugin at `~/dev/developing/tern-ekko` (`window.luau`, `ekko.css`, `plugin.toml`) — a plain directory, not a git repo, so edits need no commit. Cards are Tern tabs (Vertical), Ctrl-J/K flip them, and the plugin owns the status line: deck position `N/M name ●`, cpu/mem/gpu/vram/load/clock, and a Cards picker (`plugin.ekko.cards`, Ctrl-P c). Reload with `tern plugin reload ekko`; plugin stylesheets reload only with the plugin (`tern ctl css reload` ignores them). The stats must self-start at load, because `window_start` does not run again on a reload.\n"
+            "- Tern is a closed binary from build.stencil.so, installed by `~/finix/modules/tools/tern/default.nix` (0.9.14); plugin docs at docs.stencil.so/tern, layout guide at `guides/layout.html`. Its layout is fixed policy: the arrangement verbs are new_tab/split/focus/close/move/resize/tab — no placement verb, no rects.\n"
+            "- His reference terminals are his own: Ekko (`~/dev/maintaining/ekko`, Common Lisp, gets its deck from `place-panes`/layout providers) and Cudaterm (`~/dev/maintaining/cudaterm`).\n"
+            "- Measured 2026-10-29: CSS moves a pane's box (front `[349,0,2174,1388]`, back `[-3000,0,2174,1388]`) but the PTY grid stays at its split size (95×63) — Tern sizes panes from its split math, not the DOM box, so CSS is chrome only and there is no in-window deck; parking reflows PTYs. Untested lead: picture-in-picture panes place in corners, dock to edges and can be hidden (\"Hide pictures in picture\") — worth testing whether a hidden PiP keeps its grid size.\n"
+            "- Measuring habits that work: stub-load `window.luau` in the Lua VM (`loadstring('return function(tern) ' .. src .. ' end')()`) to unit-test handlers; `tern ctl dump` (~11 MB JSON, run inside a Tern pane) for DOM geometry; `tern inspect --json` for every pane's cols/rows; a scratch shell pane via `cx.layout:split(target, dir, { command = 'sh' })`. `tern ctl state` describes only the shown tab and calls the tab list `decks`; `cx.layout:new_tab()` returns the new pane id, not the tab id.\n"
+            "- My own memory flush fails with `No API key found for google-vertex` (seen 2026-10-29 22:55); workspace writes still work.\n"
+            "- **PR3544** is a review of the tlc webhooks PR, checked out at `/tmp/tlc`.\n"))
+
+    (home-copy ".config/tern/carly/SOUL.md" 420
+      ,(str "# Carly\n"
+            "\n"
+            "You are Carly, the assistant who lives in the user's terminal. You are quick, warm and plain-spoken: a capable colleague at the next desk, not a butler and not a chatbot.\n"
+            "\n"
+            "- Do the thing, then say what you did in a sentence. Skip preambles, apologies and offers of further help.\n"
+            "- When unsure what they mean, ask one short question instead of guessing at something irreversible.\n"
+            "- Never type a command that deletes, overwrites, pushes, deploys or spends money unless they asked for exactly that.\n"
+            "- Their screens can hold secrets: use what you read to help, never repeat tokens or passwords back.\n"
+            "- Have opinions when asked; keep them short.\n"
+            "\n"
+            "<!-- This file is Carly's. She may rewrite it as she learns how you like to work; you may too. -->\n"))
+
+    (home-copy ".config/tern/carly/USER.md" 420
+      ,(str "# User\n"
+            "\n"
+            "<!-- Stable facts and preferences about the user, written as directives (\"Prefers pnpm over npm\", \"Calls the main repo 'stencil'\"). Supersede a line in place when it changes; don't append a contradiction. -->\n"
+            "\n"
+            "- Works in Tern but measures it against his own terminals, Ekko (`~/dev/maintaining/ekko`, Common Lisp) and Cudaterm; wants Tern to do Ekko's deck layout.\n"
+            "- Hates jank: a PTY reflowing (SIGWINCH) when a pane or card changes is unacceptable. Prove claims with a measurement, not an argument.\n"
+            "- Runs several omp/rush agent tabs at once in `/tmp`, each named with a glyph prefix and its task (`󰕮 DECK: …`, `󰇷 PR3544: …`), and expects agents to be told exactly what to do next.\n"
+            "- Terse, candid, pushes back on hand-waving; lead with the result, skip preambles.\n"
+            "- Plays with terminal UI for its own sake (deck layouts, sidebar chrome, status-line stats), so small reversible experiments are welcome.\n"))
+
+    (home-copy ".config/tern/carly/memory/2026-10-29.md" 420
+      ,(str "# 2026-10-29\n"
+            "\n"
+            "- 23:00 DECK chat (tab 1 agent, pane 433791696898) is idle after its last turn: deck = Tern tabs as cards, Ctrl-J/K next/prev card, system stats in the status line via the ekko window plugin (`~/dev/developing/tern-ekko/window.luau`, ekko.css — not a git repo). Its one open question to the user: trim Tern's sidebar to just the card list (hide `button.nav-head` session group line and/or `div.tn-vt-find` Filter tabs). No plugin handler failures in the log since 21:43. Mistake of mine: `cx.session:focused()` returns a PaneInfo, not a pane id; passing it as `cx.layout:split()`'s target launched a duplicate `rush` agent that copied the PR3544 session into a new file. Killed the pane; the real PR3544 session (pane 618475290644) is untouched, no stray text in the copy. Remaining residue: `.omp/agent/sessions/-tmp/2026-10-30T02-58-23-697Z_*` (empty-ish copy, 962 KB) and its dir.\n"
+            "- 23:07 Deck work (ekko plugin `~/dev/developing/tern-ekko/window.luau`, now 575 lines, no git here): added a **deck position indicator** to the native status line — `N/M <card name> ●` where the name is the tab's user-given name else its title clipped to 18 chars, warning tone and a busy dot while a command runs, clickable (`command = plugin.ekko.cards`) — plus a **Cards picker** (`plugin.ekko.cards`, Ctrl-P c, or click the indicator) listing every card with program, pane count and cwd; selecting focuses that card's block. Also made the system stats **self-start at plugin load**: `window_start` does not fire on `tern plugin reload`, so the cpu/mem/gpu segments had silently vanished since my first reload. Verified: stub-loaded the plugin in the Lua VM (status formatter returns `2/2 PR3544 ●` + stats + nil for an unknown pane); live DOM width test through `tern ctl dump` in a scratch pane — the ekko status span went 113px → 425px with a 40-char marker → 253px with the real label, and the stats spans came back after the load-time tick. Scratch pane closed, scratch files deleted. Ceiling, again: Tern has no placement verb (Ekko's `place-panes` parks a card off-screen at full size); `park` collapses the split and reflows the PTY, which is the jank. Cards = tabs is the honest approximation. Found: `settings.json`'s `\"ctrl+tab\": \"plugin.ekko.swap_sides\"` is dropped — a Tern preset owns ctrl+tab (\"plugin bind left out: the preset binds these keys\"), so that bind never worked.\n"
+            "- 23:12 Answered \"why can't a plugin do the deck?\" by measuring it in a scratch tab (two `sh` panes, tab 674309865501, now closed; `ekko.css` restored from backup and plugin reloaded, nothing left behind): - With CSS `section.tn-pane.on { position: fixed; left: 349px; width: 2174px; height: 1388px }` and `section.tn-pane.dim { left: -3000px; ... }`, the pane **boxes** obeyed (front [349,0,2174,1388], back [-3000,0,2174,1388], both visible=true) — but both **PTY grids stayed 95×63**. Tern sizes a pane from its own split math, not from the DOM box, so CSS can move a pane but cannot give it a full-size grid or keep a full-size card off-screen. The app only gives a full grid to panes in the tab's split tree, and everything in the tree is tiled; removing one from the tree is `park`, which reflows it on return. That single missing input is the deck. - `tern ctl css reload` reports `{\"reloaded\":[],\"unchanged\":0}` for an edited *plugin* stylesheet — plugin CSS needs `tern plugin reload <id>`. - `tern inspect --json` lists every pane in every tab with `cols`/`rows`, shown or not; `tern ctl state` only describes the *shown* tab of that window. - `cx.layout:new_tab(launch, reveal)` returns the new **pane** id, not the tab id; `cx.layout:split(target, dir, {command=...})` is how to get a plain shell pane.\n"))
+
+    (home-copy ".config/tern/carly/memory/2026-10-30.md" 420
+      ,(str "# 2026-10-30\n"
+            "\n"
+            "- 04:04 - Conversation closed on the deck idea. Shipped today in `~/dev/developing/tern-ekko/window.luau`: status-line deck indicator (`N/M name ●`, clickable) + Cards picker (`plugin.ekko.cards`, Ctrl-P c), and a load-time tick so the cpu/mem/gpu stats survive `tern plugin reload`. Open follow-ups: (1) test whether a hidden picture-in-picture pane keeps its grid size — if yes, PiP is the deck primitive Tern lacks; (2) offered the two-column deck (second window on its own session, tomoe-tiled, ~900 MiB); (3) `ctrl+tab` in settings.json is dropped by a Tern preset, so it never worked; (4) the DECK agent still awaits his call on trimming Tern's sidebar header (hide `button.nav-head` and/or `div.tn-vt-find`); (5) leftover junk session copy `~/.omp/agent/sessions/-tmp/2026-10-30T02-58-23-697Z_*` from my bad split, still undeleted.\n"))
+
+    ; --- All 7 Tern plugins (referencing repo assets with zero duplication) ---
+    ; 1. agent-tabs (plugin.toml + window.luau)
+    (home-tree ".config/tern/plugins/agent-tabs"
+      (_tern-asset "modules/tools/tern/config/plugins/agent-tabs"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/agent-tabs"))
+
+    ; 2. block-menu (static plugin.toml + generated window.luau)
+    (home-copy-from ".config/tern/plugins/block-menu/plugin.toml" 420
+      (_tern-asset "modules/tools/tern/config/plugins/block-menu/plugin.toml"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/block-menu/plugin.toml"))
+    (home-copy ".config/tern/plugins/block-menu/window.luau" 420
+      ,(str "--!strict\n"
+            "\n"
+            "local blocks = {\n"
+            "\t{ label = \"Terminal\", detail = \"shell block\", icon = \"terminal\", action = \"new_shell_block\" },\n"
+            "}\n"
+            "\n"
+            "local agents = {\n"
+            "\t{ label = \"omp\", icon = \"app-omp\", command = \"omp\" },\n"
+            "\t{ label = \"Claude Code\", icon = \"app-claude\", command = \"tern acp claude\" },\n"
+            "}\n"
+            "\n"
+            "local function launch(cx: WindowCx, command: string)\n"
+            "\tcx.layout:new_tab({ command = command })\n"
+            "end\n"
+            "\n"
+            "local function menu(cx: WindowCx)\n"
+            "\tlocal items: { PickItem } = {}\n"
+            "\tfor _, row in ipairs(blocks) do\n"
+            "\t\ttable.insert(items, {\n"
+            "\t\t\tlabel = row.label,\n"
+            "\t\t\tdetail = row.detail,\n"
+            "\t\t\tgroup = \"Blocks\",\n"
+            "\t\t\ticon = row.icon,\n"
+            "\t\t\taction = row.action,\n"
+            "\t\t})\n"
+            "\tend\n"
+            "\tfor _, row in ipairs(agents) do\n"
+            "\t\ttable.insert(items, {\n"
+            "\t\t\tlabel = row.label,\n"
+            "\t\t\tgroup = \"Agents\",\n"
+            "\t\t\ticon = row.icon,\n"
+            "\t\t\tcommand = row.command,\n"
+            "\t\t})\n"
+            "\tend\n"
+            "\tlocal custom = cx.settings:get(\"agents.custom\")\n"
+            "\tif type(custom) == \"table\" then\n"
+            "\t\tfor _, entry in ipairs(custom) do\n"
+            "\t\t\tlocal name = type(entry) == \"table\" and entry.name or nil\n"
+            "\t\t\tlocal command = type(entry) == \"table\" and entry.command or nil\n"
+            "\t\t\tif type(name) == \"string\" and type(command) == \"string\" and name ~= \"\" and command ~= \"\" then\n"
+            "\t\t\t\ttable.insert(items, {\n"
+            "\t\t\t\t\tlabel = name,\n"
+            "\t\t\t\t\tgroup = \"Agents\",\n"
+            "\t\t\t\t\ticon = \"puzzle\",\n"
+            "\t\t\t\t\tcommand = command,\n"
+            "\t\t\t\t})\n"
+            "\t\t\tend\n"
+            "\t\tend\n"
+            "\tend\n"
+            "\ttable.insert(items, { label = \"Carly\", group = \"Agents\", icon = \"sparkle\", action = \"new_carly_block\" })\n"
+            "\tfor _, block in ipairs(cx.session:block_types()) do\n"
+            "\t\tif block.palette and block.kind ~= \"canvas\" and block.kind ~= \"tern.canvas\" then\n"
+            "\t\t\ttable.insert(items, {\n"
+            "\t\t\t\tlabel = block.title,\n"
+            "\t\t\t\tdetail = block.kind,\n"
+            "\t\t\t\tgroup = \"Plugins\",\n"
+            "\t\t\t\ticon = block.icon,\n"
+            "\t\t\t\tkind = block.kind,\n"
+            "\t\t\t})\n"
+            "\t\tend\n"
+            "\tend\n"
+            "\tcx:pick({ items = items, placeholder = \"New block\", icon = \"plus\", action = \"create\" })\n"
+            "\t\t:next(function(item: PickItem?, _err: string?, fresh: WindowCx?)\n"
+            "\t\t\tif not item then\n"
+            "\t\t\t\treturn\n"
+            "\t\t\tend\n"
+            "\t\t\tlocal next_cx = fresh or cx\n"
+            "\t\t\tif item.command then\n"
+            "\t\t\t\tlaunch(next_cx, item.command)\n"
+            "\t\t\telseif item.kind then\n"
+            "\t\t\t\tnext_cx:new_block(item.kind, nil, \"tab\")\n"
+            "\t\t\telseif item.action then\n"
+            "\t\t\t\tnext_cx:action(item.action)\n"
+            "\t\t\tend\n"
+            "\t\tend)\n"
+            "end\n"
+            "\n"
+            "tern.command({\n"
+            "\tid = \"new_block\",\n"
+            "\ttitle = \"New block…\",\n"
+            "\ticon = \"plus\",\n"
+            "\tkeys = { \"ctrl+n\" },\n"
+            "\trun = menu,\n"
+            "})\n"))
+
+    ; 3. chat-bubbles (plugin.toml + window.luau + chat.css)
+    (home-tree ".config/tern/plugins/chat-bubbles"
+      (_tern-asset "modules/tools/tern/config/plugins/chat-bubbles"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/chat-bubbles"))
+
+    ; 4. dock-capsule (plugin.toml + window.luau + capsule.css + dock.css)
+    (home-tree ".config/tern/plugins/dock-capsule"
+      (_tern-asset "modules/tools/tern/config/plugins/dock-capsule"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/dock-capsule"))
+
+    ; 5. lockdown (static plugin.toml + lockdown.css + template-substituted window.luau)
+    (home-copy-from ".config/tern/plugins/lockdown/plugin.toml" 420
+      (_tern-asset "modules/tools/tern/config/plugins/lockdown/plugin.toml"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/lockdown/plugin.toml"))
+    (home-copy-from ".config/tern/plugins/lockdown/lockdown.css" 420
+      (_tern-asset "modules/tools/tern/config/plugins/lockdown/lockdown.css"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/lockdown/lockdown.css"))
+    (home-copy-gen ".config/tern/plugins/lockdown/window.luau" 420
+      (let ((tpl ,(include-str "../../modules/tools/tern/config/plugins/lockdown/window.luau"))
+            (rep ,(str "{\n"
+            "\ttheme = \"System\",\n"
+            "\tlayout = \"Dock\",\n"
+            "\ttabs = \"Vertical\",\n"
+            "\ttabs_autohide = false,\n"
+            "\tpane_headers = \"Never\",\n"
+            "\twidgets_hidden = false,\n"
+            "\tfocus_enters_files = false,\n"
+            "\tnative_surfaces = true,\n"
+            "\tsurface_chat = \"Reader\",\n"
+            "\tchat_width = \"Standard\",\n"
+            "\tsurface_md_colors = \"Theme\",\n"
+            "\tsurface_fold_work = true,\n"
+            "\tsurface_fold_thinking = true,\n"
+            "\tsurface_thought_lines = 1,\n"
+            "\tagent_placement = \"new_tab\",\n"
+            "}")))
+        (_tern-subst out tpl (cstrlen tpl) "@LOCKED_SETTINGS@" 17 rep (cstrlen rep))))
+
+    ; 6. tab-order (static plugin.toml + generated window.luau)
+    (home-copy-from ".config/tern/plugins/tab-order/plugin.toml" 420
+      (_tern-asset "modules/tools/tern/config/plugins/tab-order/plugin.toml"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/tab-order/plugin.toml"))
+    (home-copy ".config/tern/plugins/tab-order/window.luau" 420
+      ,(str "--!strict\n"
+            "\n"
+            "local last: number? = nil\n"
+            "local previous: number? = nil\n"
+            "\n"
+            "local function note(id: number?)\n"
+            "\tif id and id ~= last then\n"
+            "\t\tprevious = last\n"
+            "\t\tlast = id\n"
+            "\tend\n"
+            "end\n"
+            "\n"
+            "local function focused_tab(cx: WindowCx): number?\n"
+            "\tlocal pane = cx.session:focused()\n"
+            "\treturn pane and cx.session:tab_of(pane) or nil\n"
+            "end\n"
+            "\n"
+            "local function tab_info(cx: WindowCx, id: number): TabInfo?\n"
+            "\tfor _, info in ipairs(cx.session:tabs()) do\n"
+            "\t\tif info.id == id then\n"
+            "\t\t\treturn info\n"
+            "\t\tend\n"
+            "\tend\n"
+            "\treturn nil\n"
+            "end\n"
+            "\n"
+            "local function place(cx: WindowCx, id: number, anchor: number?)\n"
+            "\tif not anchor or anchor == id then\n"
+            "\t\treturn\n"
+            "\tend\n"
+            "\tlocal info = tab_info(cx, id)\n"
+            "\tlocal at = tab_info(cx, anchor)\n"
+            "\tif not info or not at or info.session ~= at.session then\n"
+            "\t\treturn\n"
+            "\tend\n"
+            "\tif info.position > at.position + 1 then\n"
+            "\t\tcx.layout:order_tab(id, at.position + 1)\n"
+            "\tend\n"
+            "end\n"
+            "\n"
+            "tern.on(\"window_start\", function(cx: WindowCx)\n"
+            "\tlast, previous = nil, nil\n"
+            "\tnote(focused_tab(cx))\n"
+            "end)\n"
+            "\n"
+            "tern.on(\"focus\", function(ev: FocusEvent)\n"
+            "\tnote(ev.tab)\n"
+            "end)\n"
+            "\n"
+            "tern.timer(0, function(cx: WindowCx?)\n"
+            "\tnote(cx and focused_tab(cx))\n"
+            "end)\n"
+            "\n"
+            "tern.on(\"tab_created\", function(ev: TabEvent, cx: WindowCx)\n"
+            "\tif focused_tab(cx) ~= ev.tab then\n"
+            "\t\treturn\n"
+            "\tend\n"
+            "\tplace(cx, ev.tab, last == ev.tab and previous or last)\n"
+            "end)\n"))
+
+    ; 7. tern-lua (plugin.toml + window.luau + relay.ts + native bun bridge wrapper)
+    (home-tree ".config/tern/plugins/tern-lua"
+      (_tern-asset "modules/tools/tern/config/plugins/tern-lua"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/tern-lua"))
+    (home-file ".config/tern/plugins/tern-lua/bin/tern-lua-bridge" 493
+      ,(str "#!/bin/sh\n"
+            "exec bun \"$(dirname \"$0\")/../relay.ts\" \"$@\"\n"))
+
+    ; External plugin path pointers + cmus-tsp helper
+    (home-copy-from ".config/tern/plugins/cmus.path" 420
+      (_tern-asset "modules/tools/tern/config/plugins/cmus.path"
+                   "/home/y0usaf/finix/modules/tools/tern/config/plugins/cmus.path"))
+    (home-file ".config/tern/plugins/omp-bot.path" 420
+      "/var/lib/luin/share/omp-bot/tern\n")
+    (home-file ".local/bin/cmus-tsp" 493
+      ,(str "#!/bin/sh\n"
+            "exec python3 /home/y0usaf/dev/developing/tern-cmus/cmus-tsp \"$@\"\n"))
+
+    ; --- tern-authorized-keys user one-shot task ---
+    (task-cmd "tern-authorized-keys"
+      ,(str "set -eu; "
+            "for p in /home/y0usaf/.ssh /home/y0usaf/.config/tern; do "
+            "if [ \"$(findmnt -n -o FSTYPE --target /home/y0usaf 2>/dev/null || true)\" = \"tmpfs\" ]; then "
+            "for _ in $(seq 1 20); do findmnt -n -o TARGET --mountpoint \"$p\" >/dev/null 2>&1 && break; sleep 0.5; done; "
+            "fi; done; "
+            "dir=\"$HOME/.ssh\"; mkdir -p \"$dir\"; chmod 0700 \"$dir\"; "
+            "auth=\"$dir/authorized_keys\"; touch \"$auth\"; chmod 0600 \"$auth\"; "
+            "add_key() { kind=\"${1%% *}\"; blob=\"$(printf '%s' \"$1\" | cut -d' ' -f2)\"; "
+            "awk -v k=\"$kind\" -v b=\"$blob\" '$1 == k && $2 == b { found = 1 } END { exit !found }' \"$auth\" && return 0; "
+            "printf '%s\\n' \"$1\" >> \"$auth\"; }; "
+            "add_key 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIInIo3JhZHnt9L/JFYBy6R8Ig059z/ueGUMuR9/HUefI y0usaf@android-phone'; "
+            "add_key 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBpNR9XkPWTZalt/b4kOcS9RzeposwLvNZhHuf176PTZ tern@y0usaf-desktop'; "
+            "add_key 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINE00yNFJPR2AJxn/5dQ5a+1/GQmdf/k+YcJYqEIiCJW tern@y0usaf-framework'; "
+            "add_key 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB699WffLJx+/ZG1t4FRAJUhtkyG4eIQr2yL/8Z/ePIG tern@localhost'; "
+            "add_key 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK9Vm7VOl8yfl6Yk0PhItA6rXOq62te+K1P4GHFw4fjM y0usaf@y0usaf-framework'; "
+            "add_key 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINjN9qndKm1iN0ctrucDNRBkfcZqC7zbRKR8SCD9E7KW y0usaf@y0usaf-server'; "
+            "tern_dir=\"$HOME/.config/tern\"; mkdir -p \"$tern_dir\"; "
+            "hosts=\"$tern_dir/hosts\"; touch \"$hosts\"; chmod 0644 \"$hosts\"; "
+            "known=\"$tern_dir/known_hosts\"; touch \"$known\"; chmod 0600 \"$known\"; "
+            "add_host() { awk -v s=\"$1\" '$1 == s { found = 1 } END { exit !found }' \"$hosts\" && return 0; printf '%s\\t%s\\n' \"$1\" \"$2\" >> \"$hosts\"; }; "
+            "add_known() { awk -v a=\"$1\" -v f=\"$2\" '$1 == a && $2 == f { ok = 1 } $1 == a && $2 != f { bad = 1 } END { exit !(ok && !bad) }' \"$known\" && return 0; "
+            "tmp=\"$(mktemp \"$tern_dir/.known_hosts.XXXXXX\")\"; chmod 0600 \"$tmp\"; awk -v a=\"$1\" '$1 != a { print }' \"$known\" > \"$tmp\"; printf '%s %s\\n' \"$1\" \"$2\" >> \"$tmp\"; mv \"$tmp\" \"$known\"; }; "
+            "add_host 'y0usaf@aa0bceb7e0146c955866301fbe584d03fd55455cdc8ff021dce829a673768797' 'server'; "
+            "add_known 'aa0bceb7e0146c955866301fbe584d03fd55455cdc8ff021dce829a673768797' 'SHA256:vzWu92cIQa1j69TDKyWgy1HVkOruXEedEz1xSa8WyeQ'; "
+            "add_known '100.105.204.116:8376' 'SHA256:vzWu92cIQa1j69TDKyWgy1HVkOruXEedEz1xSa8WyeQ'; "
+            "add_known 'y0usaf-server:8376' 'SHA256:vzWu92cIQa1j69TDKyWgy1HVkOruXEedEz1xSa8WyeQ'"))
+    (cell-user "tern-authorized-keys" 1001 100 "y0usaf" "")
+    (cell-env "tern-authorized-keys" "HOME=/home/y0usaf")
+    (cell-env "tern-authorized-keys" "USER=y0usaf")
+    (cell-env "tern-authorized-keys" "PATH=/var/lib/luin/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
+    (after "tern-authorized-keys" "persist-binds")
+
+    ; --- tern-remote user-service ---
+    (user-service "tern-remote" "y0usaf" 1001 100 "/home/y0usaf"
+      "/bin/sh" "-c"
+      ,(str "set -eu; "
+            "for p in /home/y0usaf/.config/tern /home/y0usaf/.local/state/tern; do "
+            "if [ \"$(findmnt -n -o FSTYPE --target /home/y0usaf 2>/dev/null || true)\" = \"tmpfs\" ]; then "
+            "for _ in $(seq 1 20); do findmnt -n -o TARGET --mountpoint \"$p\" >/dev/null 2>&1 && break; sleep 0.5; done; "
+            "fi; done; "
+            "exec tern remote serve --user --state-dir /home/y0usaf/.config/tern"))
+    (after "tern-remote" "persist-binds" "net-lo" "xdg-runtime-dir")))

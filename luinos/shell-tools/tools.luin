@@ -1,0 +1,323 @@
+; LuinOS CLI & user tools module (y0usaf-desktop):
+; Ports .ssh/config, ssh-agent user-service, git, gh, btop, luin (+luin-deploy),
+; nh/ship/evaltime, plus package/runtime wiring for tmux, yt-dlp, iets, nicotine-plus, file-roller, p7zip.
+; (yt-dlp shell aliases are integrated into shell.luin's config.rush.)
+(import "fmt_kv.luin")
+(import "fmt_ini.luin")
+(import "fmt_yaml.luin")
+
+(defmfn mod-tools ()
+  `((etc-file "profile.d/luin-path.sh" 420
+      ,(str "case \":$PATH:\" in\n"
+            "  *\":$HOME/.local/state/luin/current/bin:\"*) ;;\n"
+            "  *) export PATH=\"$HOME/.local/state/luin/current/bin:$PATH\" ;;\n"
+            "esac\n"))
+
+    (etc-file "profile.d/nh-env.sh" 420
+      ,(str "export NH_FILE=\"/home/y0usaf/finix/default.nix\"\n"
+            "export NH_ATTRP=\"nixosConfigurations.y0usaf-desktop\"\n"))
+
+    (home-file-gen ".ssh/config" 384
+      (ssh-config out
+        ("AddKeysToAgent" true)
+        ("ServerAliveInterval" 60)
+        ("ServerAliveCountMax" 5)
+        ("ControlMaster" "auto")
+        ("ControlPath" "%d/.ssh/master-%r@%h:%p")
+        ("ControlPersist" "10m")
+        ("SetEnv" "TERM=xterm-256color")
+        (host "server y0usaf-server"
+          ("HostName" "y0usaf-server")
+          ("Port" 2200)
+          ("User" "y0usaf")
+          ("IdentityFile" "/home/y0usaf/.ssh/id_ed25519")
+          ("IdentitiesOnly" true)
+          ("ForwardAgent" true))
+        (host "rescue server-ts"
+          ("HostName" "100.105.204.116")
+          ("User" "y0usaf")
+          ("IdentityFile" "/home/y0usaf/.ssh/id_ed25519")
+          ("StrictHostKeyChecking" "accept-new")
+          ("UserKnownHostsFile" "/home/y0usaf/.ssh/known_hosts.tailscale"))
+        (host "rescue-root"
+          ("HostName" "100.105.204.116")
+          ("User" "root")
+          ("StrictHostKeyChecking" "accept-new")
+          ("UserKnownHostsFile" "/home/y0usaf/.ssh/known_hosts.tailscale"))
+        (host "desktop y0usaf-desktop"
+          ("HostName" "y0usaf-desktop")
+          ("Port" 2222)
+          ("User" "y0usaf")
+          ("IdentityFile" "/home/y0usaf/.ssh/id_ed25519")
+          ("IdentitiesOnly" true)
+          ("ForwardAgent" true))
+        (host "android-phone phone"
+          ("HostName" "100.93.111.41")
+          ("Port" 8022)
+          ("User" "nix-on-droid")
+          ("IdentityFile" "/home/y0usaf/.ssh/id_ed25519")
+          ("IdentitiesOnly" true)
+          ("ForwardAgent" true)
+          ("ProxyJump" "server")
+          ("RequestTTY" false))
+        (host "phone"
+          ("RemoteCommand" "exec $HOME/.nix-profile/bin/bash -i"))
+        (host "steam-frame frame-nixos frame-nixos.home"
+          ("HostName" "frame-nixos.home")
+          ("User" "steamos")
+          ("IdentityFile" "/home/y0usaf/.ssh/id_rsa_frame")
+          ("IdentitiesOnly" true)
+          ("ControlMaster" false)
+          ("ControlPath" "none")
+          ("StrictHostKeyChecking" false)
+          ("UserKnownHostsFile" "/dev/null")
+          ("LogLevel" "error"))
+        (host "github.com"
+          ("HostName" "github.com")
+          ("User" "git")
+          ("IdentityFile" "/home/y0usaf/Tokens/id_rsa_y0usaf")
+          ("ForwardAgent" true))
+        (host "forgejo"
+          ("HostName" "y0usaf-server")
+          ("Port" 2222)
+          ("User" "forgejo")
+          ("IdentityFile" "/home/y0usaf/Tokens/id_rsa_y0usaf")
+          ("IdentitiesOnly" true))))
+
+    (home-file-gen ".config/git/config" 420
+      (git-ini out
+        (section "cleanker"
+          ("owners" "y0usaf sylvarant-ai")
+          ("roots" "/home/y0usaf/dev/developing /home/y0usaf/dev/maintaining"))
+        (section "core"
+          ("editor" "nvim")
+          ("hooksPath" "/var/lib/luin/share/git-hooks"))
+        (section "init"
+          ("defaultBranch" "main"))
+        (section "pull"
+          ("rebase" true))
+        (section "push"
+          ("autoSetupRemote" true))
+        (subsection "url" "git@github.com:"
+          ("insteadOf" "https://github.com/")
+          ("pushInsteadOf" "https://github.com/"))
+        (section "user"
+          ("email" "74448287+y0usaf@users.noreply.github.com")
+          ("name" "y0usaf"))))
+
+    (home-file-gen ".config/gh/config.yml" 420
+      (yaml out
+        (obj
+          ("version" "1")
+          ("git_protocol" "ssh")
+          ("prompt" "enabled"))))
+
+    (home-file ".config/btop/btop.conf" 420
+      ,(str "color_theme = \"TTY\"\n"
+            "theme_background = False\n"))
+
+    (home-file ".local/bin/ship" 493
+      ,(str "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "die() { echo \"ship: $*\" >&2; exit 1; }\n"
+            "\n"
+            "repo=\"\"\n"
+            "input=\"\"\n"
+            "lint=1\n"
+            "while [ \"$#\" -gt 0 ]; do\n"
+            "  case \"$1\" in\n"
+            "    -h | --help)\n"
+            "      echo \"usage: ship [REPO|FINIX_WORKTREE] [--input NAME] [--no-lint]\"\n"
+            "      exit 0\n"
+            "      ;;\n"
+            "    --input)\n"
+            "      [ \"$#\" -ge 2 ] || die \"--input wants an input name\"\n"
+            "      input=$2\n"
+            "      shift 2\n"
+            "      ;;\n"
+            "    --no-lint)\n"
+            "      lint=0\n"
+            "      shift\n"
+            "      ;;\n"
+            "    -*)\n"
+            "      die \"unknown option: $1\"\n"
+            "      ;;\n"
+            "    *)\n"
+            "      [ -z \"$repo\" ] || die \"unexpected argument: $1\"\n"
+            "      repo=$1\n"
+            "      shift\n"
+            "      ;;\n"
+            "  esac\n"
+            "done\n"
+            "\n"
+            "finix=$(realpath -m \"${FINIX_DIR:-$HOME/finix}\")\n"
+            "dev_developing=$(realpath -m \"$HOME/dev/developing\")\n"
+            "dev_maintaining=$(realpath -m \"$HOME/dev/maintaining\")\n"
+            "remotes=${SHIP_FINIX_REMOTES:-github forgejo}\n"
+            "lock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/agent/finix-switch.lock\n"
+            "repo=$(realpath \"${repo:-$PWD}\")\n"
+            "\n"
+            "git -C \"$repo\" rev-parse --git-dir >/dev/null 2>&1 || die \"$repo is not a git repository\"\n"
+            "dirty=$(git -C \"$repo\" status --porcelain)\n"
+            "[ -z \"$dirty\" ] || { printf 'ship: %s has uncommitted or untracked changes:\\n%s\\n' \"$repo\" \"$dirty\" >&2; exit 1; }\n"
+            "branch=$(git -C \"$repo\" symbolic-ref --quiet --short HEAD) || die \"$repo has a detached HEAD\"\n"
+            "rev=$(git -C \"$repo\" rev-parse HEAD)\n"
+            "subject=$(git -C \"$repo\" log -1 --format=%s)\n"
+            "\n"
+            "is_personal_repo() {\n"
+            "  [ \"$repo\" = \"$finix\" ] && return 0\n"
+            "  case \"$repo\" in\n"
+            "    \"$dev_developing\"/* | \"$dev_maintaining\"/*) return 0 ;;\n"
+            "  esac\n"
+            "  return 1\n"
+            "}\n"
+            "\n"
+            "repo_lint() {\n"
+            "  local base path\n"
+            "  local -a lint_errors=() diff_range=()\n"
+            "  base=$(\n"
+            "    git -C \"$repo\" rev-parse --verify --quiet '@{u}' 2>/dev/null \\\n"
+            "      || git -C \"$repo\" rev-parse --verify --quiet \"refs/remotes/origin/$branch\" 2>/dev/null \\\n"
+            "      || git -C \"$repo\" rev-parse --verify --quiet refs/remotes/origin/HEAD 2>/dev/null \\\n"
+            "      || printf '4b825dc642cb6eb9a060e54bf8d69288fbee4904'\n"
+            "  )\n"
+            "  if [ \"$base\" = \"4b825dc642cb6eb9a060e54bf8d69288fbee4904\" ]; then\n"
+            "    diff_range=(\"$base\" HEAD)\n"
+            "  else\n"
+            "    diff_range=(\"$base...HEAD\")\n"
+            "  fi\n"
+            "  while IFS= read -r -d \"\" path; do\n"
+            "    case \"$path\" in\n"
+            "      *.orig | *.bak)\n"
+            "        lint_errors+=(\"disallowed backup file: $path\")\n"
+            "        ;;\n"
+            "    esac\n"
+            "    case \"$path\" in\n"
+            "      */*) ;;\n"
+            "      *.md)\n"
+            "        case \"$path\" in\n"
+            "          README.md | AGENTS.md | CHANGELOG.md | CONTRIBUTING.md | LICENSE.md) ;;\n"
+            "          *) lint_errors+=(\"disallowed root markdown file: $path\") ;;\n"
+            "        esac\n"
+            "        ;;\n"
+            "    esac\n"
+            "  done < <(git -C \"$repo\" diff --name-only -z --no-renames --diff-filter=A \"${diff_range[@]}\")\n"
+            "  if [ \"${#lint_errors[@]}\" -gt 0 ]; then\n"
+            "    printf 'ship: repo-lint failed in %s:\\n' \"$repo\" >&2\n"
+            "    printf '  %s\\n' \"${lint_errors[@]}\" >&2\n"
+            "    echo \"ship: pass --no-lint to bypass\" >&2\n"
+            "    exit 1\n"
+            "  fi\n"
+            "}\n"
+            "\n"
+            "if [ \"$lint\" -eq 1 ] && is_personal_repo; then\n"
+            "  repo_lint\n"
+            "fi\n"
+            "\n"
+            "switch_and_push_finix() {\n"
+            "  local finix_rev\n"
+            "  finix_rev=$(git -C \"$finix\" rev-parse HEAD)\n"
+            "  if command -v nh >/dev/null 2>&1; then\n"
+            "    nh os switch \"git+file://$finix?rev=$finix_rev\" 9>&-\n"
+            "  elif command -v luin >/dev/null 2>&1 && [ -f \"$finix/luinos/hosts/y0usaf-desktop.luin\" ]; then\n"
+            "    luin os-switch \"$finix/luinos/hosts/y0usaf-desktop.luin\" 9>&-\n"
+            "  fi\n"
+            "  for remote in $remotes; do\n"
+            "    git -C \"$finix\" push \"$remote\" HEAD 9>&- || die \"cannot push $finix to $remote\"\n"
+            "  done\n"
+            "}\n"
+            "\n"
+            "lock_finix() {\n"
+            "  mkdir -p \"${lock%/*}\"\n"
+            "  exec 9>\"$lock\"\n"
+            "  if ! flock -n 9; then\n"
+            "    echo \"ship: waiting for another switch ($lock)\" >&2\n"
+            "    flock 9\n"
+            "  fi\n"
+            "  git -C \"$finix\" symbolic-ref --quiet HEAD >/dev/null || die \"$finix has a detached HEAD\"\n"
+            "  [ -z \"$(git -C \"$finix\" status --porcelain --untracked-files=no)\" ] || die \"$finix has uncommitted changes\"\n"
+            "}\n"
+            "\n"
+            "common_dir() { git -C \"$1\" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }\n"
+            "\n"
+            "if [ \"$repo\" = \"$finix\" ]; then\n"
+            "  [ -z \"$input\" ] || die \"--input is not valid when shipping $finix directly\"\n"
+            "  lock_finix\n"
+            "  switch_and_push_finix\n"
+            "  echo \"ship: finix $rev\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "\n"
+            "if [ \"$(common_dir \"$repo\")\" = \"$(common_dir \"$finix\")\" ]; then\n"
+            "  [ -z \"$input\" ] || die \"--input is not valid when shipping a $finix worktree\"\n"
+            "  lock_finix\n"
+            "  [ \"$(git -C \"$finix\" symbolic-ref --quiet HEAD)\" = refs/heads/main ] || die \"$finix is not on main\"\n"
+            "  git -C \"$finix\" merge-base --is-ancestor HEAD \"$rev\" || die \"$branch does not contain $finix HEAD; rebase it first\"\n"
+            "  git -C \"$finix\" merge -q --ff-only \"$rev\" 9>&- || die \"cannot fast-forward $finix to $rev\"\n"
+            "  switch_and_push_finix\n"
+            "  echo \"ship: finix $rev (landed from $branch)\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "\n"
+            "if git -C \"$finix\" rev-parse --git-dir >/dev/null 2>&1; then\n"
+            "  [ -z \"$(git -C \"$finix\" status --porcelain --untracked-files=no)\" ] || die \"$finix has uncommitted changes\"\n"
+            "fi\n"
+            "\n"
+            "if [ -f \"$repo/.luin/pins.lock.json\" ] && [ -f \"$repo/default.nix\" ]; then\n"
+            "  sys=$(nix config show system)\n"
+            "  if nix eval -f \"$repo\" --apply \"x: x ? checks && x.checks ? $sys\" 2>/dev/null | grep -qx true; then\n"
+            "    echo \"ship: nix build checks $repo\" >&2\n"
+            "    nix build --no-link -f \"$repo\" \"checks.$sys\"\n"
+            "  fi\n"
+            "elif [ -f \"$repo/flake.nix\" ]; then\n"
+            "  echo \"ship: nix flake check $repo\" >&2\n"
+            "  nix flake check --no-write-lock-file \"$repo\"\n"
+            "fi\n"
+            "\n"
+            "echo \"ship: push $branch $rev\" >&2\n"
+            "git -C \"$repo\" push origin \"HEAD:$branch\"\n"
+            "\n"
+            "if [ -z \"$input\" ]; then\n"
+            "  origin=$(git -C \"$repo\" remote get-url origin)\n"
+            "  matches=$(luin-pin -C \"$finix\" match-url \"$origin\")\n"
+            "  count=$(printf '%s' \"$matches\" | grep -c . || true)\n"
+            "  [ \"$count\" -le 1 ] || die \"$repo matches several inputs (${matches//$'\\n'/ }); pass --input NAME\"\n"
+            "  if [ \"$count\" -eq 1 ]; then input=$(printf '%s' \"$matches\" | head -1); fi\n"
+            "fi\n"
+            "\n"
+            "if [ -z \"$input\" ]; then\n"
+            "  echo \"ship: $repo is in no finix input; pushed $branch ($rev)\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "\n"
+            "lock_finix\n"
+            "echo \"ship: luin-pin update $input\" >&2\n"
+            "luin-pin -C \"$finix\" update \"$input\" 9>&-\n"
+            "if git -C \"$finix\" diff --quiet -- .luin/pins.lock.json; then\n"
+            "  echo \"ship: .luin/pins.lock.json already pins $input at $rev\" >&2\n"
+            "else\n"
+            "  git -C \"$finix\" commit -q -m \"bump $input: $subject\" -- .luin/pins.lock.json 9>&-\n"
+            "fi\n"
+            "\n"
+            "switch_and_push_finix\n"
+            "echo \"ship: $input $rev -> finix $(git -C \"$finix\" rev-parse --short HEAD)\"\n"))
+
+    (home-file ".local/bin/evaltime" 493
+      ,(str "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "HOST=\"${1:-y0usaf-desktop}\"\n"
+            "TIMEFORMAT=\"%Rs\"\n"
+            "time nix eval \"/home/y0usaf/finix#nixosConfigurations.$HOST.config.system.build.toplevel\" \\\n"
+            "  --substituters \" \" --option eval-cache false --raw --read-only >/dev/null\n"))
+
+    (user-service "ssh-agent" "y0usaf" 1001 100 "/home/y0usaf"
+      "/bin/sh" "-c" "exec ssh-agent -D -a /run/user/1001/ssh-agent")
+    (after "ssh-agent" "xdg-runtime-dir")
+
+    (task-cmd "luin-deploy"
+      "if command -v luin >/dev/null 2>&1 && [ -d /home/y0usaf/.local/state/luin ]; then exec luin deploy /home/y0usaf/.local/state/luin /home/y0usaf; fi")
+    (cell-user "luin-deploy" 1001 100 "y0usaf" "")
+    (cell-env "luin-deploy" "HOME=/home/y0usaf")
+    (cell-env "luin-deploy" "USER=y0usaf")
+    (cell-env "luin-deploy" "PATH=/var/lib/luin/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
+    (after "luin-deploy" "persist-binds")))
