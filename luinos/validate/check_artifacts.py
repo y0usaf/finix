@@ -14,6 +14,9 @@ from .luinos_extract import BUILD_SH
 
 
 def _find_bin(name: str, store_glob: str | None = None) -> str | None:
+    luin_p = Path(f"/luin/profiles/system/bin/{name}")
+    if luin_p.is_file() and os.access(luin_p, os.X_OK):
+        return str(luin_p)
     p = shutil.which(name)
     if p:
         return p
@@ -110,7 +113,7 @@ def validate_artifacts(host: str, data_check: bool = False) -> dict:
                     check_file(fp, f"{prefix}/{fp.relative_to(root).as_posix()}")
 
         nft_conf = etc / "nftables.conf"
-        nft_bin = _find_bin("nft", "/nix/store/*-nftables-*/bin/nft")
+        nft_bin = _find_bin("nft", "/luin/pkgs/*-nftables-*/bin/nft")
         if nft_conf.exists() and nft_bin:
             results["nft"][0] += 1
             r = subprocess.run([nft_bin, "-c", "-f", str(nft_conf)], capture_output=True, text=True)
@@ -120,7 +123,7 @@ def validate_artifacts(host: str, data_check: bool = False) -> dict:
                 results["failures"].append(f"nft:etc/nftables.conf: {r.stderr.strip()}")
 
         sudoers = etc / "sudoers"
-        visudo_bin = _find_bin("visudo", "/nix/store/*-sudo-*/sbin/visudo")
+        visudo_bin = _find_bin("visudo", "/luin/pkgs/*-sudo-*/sbin/visudo")
         if sudoers.exists() and visudo_bin:
             results["visudo"][0] += 1
             r = subprocess.run([visudo_bin, "-c", "-f", str(sudoers)], capture_output=True, text=True)

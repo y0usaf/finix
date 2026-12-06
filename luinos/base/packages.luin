@@ -1,294 +1,293 @@
-; LuinOS Package Manifest, PATH Profile & Pure-Shell Helpers (y0usaf-desktop)
-; Exports (mod-base-packages) containing:
-; - /etc/luinos/packages-catalog.tsv (all 275 direct y0usaf-desktop packages,
-;   categorized into Buckets A/B/C/D for luin pkg-import-nix / pkg-build staging)
-;   Counts: A=93 B=96 C=28 D=58 (total 275)
-; - /etc/profile.d/luinos-path.sh
-; - Small pure-shell helper scripts in /etc/luinos/bin/
-
+; LuinOS Pure Store Profile & PATH Environment (y0usaf-desktop)
 (defmfn mod-base-packages ()
   (list
-    (list 'etc-file "luinos/packages-catalog.tsv" 420 "# pkg_name	bucket	strategy	drv_name	nix_store_path
-agent-slack	A	pkg-build	agent-slack-0.10.2	/nix/store/ra8zdj6ky0ci5ix4bz9gfzvcprnffhz8-agent-slack-0.10.2
-alejandra	A	retire	alejandra-4.1.0	/nix/store/rcdrd2jd2g8fnhy87khmm89z2hswg8ci-alejandra-4.1.0
-amp-cli	A	pkg-build	amp-cli-0.0.1794124830-gd53e62	/nix/store/jiagjhwkm2rjnk7ph7wvivmf7a6g3dmy-amp-cli-0.0.1794124830-gd53e62
-ash	A	pkg-build	ash-0.1.0	/nix/store/xy0fxh1ir1s22kclmrcfavvfaisz3l9d-ash-0.1.0
-auth-router	A	pkg-build	auth-router-static-x86_64-unknown-linux-musl-0.1.0	/nix/store/wacdh4pzm2ramh86hqmjixln46rc1vmh-auth-router-static-x86_64-unknown-linux-musl-0.1.0
-autolith-full-access	A	pkg-build	autolith-full-access	/nix/store/3bp3prjv3ax7dcqkad9cma0g6i9wngiq-autolith-full-access
-baobot-chromium	A	inline-script	baobot-chromium	/nix/store/nbwd2jgjhfdnmgvyfxppisgil7lc6qxn-baobot-chromium
-bolo	A	pkg-build	bolo-0.1.0	/nix/store/0w1p688sy6k49nqcg0v9ic83zy1fsmkn-bolo-0.1.0
-cachix	A	retire	cachix-1.12.1-bin	/nix/store/qbf4kpqgdk3gzar40sxbccg40vhfzwdm-cachix-1.12.1-bin
-chrome-devtools-axi	A	pkg-build	chrome-devtools-axi-0.1.35	/nix/store/8f8szfqariyrx1n9iyg196c22kb1m10f-chrome-devtools-axi-0.1.35
-claude	A	inline-script	claude	/nix/store/zz8qmjlg2nbvmlrvafx9h8kp7zxajnjj-claude
-cleanker	A	pkg-build	cleanker-1	/nix/store/9s22x5qq0rgrw4mgwzmg8249rwlnhc5c-cleanker-1
-cmus-tsp	A	inline-script	cmus-tsp	/nix/store/7hgs4ma37yg181syr462rw0di1bvkh68-cmus-tsp
-crush	A	pkg-build	crush-0.99.0	/nix/store/0zdkibdy5x10nybzbhkckli156m24bv4-crush-0.99.0
-cudaterm-finix	A	pkg-build	cudaterm-finix	/nix/store/f3wd2fgbfv0yd1aa9a90nmibw6mnc970-cudaterm-finix
-czkawka-scaled	A	pkg-build	czkawka-scaled	/nix/store/bvb869603rf95ny2ym0nlix0finy3sin-czkawka-scaled
-darkman-cli	A	inline-script	darkman-cli	/nix/store/bak4yanmnalkdzd6phlygjllfjxfmrs9-darkman-cli
-deadnix	A	retire	deadnix-1.3.2	/nix/store/jh7hm7b5x4bnf9qxqv01z92jb760gyx4-deadnix-1.3.2
-dew-dark-cursor-theme	A	pkg-build	dew-dark-cursor-theme	/nix/store/lgk6lxlvqc2h47dbx20gzcs8xl73z02n-dew-dark-cursor-theme
-dew-light-cursor-theme	A	pkg-build	dew-light-cursor-theme	/nix/store/zrlh389v2f1yhw6r93h3751ysp9wiyxr-dew-light-cursor-theme
-docker	A	inline-script	docker	/nix/store/i28q1cl3nxv0zlhgfzdzi049h2qjlcb6-docker
-donsetch-login	A	inline-script	donsetch-login	/nix/store/3xjkw8h8x0r4aj0aglhm8hay9cfpcknc-donsetch-login
-dsh	A	pkg-build	dsh-0.2.1-rc.3	/nix/store/cfvynmbxppaqr5zzqz668qdqjibfwxsc-dsh-0.2.1-rc.3
-dsh-tern	A	pkg-build	dsh-tern	/nix/store/0592g84cx4jj0ms5kagx62m9pnzwi001-dsh-tern
-durapi	A	pkg-build	durapi-1.0.2	/nix/store/p0sll7hsz01dlsac4jl8fv963vizv5gd-durapi-1.0.2
-ekko	A	pkg-build	ekko-0.1.0	/nix/store/hn4d4zsi76n22i243j7y6wyxaq5inpdr-ekko-0.1.0
-evaltime	A	inline-script	evaltime	/nix/store/9zl23h1ah439cid6jmd7rgjmchbk3mwf-evaltime
-finit	A	retire	finit-5.0-rc1	/nix/store/d1nv0wh0w455jhai7adk5akzssxrd5f7-finit-5.0-rc1
-finix-logo	A	pkg-build	finix-logo	/nix/store/k6q8vr3vjz3y2gvr8h0x7kl0zrk4gs07-finix-logo
-frame-hands	A	inline-script	frame-hands	/nix/store/cb5s1vci453x9cfx8h0wp5jzq4bf7rjp-frame-hands
-gh-axi	A	pkg-build	gh-axi-0.1.35	/nix/store/9qkl9sw6q7h6a206pggd8k2sy435rfnk-gh-axi-0.1.35
-goldfish-audit	A	inline-script	goldfish-audit	/nix/store/52sxyqmlnarx1lac070c2vvwq7bfj8r9-goldfish-audit
-grok-bot	A	pkg-build	grok-bot-0.75.8	/nix/store/16b86l39k1d6x2q6yamsqmy5jx1fpfbl-grok-bot-0.75.8
-gtk.css	A	pkg-build	gtk.css	/nix/store/016qji65yk53m6yw9i1qldnr3l3ifr5p-gtk.css
-iets	A	pkg-build	iets-0.2.0	/nix/store/wx2aisjfb79rpadl78fir7vq1yhn3g74-iets-0.2.0
-inkling-ingine	A	pkg-build	inkling-ingine-0-unstable-2026-11-25	/nix/store/ybcmaal1z2swq7396g5vyfz95cb4b7h8-inkling-ingine-0-unstable-2026-11-25
-lavish-axi	A	pkg-build	lavish-axi-0.1.76	/nix/store/wyiy5fqx1diiscnqp1v2rz4lksvx98gb-lavish-axi-0.1.76
-leverage-desktop	A	pkg-build	leverage-desktop-0.0.78	/nix/store/rnsj3nraknhzqfm2rdwxgk937qz1gxha-leverage-desktop-0.0.78
-luin	A	pkg-build	luin-0.2.0	/nix/store/wnh7k1q2c2kfn7vd1454rns2p9hhzpmz-luin-0.2.0
-luin-pin	A	pkg-build	luin-pin	/nix/store/dq9f0wk62mfa40pscc4b0di50k7zbwmc-luin-pin
-luinit-ctl	A	pkg-build	luinit-ctl	/nix/store/nhjwgnl0lm1bax20kj3sbf48qzf93598-luinit-ctl
-luinitctl	A	pkg-build	luinitctl	/nix/store/ji0l7lx4hy0n3zva00sqhsip3q5hq2kb-luinitctl
-mado-send	A	pkg-build	mado-send-0.1.0	/nix/store/nbdjjgw2sk8rbwms63amwg895xcrr4bb-mado-send-0.1.0
-mado-timing	A	pkg-build	mado-timing	/nix/store/m46xn33jy8jn0jr32b8lbqa4p1avzr26-mado-timing
-manzil	A	retire	manzil-0.1.0	/nix/store/641ib32gygmbms45zi2szjv803q4iawd-manzil-0.1.0
-mint	A	pkg-build	mint-0.1.0	/nix/store/y63wpcmc5633idgsp2yasds65aqaj02j-mint-0.1.0
-monstar	A	pkg-build	monstar-1.2.0	/nix/store/rgsb2r9q03x252yvn1d6wykhh8p451yp-monstar-1.2.0
-nectarlink	A	pkg-build	nectarlink-0.1.5	/nix/store/qz4va9rw3jhyy007z0g0drr7ahjl4yn8-nectarlink-0.1.5
-nh-wrapped	A	retire	nh-wrapped	/nix/store/fmd0dd4bxs9wipglvv9lfdmfm23fhdqx-nh-wrapped
-nil	A	retire	nil-2026-07-23	/nix/store/vdvvaq0cx2d8zcb2pq3wyh5w81chqlg7-nil-2026-07-23
-nix	A	retire	nix-2.35.6	/nix/store/1p2387dqm0plf5ijzi79rzzqc7sk31gn-nix-2.35.6
-nixos-firewall-tool	A	retire	nixos-firewall-tool-26.11	/nix/store/4dq33yhr4slhria3c3vgyc2f4kds30as-nixos-firewall-tool-26.11
-no-mistakes	A	pkg-build	no-mistakes-1.79.0	/nix/store/3lsjczsfsmsbj59wc1310ax1rhi562q1-no-mistakes-1.79.0
-ntn	A	pkg-build	ntn-0.22.10	/nix/store/886hxkfzcabgavcip2f21ndkzl82lr98-ntn-0.22.10
-omfx	A	pkg-build	omfx-0.0.19	/nix/store/yl0xi5qdy1m1aalx6vys5rwnhv89a71y-omfx-0.0.19
-omp-ablit	A	inline-script	omp-ablit	/nix/store/g84banj54rdzmc2fqirm44zm91rc8bjz-omp-ablit
-omp-ablit-gemma	A	inline-script	omp-ablit-gemma	/nix/store/vla8s7scxih94gwai9pjsvriq6yl0b39-omp-ablit-gemma
-omp-ablit-inkling	A	inline-script	omp-ablit-inkling	/nix/store/h6p5dmc3832xibx0ss663sbxj6gh3h84-omp-ablit-inkling
-omp-ablit-qwen	A	inline-script	omp-ablit-qwen	/nix/store/z2k6srjh4fbwj9vhs2b0zldydff1q1ny-omp-ablit-qwen
-omp-board	A	inline-script	omp-board	/nix/store/9zj4bh496g9m30wmcmlnkb3af1i0n8lj-omp-board
-omp-bot	A	inline-script	omp-bot	/nix/store/2jqlvbqb41r98vx0g0v54r9dlnc8xaq6-omp-bot
-omp-bot-auto	A	inline-script	omp-bot-auto	/nix/store/b8mi6gjh2jnb6ghpzfd87qdkm6n53h0b-omp-bot-auto
-omp-bot-box-exec	A	inline-script	omp-bot-box-exec	/nix/store/kmd20s35nm8sqk277sb0lnlg72364fsk-omp-bot-box-exec
-omp-bot-ctl	A	inline-script	omp-bot-ctl	/nix/store/p2izxqf603dayfjx6kb2b82953l69pz0-omp-bot-ctl
-omp-bot-helper	A	inline-script	omp-bot-helper	/nix/store/hvpg0s9wxjpdm7pk8b6b30fipgvwvgv7-omp-bot-helper
-omp-box	A	inline-script	omp-box	/nix/store/59f9w0pkm4xk9a071q2pq20i2d5bqj5d-omp-box
-omp-local	A	inline-script	omp-local	/nix/store/zn85nnld5qczjd2xllh1mmclakh4k393-omp-local
-optchat-spend	A	inline-script	optchat-spend	/nix/store/a0i0x30v08dyi61wq9vqlpzwr6sq6sbq-optchat-spend
-p4g-setup	A	inline-script	p4g-setup	/nix/store/ajd5w1vj1w391j1mds1sprm4n7xz0g7r-p4g-setup
-paseo	A	pkg-build	paseo-0.16.1	/nix/store/nxxa956d97scb5c10xc5mghfawlq75kg-paseo-0.16.1
-paseo-desktop	A	pkg-build	paseo-desktop-0.16.1	/nix/store/v4a095k873wkn57rz6ahxp6dkjvlp5jc-paseo-desktop-0.16.1
-phi-app	A	pkg-build	phi-app-0.1.0	/nix/store/d7y42d66a73mca4fjsq96bspznwp5kvr-phi-app-0.1.0
-pi	A	pkg-build	pi-1.0.2	/nix/store/iqbbdymd7ll91vcy3nr7wmbw4r0llshb-pi-1.0.2
-pi-harness	A	pkg-build	pi-harness	/nix/store/x8xqizxdpgqa61fc4i54q60qzc490fxp-pi-harness
-pixel-cursor-fallback	A	pkg-build	pixel-cursor-fallback	/nix/store/vimh5zsp07fq2m581fchii7348yfdfz4-pixel-cursor-fallback
-prep-home-blank	A	inline-script	prep-home-blank	/nix/store/7f6a3xn4injms3pfqvlzp15idhgbyhg0-prep-home-blank
-quota-axi	A	pkg-build	quota-axi-0.1.49	/nix/store/p69plyq696wpzvx38b36ybz11wyi2xrq-quota-axi-0.1.49
-ramp	A	pkg-build	ramp-0.2.27	/nix/store/bk8d5jmk59ab2x2w6s8vd4v7chngpsnl-ramp-0.2.27
-rtk	A	pkg-build	rtk-1.2.0	/nix/store/nn15hb7vddd0lh7r4rc0ddmlndl6ny2d-rtk-1.2.0
-rush	A	pkg-build	rush-0.2.0	/nix/store/madbgibax43f3smvchs3mmw00ff21whh-rush-0.2.0
-secret	A	inline-script	secret	/nix/store/v9qkwfxq4rzj4h2zsf5nh44f8mnd3mal-secret
-ship	A	inline-script	ship	/nix/store/61pdwrl7y6k3svb646p101147a2qzk3f-ship
-statix	A	retire	statix-0.5.8-unstable-2026-07-17	/nix/store/nfw320sj9qm5g2pms5pnzng1lg8700r3-statix-0.5.8-unstable-2026-07-17
-strictix	A	retire	strictix-static-x86_64-unknown-linux-musl-0.1.0	/nix/store/s8bdldcanqshan3cpi8aaqq6l0af6cff-strictix-static-x86_64-unknown-linux-musl-0.1.0
-systemd-tmpfiles	A	retire	systemd-tmpfiles	/nix/store/jg7935ppc4rfj12wj3kywczl54b92pln-systemd-tmpfiles
-tasks-axi	A	pkg-build	tasks-axi-0.2.5	/nix/store/ivl6npzwhmdif3kmadhj02g7pxz3fz8w-tasks-axi-0.2.5
-tern	A	pkg-build	tern-0.9.41	/nix/store/3gijv3wiy3l93mzss0ybf0ixb4k4mrl9-tern-0.9.41
-tern-script	A	pkg-build	tern-script-0.2.0	/nix/store/h63qafizzb1x8101cj1sf5zpwwhb2j94-tern-script-0.2.0
-theme	A	inline-script	theme	/nix/store/j3aib3scfapyqhkda47dqnv3xdndf41s-theme
-tomoe	A	pkg-build	tomoe-0.1.0	/nix/store/dd9b5h0q8pcjk81q9g50jjlibj1z7cag-tomoe-0.1.0
-tomoe-stable	A	inline-script	tomoe-stable	/nix/store/4997bsqbdpmz77wl10n25d348khxhs34-tomoe-stable
-treehouse	A	pkg-build	treehouse-2.3.0	/nix/store/b4grnwlwby5w1l9wsipsfl4r8m1zhhkd-treehouse-2.3.0
-vercel-account-router	A	pkg-build	vercel-account-router	/nix/store/1bi8y1rj5lczykdfwksj80fljbrps853-vercel-account-router
-aardvark-dns	B	pkg-import-nix	aardvark-dns-2.1.0	/nix/store/nw4ak5gz1lsm5i5bv6banpm773w2ihlg-aardvark-dns-2.1.0
-acl	B	pkg-import-nix	acl-2.4.0-bin	/nix/store/2xv9hhn2q923n5gq56c3r31qx8r7xg8b-acl-2.4.0-bin
-age	B	pkg-import-nix	age-1.3.2	/nix/store/dx172qv6w15i1m58zgx5sx1wnzb8xfn5-age-1.3.2
-attr	B	pkg-import-nix	attr-2.6.0-bin	/nix/store/m4s04hvnm1pi5267aszb0prfh8lazz94-attr-2.6.0-bin
-bash	B	pkg-import-nix	bash-interactive-5.3p20	/nix/store/lfm00fnq66xfgbn099vqckabyl5jllz6-bash-interactive-5.3p20
-bc	B	pkg-import-nix	bc-1.08.2	/nix/store/yfn9iq13xx5kqr7dhrjz3x929qfvn385-bc-1.08.2
-bind	B	pkg-import-nix	bind-9.20.30	/nix/store/awp5hs2sy3dw9g9gipb7jj2x5czb8za0-bind-9.20.30
-bind-dnsutils	B	pkg-import-nix	bind-9.20.30-dnsutils	/nix/store/q2ylz11l5adqh638pj11n2353ii5rbf2-bind-9.20.30-dnsutils
-bind-host	B	pkg-import-nix	bind-9.20.30-host	/nix/store/7604zc3jyzjvm5d913lz8i1kq2r461ca-bind-9.20.30-host
-bluetuith	B	pkg-import-nix	bluetuith-0.2.7	/nix/store/3lc9yi6xxz8nvn4fs55pzwsf3y0hl2ji-bluetuith-0.2.7
-bluez	B	pkg-import-nix	bluez-5.87	/nix/store/36cw11x8xsy0yzwjbi3d1ka2172ay1rh-bluez-5.87
-bluez-tools	B	pkg-import-nix	bluez-tools-0-unstable-2020-10-24	/nix/store/gj78g1wb9f67c1wgi6342gcxf3sd59br-bluez-tools-0-unstable-2020-10-24
-btop	B	pkg-import-nix	btop-1.4.8	/nix/store/q0i7yk1h16flzzq5nwai4qd1hs8vdy6w-btop-1.4.8
-btrbk	B	pkg-import-nix	btrbk-0.32.7	/nix/store/m5rp9bq342hyfj1ygacpnp65axq1ypix-btrbk-0.32.7
-btrfs-progs	B	pkg-import-nix	btrfs-progs-7.3	/nix/store/s0q39gz71z8r3j46x8kyhpm3yg2354sw-btrfs-progs-7.3
-chrony	B	pkg-import-nix	chrony-4.9	/nix/store/142zmk0qk7zzs5mzayqhgi9yqfsh0mp7-chrony-4.9
-coreutils	B	pkg-import-nix	coreutils-9.12	/nix/store/a50ml7za6h61m4mv4cdbvkl33c6sx5yn-coreutils-9.12
-cronie	B	pkg-import-nix	cronie-1.7.2	/nix/store/mmk3dccx00darsprsc09g4cw2a09crmm-cronie-1.7.2
-curl	B	pkg-import-nix	curl-8.23.0-bin	/nix/store/qmjllrv5znaiy0bfj63160rxc8qs8nxl-curl-8.23.0-bin
-dbus	B	pkg-import-nix	dbus-1.16.2	/nix/store/ylyx1gjlsbvfm1q5xh7f5x1d5bxa1gbd-dbus-1.16.2
-dosfstools	B	pkg-import-nix	dosfstools-4.2	/nix/store/rzn5adxkwh6h8qr7xgmh235zqfwl34id-dosfstools-4.2
-dualsensectl	B	pkg-import-nix	dualsensectl-0.7	/nix/store/6gxgpmj9iwfgkcqxfj79c8zdpkhgjnh3-dualsensectl-0.7
-efibootmgr	B	pkg-import-nix	efibootmgr-18	/nix/store/7gkn1biz53bp2l5mpdviqiy596kmjhwq-efibootmgr-18
-fd	B	pkg-import-nix	fd-10.5.2	/nix/store/7ak9ay2cwyq9byhyigf72nf87mn283zp-fd-10.5.2
-file	B	pkg-import-nix	file-5.48	/nix/store/kfsjrlmpvyxha1xfpkl9w38zykkz194a-file-5.48
-findutils	B	pkg-import-nix	findutils-4.11.0	/nix/store/5zsc280i2i7bqgjn7kln87w1ss6li22f-findutils-4.11.0
-fuse	B	pkg-import-nix	fuse-3.18.2-bin	/nix/store/wvxq13lcabjmz3zcqvv19i343b1sabxg-fuse-3.18.2-bin
-fuse-overlayfs	B	pkg-import-nix	fuse-overlayfs-1.18	/nix/store/z7bcwmpm826kyijxp1hs4ygklnm4jcj9-fuse-overlayfs-1.18
-fzf	B	pkg-import-nix	fzf-0.75.0	/nix/store/s6acwnf1xb7zfgdbi1x9y1dc7jizcy1d-fzf-0.75.0
-gammastep	B	pkg-import-nix	gammastep-2.0.11	/nix/store/xkl681jly0wx96gyjy9ngd3lpvmqvlsp-gammastep-2.0.11
-gawk	B	pkg-import-nix	gawk-5.4.1	/nix/store/6jw5614njszmn5v325j9lq1fwp4p6lyx-gawk-5.4.1
-getent-glibc	B	pkg-import-nix	getent-glibc-2.44-57	/nix/store/w1yjim8r4a2cv9zkp1avmq2sfz8wxdms-getent-glibc-2.44-57
-gh	B	pkg-import-nix	gh-2.104.0	/nix/store/8nkivkrdj9p478fq37g75nal1j5fdjpp-gh-2.104.0
-git	B	pkg-import-nix	git-2.56.0	/nix/store/i2m3w4ly2w6grrmk1j59rb7zp09bssia-git-2.56.0
-glibc-bin	B	pkg-import-nix	glibc-2.44-57-bin	/nix/store/53wag47axb3bjnwn0imzksh4c9w3mgx7-glibc-2.44-57-bin
-glibc-locales	B	pkg-import-nix	glibc-locales-2.44-57	/nix/store/rbvrn9kch96rr5nm7jdp3913d51nm09g-glibc-locales-2.44-57
-gnugrep	B	pkg-import-nix	gnugrep-3.12	/nix/store/5sgjjiqn90zmvlvlgadw7ss00nn3hpjb-gnugrep-3.12
-gnused	B	pkg-import-nix	gnused-4.10	/nix/store/x275j18p7dx6kv7vfj45saapbhbljia4-gnused-4.10
-gnutar	B	pkg-import-nix	gnutar-1.35	/nix/store/80c50gsgpxymdhvs5c2vvnq4zfc44k2r-gnutar-1.35
-grim	B	pkg-import-nix	grim-1.5.0	/nix/store/iwna9433ybc733zk94c2p8qyl76g44vp-grim-1.5.0
-hostname	B	pkg-import-nix	hostname-debian-3.25	/nix/store/n327xnampskxk86nadhrgcxl0ab8hbcw-hostname-debian-3.25
-hyprpicker	B	pkg-import-nix	hyprpicker-0.4.8	/nix/store/6ssxplinhj9zb3di019q60q8mllvxbnw-hyprpicker-0.4.8
-iproute2	B	pkg-import-nix	iproute2-7.2.0	/nix/store/wc6ky2sqq8shrmaf14x7spbdpqi6ls9w-iproute2-7.2.0
-iputils	B	pkg-import-nix	iputils-20250605	/nix/store/3i5qnvhsy1ncg0x4dgzw05il16r2r6ff-iputils-20250605
-jq	B	pkg-import-nix	jq-1.8.2-bin	/nix/store/nh0wly5a1h79bfjgw46sly70ljdy1xkl-jq-1.8.2-bin
-kbd	B	pkg-import-nix	kbd-2.9.0	/nix/store/disd5z0gv76k6gm2h04c13ib9fzyxkg8-kbd-2.9.0
-kmod	B	pkg-import-nix	kmod-31	/nix/store/l61b7akyg90i6fnw96spap7s44cv4k12-kmod-31
-less	B	pkg-import-nix	less-710	/nix/store/nfhj1jkry4n6wjg5nmrfjr1v9pa7vscp-less-710
-libcap	B	pkg-import-nix	libcap-2.78	/nix/store/iswa36xdp0ynxj78c3bg2bq87726vjaz-libcap-2.78
-libsecret	B	pkg-import-nix	libsecret-0.21.8.2	/nix/store/8m7dc8jxfsw2b3drl98hh4nj6nda5nyl-libsecret-0.21.8.2
-lm-sensors	B	pkg-import-nix	lm-sensors-3.6.2-bin	/nix/store/y8pi0sb93wzmnadj4svka8m9rk8p8asi-lm-sensors-3.6.2-bin
-mtools	B	pkg-import-nix	mtools-4.0.50	/nix/store/zz95df883896h58x7pzxfhg9pca7wg1b-mtools-4.0.50
-ncurses	B	pkg-import-nix	ncurses-6.6	/nix/store/adz753psjvfr4j597fprrh4p0cvjylx9-ncurses-6.6
-netavark	B	pkg-import-nix	netavark-2.1.0	/nix/store/isjbrvgi29x8db9bgxyjni0kb0phf052-netavark-2.1.0
-networkmanager	B	pkg-import-nix	networkmanager-1.58.1	/nix/store/19m5qzcwm8k68lpnv359x3m887crn7qd-networkmanager-1.58.1
-nftables	B	pkg-import-nix	nftables-1.1.7	/nix/store/8vppjpwv6pvad3y3nl16vn1399rf1rm6-nftables-1.1.7
-obex-data-server	B	pkg-import-nix	obex-data-server-0.4.6	/nix/store/dbm32vzszssmqjbh4h99k9j2631k59w2-obex-data-server-0.4.6
-openresolv	B	pkg-import-nix	openresolv-3.17.4	/nix/store/nrc5wpf1khis5w3fvcvddqq67f7ys6ad-openresolv-3.17.4
-openssh	B	pkg-import-nix	openssh-10.6p1	/nix/store/5wyaj1kvkxbbscz6innrh6yjjkdq4qmk-openssh-10.6p1
-openssl	B	pkg-import-nix	openssl-3.5.9-bin	/nix/store/dhqsy67cw5cid7dhah87gdrjhkd346b0-openssl-3.5.9-bin
-p7zip	B	pkg-import-nix	p7zip-17.06	/nix/store/k07dnzmmn78daaqyhhmg67vcl98p35kf-p7zip-17.06
-passt	B	pkg-import-nix	passt-2026_07_16.090d739	/nix/store/zq19n69wll0plckn4r5agngmck9x20bb-passt-2026_07_16.090d739
-playerctl	B	pkg-import-nix	playerctl-2.4.1	/nix/store/ym74pz54wwbw4247giavbkfz85p987zw-playerctl-2.4.1
-podman	B	pkg-import-nix	podman-6.1.4	/nix/store/rashsxzaaifrhsdfv1akilxdxvzdrcgp-podman-6.1.4
-polkit	B	pkg-import-nix	polkit-127	/nix/store/amp9gz2y73cal339hcnyr36w8kxyrhbz-polkit-127
-polkit-bin	B	pkg-import-nix	polkit-127-bin	/nix/store/i88gqc1maf0n815kbf0b1qz3m4hv10an-polkit-127-bin
-procps	B	pkg-import-nix	procps-4.0.7	/nix/store/aj08b694apkc1jay2akywym9ghlailf5-procps-4.0.7
-psmisc	B	pkg-import-nix	psmisc-23.7	/nix/store/pkzplm1h8v2m13v7nmaz68q7dvgxi80b-psmisc-23.7
-pulsemixer	B	pkg-import-nix	pulsemixer-1.5.1	/nix/store/ddvqw5y0cb7grr4hw9a5gr00dva742fp-pulsemixer-1.5.1
-rsync	B	pkg-import-nix	rsync-3.5.0	/nix/store/2zxs4qj22xcdnp4nbf5mqxwq7iq1c6r3-rsync-3.5.0
-rtkit	B	pkg-import-nix	rtkit-0.14	/nix/store/iwma0nzw4j8klqm1iix63fmh78l8qcgw-rtkit-0.14
-shadow	B	pkg-import-nix	shadow-4.20.3-su	/nix/store/jwyvw11c6943vss7idigzz3kz76i0m2b-shadow-4.20.3-su
-slurp	B	pkg-import-nix	slurp-1.5.0	/nix/store/ny6lkpr246vzsci0ccill6jdjjbmzyh0-slurp-1.5.0
-sqlite	B	pkg-import-nix	sqlite-3.54.0-bin	/nix/store/i1kknqwyq354kmvacmmafk17b272b5s8-sqlite-3.54.0-bin
-strace	B	pkg-import-nix	strace-7.3	/nix/store/kig9ni2ybdpw927lb7j908bbni1cwq1a-strace-7.3
-syncthing	B	pkg-import-nix	syncthing-2.1.7	/nix/store/0zqxdwk8hiraz80w9b34gs61fya67rcl-syncthing-2.1.7
-tailscale	B	pkg-import-nix	tailscale-1.104.6	/nix/store/vng6r3d53ks2v6ymvp70xmdkb17lm0gd-tailscale-1.104.6
-time	B	pkg-import-nix	time-1.10	/nix/store/bndiwbkvmpf6wzbms9nay1bmz2b56jmb-time-1.10
-tmux	B	pkg-import-nix	tmux-3.8	/nix/store/7v8w4qyz2wsr251nkxzbcmhbrwlylg7f-tmux-3.8
-tree	B	pkg-import-nix	tree-2.3.2	/nix/store/b6ccy2dfzpbqqal5qlbbkr5v7phbas4m-tree-2.3.2
-udiskie	B	pkg-import-nix	udiskie-2.7.0	/nix/store/5cng88819flj3nclg41g5c39hk2f04sp-udiskie-2.7.0
-udisks2	B	pkg-import-nix	udisks-2.11.2	/nix/store/p2s82k0jc9w8bf84b92a755fn7kqfsdb-udisks-2.11.2
-unzip	B	pkg-import-nix	unzip-6.0	/nix/store/fl6ffqm8pxv0cdmm4gx0d7vk3njd4dbc-unzip-6.0
-upower	B	pkg-import-nix	upower-1.91.5	/nix/store/xq5ilsgifjnl780j4bb2g86b063kfyl9-upower-1.91.5
-util-linux	B	pkg-import-nix	util-linux-2.42.4-bin	/nix/store/8x4c8zah3fbnyckaic4sskjbw7d2y98n-util-linux-2.42.4-bin
-v4l-utils	B	pkg-import-nix	v4l-utils-1.32.0	/nix/store/0y5dpw3qj4mr2af8r22nv49qk5mlqm02-v4l-utils-1.32.0
-vim	B	pkg-import-nix	vim-9.2.1252	/nix/store/a7if9q1yf5jf2sp8id3filg00hhaj9s8-vim-9.2.1252
-wget	B	pkg-import-nix	wget-1.25.0	/nix/store/8mlz9z6dc8dnnyfajqk4gndigxf8j5p1-wget-1.25.0
-which	B	pkg-import-nix	which-2.25	/nix/store/jv5kdlkwx0l8a7jdpg21g934ff30s319-which-2.25
-wireguard-tools	B	pkg-import-nix	wireguard-tools-1.0.20260223	/nix/store/25fys6b93dqdkzjk0m8yf9ms17yvp4na-wireguard-tools-1.0.20260223
-wl-clipboard-rs	B	pkg-import-nix	wl-clipboard-rs-0.9.5	/nix/store/snwrk3y4psssi3pldwdx9vdagq2d2pxn-wl-clipboard-rs-0.9.5
-wpa_supplicant	B	pkg-import-nix	wpa_supplicant-2.12	/nix/store/drzhj205r8phqrzp3782znh7gq4sddna-wpa_supplicant-2.12
-xdg-utils	B	pkg-import-nix	xdg-utils-1.2.1	/nix/store/dlksx1080qkdaxwg2k6bzdva8gk7vn8v-xdg-utils-1.2.1
-xxd	B	pkg-import-nix	vim-9.2.1252-xxd	/nix/store/s2znx79ga0ap7k0ii9pqazfmbczj2qn9-vim-9.2.1252-xxd
-yt-dlp	B	pkg-import-nix	yt-dlp-2026.10.26	/nix/store/qisspz6pr1gg1925j9kzhnx0prc9283a-yt-dlp-2026.10.26
-zlib	B	pkg-import-nix	zlib-1.3.2	/nix/store/kp68n1q6r8lzpf5mxjmfasn3zq2pql4x-zlib-1.3.2
-android-tools	C	pkg-import-nix	android-tools-37.0.0p1	/nix/store/4xbrjr4gck1i44cfsa7s5l8v16crwpp0-android-tools-37.0.0p1
-awscli2	C	pkg-import-nix	awscli2-2.36.31	/nix/store/mfvvq20wz2lammngmk51lk1czzlw03m1-awscli2-2.36.31
-binutils	C	pkg-import-nix	binutils-2.46	/nix/store/45qppvrgigcmyjina7a6p82f2pf5kzmr-binutils-2.46
-binutils-wrapper	C	pkg-import-nix	binutils-wrapper-2.46	/nix/store/vpk4jmp902lmp1jgv9k9265hvybh8b1p-binutils-wrapper-2.46
-biome	C	pkg-import-nix	biome-2.6.5	/nix/store/39cnsxr9mixmqcm2lr1yw2rvghvv3gr8-biome-2.6.5
-black	C	pkg-import-nix	python3.14-black-26.5.1	/nix/store/7nqsbmwc496vkzhw0kj50aqh4yjs3wpy-python3.14-black-26.5.1
-bun	C	pkg-import-nix	bun-1.4.4	/nix/store/0gk371kgjyv7s0az07hxjrl8g9k0pf3m-bun-1.4.4
-crane	C	pkg-import-nix	go-containerregistry-0.22.1-crane	/nix/store/b1dw3df6qc1bkbyhaxbap9ryg7k1wn9z-go-containerregistry-0.22.1-crane
-docker-buildx	C	pkg-import-nix	docker-buildx-0.38.1	/nix/store/m3b1hhdk6jk98c7c87nlvmac66mrxd4m-docker-buildx-0.38.1
-docker-credential-helpers	C	pkg-import-nix	docker-credential-helpers-0.9.13	/nix/store/fxfv2v83b3nal5wvzlqvqg185n61a93m-docker-credential-helpers-0.9.13
-gcc-lib	C	pkg-import-nix	gcc-16.2.0-lib	/nix/store/myhwfdgqm39yms5clinafii9i1nmq43h-gcc-16.2.0-lib
-gcc-wrapper	C	pkg-import-nix	gcc-wrapper-16.2.0	/nix/store/ii6p6kc1brz3vycqg88q4zb4xd2dmqwp-gcc-wrapper-16.2.0
-glib	C	pkg-import-nix	glib-2.90.0-bin	/nix/store/azrmzxmgjrmy6zsb7v1gvrq991r2n3h3-glib-2.90.0-bin
-gws	C	pkg-import-nix	gws-0.22.5	/nix/store/gqc0z56c0j05nrycxswkd8qa8qc5fsms-gws-0.22.5
-linear	C	pkg-import-nix	linear-4.0.0	/nix/store/s8hvma1b8hj05x43jxfhrlhhh1gznspp-linear-4.0.0
-lua-language-server	C	pkg-import-nix	lua-language-server-3.19.2	/nix/store/kx205r2jq7h8z570l9ciz8m3hnr6w73w-lua-language-server-3.19.2
-meson	C	pkg-import-nix	meson-1.12.1	/nix/store/ngk0r7y1lcakcrkmx0nbflzd5dc7n5ha-meson-1.12.1
-neovim	C	pkg-import-nix	neovim-0.12.6	/nix/store/m2q1m7d69b3v99sd41cx02d6kqdjpswa-neovim-0.12.6
-ninja	C	pkg-import-nix	ninja-1.13.2	/nix/store/qkf85h13rwxf7yyjgqnlz4fipphwv0jy-ninja-1.13.2
-nodejs	C	pkg-import-nix	nodejs-24.22.2	/nix/store/3kfmdqn711fqcc2y1qnjssancqf7b36l-nodejs-24.22.2
-perl	C	pkg-import-nix	perl-5.42.3	/nix/store/niqsa6mxqsyax9lzbm261a2ml6m71vb6-perl-5.42.3
-pkg-config	C	pkg-import-nix	pkg-config-wrapper-0.29.2	/nix/store/mhq8zg6nwlv2fjhqac0ikvl9f541irp3-pkg-config-wrapper-0.29.2
-pyright	C	pkg-import-nix	pyright-1.1.414	/nix/store/aq5h49z7sn4m3zlqgdnbzvln4xrssgqh-pyright-1.1.414
-python3-env	C	pkg-import-nix	python3-3.14.10-env	/nix/store/m2lg650cdw6yhar5x0njcjf3r7vj3xkp-python3-3.14.10-env
-rustup	C	pkg-import-nix	rustup-1.29.3	/nix/store/pm6k2422m2xk520jf3rza89q4azjj64n-rustup-1.29.3
-stylua	C	pkg-import-nix	stylua-2.6.0	/nix/store/4hszjibpc8cidx7ylbzqaqi3r4gr2mp4-stylua-2.6.0
-tree-sitter	C	pkg-import-nix	tree-sitter-0.27.1	/nix/store/ghsdlric1bfnwrld0dav274s22lg2zfs-tree-sitter-0.27.1
-uv	C	pkg-import-nix	uv-0.13.7	/nix/store/9nvvwcmpp4vg28biqg9jhrlnvijwilwj-uv-0.13.7
-blueman	D	nix-ro-bridge	blueman-2.4.6	/nix/store/1n198g5gcci1lj4q43l77dl4fw77igl8-blueman-2.4.6
-cemu	D	nix-ro-bridge	cemu-2.6	/nix/store/7ba5v3wadymkipnl5b9ygc0pj44i09lj-cemu-2.6
-cmus	D	nix-ro-bridge	cmus-2.12.0	/nix/store/ndk0m6gfzcmvqjzv56w70al3qpgzyfs9-cmus-2.12.0
-dconf	D	nix-ro-bridge	dconf-51.0	/nix/store/3zy7dgcjsfk09k6d8k94rariidk922x3-dconf-51.0
-discord	D	nix-ro-bridge	discord	/nix/store/11by481ls4807xn3h0alkbiww5ygv6y0-discord
-dolphin-emu	D	nix-ro-bridge	dolphin-emu-2609b	/nix/store/0ixwbm8k6nk85ywxnlpla49m3mybi6b7-dolphin-emu-2609b
-ffmpeg	D	nix-ro-bridge	ffmpeg-9.0.2-bin	/nix/store/g02x8w554zwgflvm6fdnafqzzkrhh3rp-ffmpeg-9.0.2-bin
-file-roller	D	nix-ro-bridge	file-roller-44.7	/nix/store/syk4dj99k1spahfmnxi3zdlw92j5s60g-file-roller-44.7
-fontconfig	D	nix-ro-bridge	fontconfig-2.18.3-bin	/nix/store/iajp42rxi7ifx9kqwdagpwjcbhf6mjgf-fontconfig-2.18.3-bin
-foot	D	nix-ro-bridge	foot-1.28.0	/nix/store/6zh8ihkd4986785dlhgvi1rpq3402c9d-foot-1.28.0
-gamemode	D	nix-ro-bridge	gamemode-1.8.2	/nix/store/y1x0f2r3ag7g8308gk20kzmfka0nfkln-gamemode-1.8.2
-gamescope	D	nix-ro-bridge	gamescope-3.17.0	/nix/store/3am8789fw6z8pc468rinaq4ihbwfrb1i-gamescope-3.17.0
-gimp	D	nix-ro-bridge	gimp-3.2.6	/nix/store/1ayd4mx59c4np3licxbbpyagqic4vjsn-gimp-3.2.6
-gtk3	D	nix-ro-bridge	gtk+3-3.24.52	/nix/store/lymi4f7x5f54mwc8hhj5cpg0n8z82jaz-gtk+3-3.24.52
-gtk4	D	nix-ro-bridge	gtk4-4.24.0	/nix/store/6pjjrqlhqii4j4cpnz67zpgf74dkd1jn-gtk4-4.24.0
-gvfs	D	nix-ro-bridge	gvfs-1.62.0	/nix/store/w24w3hk2c956wrdn271zbbcn1j70m5sq-gvfs-1.62.0
-hicolor-icon-theme	D	nix-ro-bridge	hicolor-icon-theme-0.18	/nix/store/mk12phs0bzjwxyj9a8fhxg2lcf7fa0c6-hicolor-icon-theme-0.18
-imv	D	nix-ro-bridge	imv-5.0.1	/nix/store/pp0534s27g2db3rls7k54k3kgnijwvnx-imv-5.0.1
-libglvnd	D	nix-ro-bridge	libglvnd-1.7.0	/nix/store/j6crvk2m147s1wp0gs26iyqm26srchxz-libglvnd-1.7.0
-librewolf	D	nix-ro-bridge	librewolf-bin-154.0-2	/nix/store/50dzb6fgl6avbzmd8xanjgk9p0pnbmnk-librewolf-bin-154.0-2
-libx11	D	nix-ro-bridge	libx11-1.8.14	/nix/store/nz6yl26svfj0qap9qnpvd26yp2gxn3xl-libx11-1.8.14
-libxext	D	nix-ro-bridge	libxext-1.3.7	/nix/store/ig03w1najff9c7rfi3fm7fsnr1azkfs7-libxext-1.3.7
-libxrender	D	nix-ro-bridge	libxrender-0.9.13	/nix/store/rqq907s6kn0d7b2n737c5v6qqgbp5p8x-libxrender-0.9.13
-mpv	D	nix-ro-bridge	mpv-with-scripts-0.42.0	/nix/store/ww0a6i47hj0gw2ax0bkf4n8n1si036qa-mpv-with-scripts-0.42.0
-nicotine-plus	D	nix-ro-bridge	nicotine-plus-3.3.11	/nix/store/zrbyh40d66jy9d5z4ykwyrj4s8vfhgym-nicotine-plus-3.3.11
-nixos-icons	D	nix-ro-bridge	nixos-icons-0-unstable-2025-06-28	/nix/store/qykxxbyczr2fcr5x67ybw47kbgkkm8v0-nixos-icons-0-unstable-2025-06-28
-nvidia-x11-bin	D	nix-ro-bridge	nvidia-x11-595.112.07-bin	/nix/store/0iniip58xdpi5xv3zcrbqr7wqf0kr9ym-nvidia-x11-595.112.07-bin
-nyxt	D	nix-ro-bridge	nyxt-5.0.0-pre-release-2	/nix/store/n5s3xz5x9f8i6fgfy9jimxr839f2f24x-nyxt-5.0.0-pre-release-2
-obs-studio-with-cuda	D	nix-ro-bridge	obs-studio-with-cuda	/nix/store/wzalm42072f3pqyamsf652hny9n4r0nw-obs-studio-with-cuda
-obsidian	D	nix-ro-bridge	obsidian-1.15.1	/nix/store/ps63y6nqcwcsvwdsnkbnbqr6asvjhhgd-obsidian-1.15.1
-pcmanfm	D	nix-ro-bridge	pcmanfm-1.4.0	/nix/store/bswgrkk2ya6ccdfqim7yq0vm93js4mxb-pcmanfm-1.4.0
-pinta	D	nix-ro-bridge	Pinta-3.1.2	/nix/store/phxq44mlsqbkc1vwk2n3bzgizjdj950r-Pinta-3.1.2
-pipewire	D	nix-ro-bridge	pipewire-1.6.11	/nix/store/pygxxs9lvg40d8514z3ansm2y078n48c-pipewire-1.6.11
-polkit-gnome	D	nix-ro-bridge	polkit-gnome-0.105	/nix/store/f28c99gznacc1rr8nl1p338g0xh75f5x-polkit-gnome-0.105
-poppler-utils	D	nix-ro-bridge	poppler-utils-26.11.0	/nix/store/nx16mjcv442bx13rn80az81a83aw2xvy-poppler-utils-26.11.0
-prismlauncher	D	nix-ro-bridge	prismlauncher-11.1.1	/nix/store/3yxlwih4xmsw76aya70s2jc3lm4lwmfy-prismlauncher-11.1.1
-protontricks	D	nix-ro-bridge	protontricks-1.15.0	/nix/store/xfjckkdmqi40n0wmn0x9di6793jfwa3f-protontricks-1.15.0
-pulseaudio	D	nix-ro-bridge	pulseaudio-17.0	/nix/store/jwpshic3rpaav3g37wvrkfm1p1cl32zw-pulseaudio-17.0
-qbittorrent	D	nix-ro-bridge	qbittorrent-5.3.0	/nix/store/3hrfy059ap207mq9l4a63n7zj8fg62iy-qbittorrent-5.3.0
-realesrgan-ncnn-vulkan	D	nix-ro-bridge	Real-ESRGAN-ncnn-vulkan-0.2.0	/nix/store/hgpyfx99nwsfvrdw54m9srgqnl19fsi0-Real-ESRGAN-ncnn-vulkan-0.2.0
-rsgain	D	nix-ro-bridge	rsgain-3.8	/nix/store/k627pqkwhql2blwizp8smy8jpyq4ndrs-rsgain-3.8
-shared-mime-info	D	nix-ro-bridge	shared-mime-info-2.5.1	/nix/store/z3a2jiqszbcix6rqnknzvaxvp0ihh6fc-shared-mime-info-2.5.1
-slack	D	nix-ro-bridge	slack-4.51.180	/nix/store/20k5f6c4fc5w0g1p5njcf5f18942xngh-slack-4.51.180
-steam	D	nix-ro-bridge	steam-with-millennium-1.0.0.87	/nix/store/6qxi26h2rmnr12fzi16kw47g7f8287wk-steam-with-millennium-1.0.0.87
-steam-run	D	nix-ro-bridge	steam-run-1.0.0.87	/nix/store/b18xmfv4zvbf4pk11mw4if0i4905smxd-steam-run-1.0.0.87
-stoat-desktop	D	nix-ro-bridge	stoat-desktop-1.5.4	/nix/store/742kqz70b2syis7h7zvnlcg1mcl21vi9-stoat-desktop-1.5.4
-stremio	D	nix-ro-bridge	stremio-linux-shell-1.2.2-unstable-97078df9	/nix/store/r87wwx95g0r8f0ww6kghrv8vpz05inxw-stremio-linux-shell-1.2.2-unstable-97078df9
-tectonic	D	nix-ro-bridge	tectonic-wrapped-0.17.0	/nix/store/kdck56cb91is5zadk8fb15vm5ar78zpd-tectonic-wrapped-0.17.0
-texlive	D	nix-ro-bridge	texlive-2025-r78234-final-env	/nix/store/s2crdpkg4lzi9vhx7mx7wqrag3k133p4-texlive-2025-r78234-final-env
-texstudio	D	nix-ro-bridge	texstudio-4.9.5	/nix/store/ks6xm8ancyrvi6c99jj7f1qnbmm0mb3k-texstudio-4.9.5
-ungoogled-chromium	D	nix-ro-bridge	ungoogled-chromium-157.0.8103.78	/nix/store/8nnhl6h7rrsmvypzrg8klawk3wvm6839-ungoogled-chromium-157.0.8103.78
-vesktop	D	nix-ro-bridge	vesktop-1.6.9	/nix/store/7nn8hdbp2h2jqc0b1jrm57pc09f02c3s-vesktop-1.6.9
-vlc	D	nix-ro-bridge	vlc-3.0.24	/nix/store/abrrgszr971b27wrwv6lnd813ni8vx5j-vlc-3.0.24
-wireplumber	D	nix-ro-bridge	wireplumber-0.5.19	/nix/store/l09x7v86p8693b9cbik9zdpbmw8xl187-wireplumber-0.5.19
-xdg-desktop-portal	D	nix-ro-bridge	xdg-desktop-portal-1.22.1	/nix/store/jizcyk5zzxglvyy6rmsfc5hqm3ff30nh-xdg-desktop-portal-1.22.1
-xdg-desktop-portal-gtk	D	nix-ro-bridge	xdg-desktop-portal-gtk-1.15.3	/nix/store/ik5i3qblw4wd0xs3n944dfcnxa4axp95-xdg-desktop-portal-gtk-1.15.3
-xwayland	D	nix-ro-bridge	xwayland-24.1.15	/nix/store/fsy70cjj75mjw3ak38rj5pivyz2cqm4n-xwayland-24.1.15
-xwayland-satellite	D	nix-ro-bridge	xwayland-satellite-0.8.3	/nix/store/12v6fxgb3z2gch0sikb01vvbvalph8cd-xwayland-satellite-0.8.3
-")
+    '(store-profile "system"
+      "bash-interactive=7a60q5dgnv6z96c279rc1nalyiw4mgqn-bash-interactive-5.3p15"
+      "sysklogd=5x06jdiaidbzi23d20gng4q5qxv808yh-sysklogd-2.8.0"
+      "eudev=jm8cvlh3mb1qxz2nc1qrysbk1mq5jhnl-eudev-3.3.0"
+      "openresolv=snrwfl3fmg858aid5qfsj703bvvsw5pa-openresolv-3.17.4"
+      "luin=rilppdrw4lwzly2vc6r1hn0rm2qazrz4-luin-0.2.0"
+      "luin-pkgs=1rzfh9pbbrc3hajcw5wjq5w3iglqbb3f-luin-pkgs"
+      "luinc=gbwvdxfyf8n08s86hmqxs63szbkbbmff-luinc-0.2.0"
+      "luinit-ctl=fcl69fhqw030cm053w0bv1qv1hs7z6mb-luinit-ctl"
+      "luinitctl=bic4sa13g10c4lyl9mi8i6fddjm0h7x3-luinitctl"
+      "luin-ctl=g7jdddqxlp3dxp5ixgvsbx3jr4mp850n-luin-ctl"
+      "luinos-initrd=f8fhnp6bgg5624fvh46zz7i4hq5a5p4r-luinos-initrd"
+      "luinos-pkg=c5zk4ca7562l364sm0gflj2g0skjcg1h-luinos-pkg"
+      "openssh=5wyaj1kvkxbbscz6innrh6yjjkdq4qmk-openssh-10.6p1"
+      "chrony=142zmk0qk7zzs5mzayqhgi9yqfsh0mp7-chrony-4.9"
+      "util-linux=8x4c8zah3fbnyckaic4sskjbw7d2y98n-util-linux-2.42.4-bin"
+      "sudo=1v1hd7hnss1y3d40dkib5x0dqppkadp8-sudo-1.9.17p2"
+      "shadow=7jik7skaxj1m75kjryzzybk7s9g23g5h-shadow-4.20.3"
+      "tzdata=2nndxyf3phkb5aggxm3c16sapa0f49kz-tzdata-2026c"
+      "glibc-locales=57v3qb3a5ldwp0vddj1lr8xhvlw8473h-glibc-locales-2.44-57"
+      "nss-cacert=d56p3jpksslx6pqypzl53xidcxxrz2kc-nss-cacert-3.131.1"
+      "nftables=8vppjpwv6pvad3y3nl16vn1399rf1rm6-nftables-1.1.7"
+      "tailscale=vng6r3d53ks2v6ymvp70xmdkb17lm0gd-tailscale-1.104.6"
+      "wireguard-tools=25fys6b93dqdkzjk0m8yf9ms17yvp4na-wireguard-tools-1.0.20260223"
+      "btrfs-progs=s0q39gz71z8r3j46x8kyhpm3yg2354sw-btrfs-progs-7.3"
+      "kmod=l61b7akyg90i6fnw96spap7s44cv4k12-kmod-31"
+      "iproute2=wc6ky2sqq8shrmaf14x7spbdpqi6ls9w-iproute2-7.2.0"
+      "ethtool=gmd3ifkx7zzgrmv4mkhyf85y1lrn544d-ethtool-7.2"
+      "coreutils=3qgy8q2j64v2m9jy3a5jmssacbblhd4r-coreutils-9.11"
+      "dbus=2swbxihjql78pnn5kfmhjq5dvp9m744b-dbus-1.16.2"
+      "rtkit=iwma0nzw4j8klqm1iix63fmh78l8qcgw-rtkit-0.14"
+      "polkit=szb5i23q0vwijdnsx70jrpy4gw2xmzgr-polkit-127"
+      "seatd=ailqfbl9szlwgrzskh44q8c1w829lqgs-seatd-0.9.3-bin"
+      "bluez=36cw11x8xsy0yzwjbi3d1ka2172ay1rh-bluez-5.87"
+      "upower=xq5ilsgifjnl780j4bb2g86b063kfyl9-upower-1.91.5"
+      "udisks2=p2s82k0jc9w8bf84b92a755fn7kqfsdb-udisks-2.11.2"
+      "tomoe-portal=q84rb6rl1qy1xb62qp8fxlnk60wndv8f-tomoe-portal"
+      "steam-devices-udev-rules=n285wpfg87ahbh8sl719w8wxmcvs9a80-steam-devices-udev-rules-definit"
+      "udiskie=5cng88819flj3nclg41g5c39hk2f04sp-udiskie-2.7.0"
+      "tomoe=dd9b5h0q8pcjk81q9g50jjlibj1z7cag-tomoe-0.1.0"
+      "tomoe-stable=4997bsqbdpmz77wl10n25d348khxhs34-tomoe-stable"
+      "xwayland=fsy70cjj75mjw3ak38rj5pivyz2cqm4n-xwayland-24.1.15"
+      "xwayland-satellite=12v6fxgb3z2gch0sikb01vvbvalph8cd-xwayland-satellite-0.8.3"
+      "pipewire=pygxxs9lvg40d8514z3ansm2y078n48c-pipewire-1.6.11"
+      "wireplumber=l09x7v86p8693b9cbik9zdpbmw8xl187-wireplumber-0.5.19"
+      "pulseaudio=jwpshic3rpaav3g37wvrkfm1p1cl32zw-pulseaudio-17.0"
+      "xdg-desktop-portal=jizcyk5zzxglvyy6rmsfc5hqm3ff30nh-xdg-desktop-portal-1.22.1"
+      "xdg-desktop-portal-gtk=ik5i3qblw4wd0xs3n944dfcnxa4axp95-xdg-desktop-portal-gtk-1.15.3"
+      "hicolor-icon-theme=mk12phs0bzjwxyj9a8fhxg2lcf7fa0c6-hicolor-icon-theme-0.18"
+      "polkit-127-bin=i88gqc1maf0n815kbf0b1qz3m4hv10an-polkit-127-bin"
+      "polkit-127=amp9gz2y73cal339hcnyr36w8kxyrhbz-polkit-127"
+      "shared-mime-info=z3a2jiqszbcix6rqnknzvaxvp0ihh6fc-shared-mime-info-2.5.1"
+      "nvidia-x11=0iniip58xdpi5xv3zcrbqr7wqf0kr9ym-nvidia-x11-595.112.07-bin"
+      "kbd=disd5z0gv76k6gm2h04c13ib9fzyxkg8-kbd-2.9.0"
+      "fontconfig=iajp42rxi7ifx9kqwdagpwjcbhf6mjgf-fontconfig-2.18.3-bin"
+      "acl=2xv9hhn2q923n5gq56c3r31qx8r7xg8b-acl-2.4.0-bin"
+      "attr=m4s04hvnm1pi5267aszb0prfh8lazz94-attr-2.6.0-bin"
+      "findutils=5zsc280i2i7bqgjn7kln87w1ss6li22f-findutils-4.11.0"
+      "glibc=w1yjim8r4a2cv9zkp1avmq2sfz8wxdms-getent-glibc-2.44-57"
+      "glibc-2.42-67=0d8g8n0a11v6f5m2h416ajyxmnkwc3md-glibc-2.42-67"
+      "less=nfhj1jkry4n6wjg5nmrfjr1v9pa7vscp-less-710"
+      "libcap=iswa36xdp0ynxj78c3bg2bq87726vjaz-libcap-2.78"
+      "ncurses=adz753psjvfr4j597fprrh4p0cvjylx9-ncurses-6.6"
+      "procps=aj08b694apkc1jay2akywym9ghlailf5-procps-4.0.7"
+      "shadow-4.20.3-su=jwyvw11c6943vss7idigzz3kz76i0m2b-shadow-4.20.3-su"
+      "time=bndiwbkvmpf6wzbms9nay1bmz2b56jmb-time-1.10"
+      "which=jv5kdlkwx0l8a7jdpg21g934ff30s319-which-2.25"
+      "gawk=6jw5614njszmn5v325j9lq1fwp4p6lyx-gawk-5.4.1"
+      "gnugrep=5sgjjiqn90zmvlvlgadw7ss00nn3hpjb-gnugrep-3.12"
+      "cudaterm-finix=f3wd2fgbfv0yd1aa9a90nmibw6mnc970-cudaterm-finix"
+      "dbus-1.16.2=ylyx1gjlsbvfm1q5xh7f5x1d5bxa1gbd-dbus-1.16.2"
+      "openresolv=nrc5wpf1khis5w3fvcvddqq67f7ys6ad-openresolv-3.17.4"
+      "coreutils-9.12=a50ml7za6h61m4mv4cdbvkl33c6sx5yn-coreutils-9.12"
+      "glibc-locales-2.44-57=rbvrn9kch96rr5nm7jdp3913d51nm09g-glibc-locales-2.44-57"
+      "dosfstools=rzn5adxkwh6h8qr7xgmh235zqfwl34id-dosfstools-4.2"
+      "mtools=zz95df883896h58x7pzxfhg9pca7wg1b-mtools-4.0.50"
+      "finix-logo=k6q8vr3vjz3y2gvr8h0x7kl0zrk4gs07-finix-logo"
+      "mint=y63wpcmc5633idgsp2yasds65aqaj02j-mint-0.1.0"
+      "btrbk=m5rp9bq342hyfj1ygacpnp65axq1ypix-btrbk-0.32.7"
+      "baobot-chromium=nbwd2jgjhfdnmgvyfxppisgil7lc6qxn-baobot-chromium"
+      "efibootmgr=7gkn1biz53bp2l5mpdviqiy596kmjhwq-efibootmgr-18"
+      "syncthing=0zqxdwk8hiraz80w9b34gs61fya67rcl-syncthing-2.1.7"
+      "yt-dlp=qisspz6pr1gg1925j9kzhnx0prc9283a-yt-dlp-2026.10.26"
+      "rsgain=k627pqkwhql2blwizp8smy8jpyq4ndrs-rsgain-3.8"
+      "tmux=7v8w4qyz2wsr251nkxzbcmhbrwlylg7f-tmux-3.8"
+      "tern-0.9.41=3gijv3wiy3l93mzss0ybf0ixb4k4mrl9-tern-0.9.41"
+      "cmus-tsp=7hgs4ma37yg181syr462rw0di1bvkh68-cmus-tsp"
+      "nicotine-plus=zrbyh40d66jy9d5z4ykwyrj4s8vfhgym-nicotine-plus-3.3.11"
+      "file-roller=syk4dj99k1spahfmnxi3zdlw92j5s60g-file-roller-44.7"
+      "p7zip=k07dnzmmn78daaqyhhmg67vcl98p35kf-p7zip-17.06"
+      "ship=61pdwrl7y6k3svb646p101147a2qzk3f-ship"
+      "evaltime=9zl23h1ah439cid6jmd7rgjmchbk3mwf-evaltime"
+      "luin-pin=dq9f0wk62mfa40pscc4b0di50k7zbwmc-luin-pin"
+      "iets=wx2aisjfb79rpadl78fir7vq1yhn3g74-iets-0.2.0"
+      "git=i2m3w4ly2w6grrmk1j59rb7zp09bssia-git-2.56.0"
+      "cleanker=9s22x5qq0rgrw4mgwzmg8249rwlnhc5c-cleanker-1"
+      "gh=8nkivkrdj9p478fq37g75nal1j5fdjpp-gh-2.104.0"
+      "ekko=hn4d4zsi76n22i243j7y6wyxaq5inpdr-ekko-0.1.0"
+      "steam-with-millennium=6qxi26h2rmnr12fzi16kw47g7f8287wk-steam-with-millennium-1.0.0.87"
+      "steam-run=b18xmfv4zvbf4pk11mw4if0i4905smxd-steam-run-1.0.0.87"
+      "p4g-setup=ajd5w1vj1w391j1mds1sprm4n7xz0g7r-p4g-setup"
+      "dolphin-emu=0ixwbm8k6nk85ywxnlpla49m3mybi6b7-dolphin-emu-2609b"
+      "cemu=7ba5v3wadymkipnl5b9ygc0pj44i09lj-cemu-2.6"
+      "prismlauncher=3yxlwih4xmsw76aya70s2jc3lm4lwmfy-prismlauncher-11.1.1"
+      "gamescope=3am8789fw6z8pc468rinaq4ihbwfrb1i-gamescope-3.17.0"
+      "gamemode=y1x0f2r3ag7g8308gk20kzmfka0nfkln-gamemode-1.8.2"
+      "protontricks=xfjckkdmqi40n0wmn0x9di6793jfwa3f-protontricks-1.15.0"
+      "dualsensectl=6gxgpmj9iwfgkcqxfj79c8zdpkhgjnh3-dualsensectl-0.7"
+      "vercel-account-router=1bi8y1rj5lczykdfwksj80fljbrps853-vercel-account-router"
+      "ramp=bk8d5jmk59ab2x2w6s8vd4v7chngpsnl-ramp-0.2.27"
+      "ntn=886hxkfzcabgavcip2f21ndkzl82lr98-ntn-0.22.10"
+      "linear=s8hvma1b8hj05x43jxfhrlhhh1gznspp-linear-4.0.0"
+      "libsecret=8m7dc8jxfsw2b3drl98hh4nj6nda5nyl-libsecret-0.21.8.2"
+      "gws=gqc0z56c0j05nrycxswkd8qa8qc5fsms-gws-0.22.5"
+      "awscli2=mfvvq20wz2lammngmk51lk1czzlw03m1-awscli2-2.36.31"
+      "Real-ESRGAN-ncnn-vulkan=hgpyfx99nwsfvrdw54m9srgqnl19fsi0-Real-ESRGAN-ncnn-vulkan-0.2.0"
+      "go-containerregistry=b1dw3df6qc1bkbyhaxbap9ryg7k1wn9z-go-containerregistry-0.22.1-crane"
+      "rustup=pm6k2422m2xk520jf3rza89q4azjj64n-rustup-1.29.3"
+      "openssl=dhqsy67cw5cid7dhah87gdrjhkd346b0-openssl-3.5.9-bin"
+      "python3-3.14.10-env=m2lg650cdw6yhar5x0njcjf3r7vj3xkp-python3-3.14.10-env"
+      "uv=9nvvwcmpp4vg28biqg9jhrlnvijwilwj-uv-0.13.7"
+      "ninja=qkf85h13rwxf7yyjgqnlz4fipphwv0jy-ninja-1.13.2"
+      "meson=ngk0r7y1lcakcrkmx0nbflzd5dc7n5ha-meson-1.12.1"
+      "pkg-config-wrapper=mhq8zg6nwlv2fjhqac0ikvl9f541irp3-pkg-config-wrapper-0.29.2"
+      "gcc=myhwfdgqm39yms5clinafii9i1nmq43h-gcc-16.2.0-lib"
+      "zlib=kp68n1q6r8lzpf5mxjmfasn3zq2pql4x-zlib-1.3.2"
+      "libglvnd=j6crvk2m147s1wp0gs26iyqm26srchxz-libglvnd-1.7.0"
+      "glib=azrmzxmgjrmy6zsb7v1gvrq991r2n3h3-glib-2.90.0-bin"
+      "libx11=nz6yl26svfj0qap9qnpvd26yp2gxn3xl-libx11-1.8.14"
+      "libxext=ig03w1najff9c7rfi3fm7fsnr1azkfs7-libxext-1.3.7"
+      "libxrender=rqq907s6kn0d7b2n737c5v6qqgbp5p8x-libxrender-0.9.13"
+      "gcc-wrapper=ii6p6kc1brz3vycqg88q4zb4xd2dmqwp-gcc-wrapper-16.2.0"
+      "binutils-wrapper=vpk4jmp902lmp1jgv9k9265hvybh8b1p-binutils-wrapper-2.46"
+      "pi=iqbbdymd7ll91vcy3nr7wmbw4r0llshb-pi-1.0.2"
+      "durapi=p0sll7hsz01dlsac4jl8fv963vizv5gd-durapi-1.0.2"
+      "texlive=s2crdpkg4lzi9vhx7mx7wqrag3k133p4-texlive-2025-r78234-final-env"
+      "texstudio=ks6xm8ancyrvi6c99jj7f1qnbmm0mb3k-texstudio-4.9.5"
+      "tectonic-wrapped=kdck56cb91is5zadk8fb15vm5ar78zpd-tectonic-wrapped-0.17.0"
+      "paseo-desktop=v4a095k873wkn57rz6ahxp6dkjvlp5jc-paseo-desktop-0.16.1"
+      "fd=7ak9ay2cwyq9byhyigf72nf87mn283zp-fd-10.5.2"
+      "tree-sitter=ghsdlric1bfnwrld0dav274s22lg2zfs-tree-sitter-0.27.1"
+      "neovim=m2q1m7d69b3v99sd41cx02d6kqdjpswa-neovim-0.12.6"
+      "lua-language-server=kx205r2jq7h8z570l9ciz8m3hnr6w73w-lua-language-server-3.19.2"
+      "pyright=aq5h49z7sn4m3zlqgdnbzvln4xrssgqh-pyright-1.1.414"
+      "stylua=4hszjibpc8cidx7ylbzqaqi3r4gr2mp4-stylua-2.6.0"
+      "black=7nqsbmwc496vkzhw0kj50aqh4yjs3wpy-python3.14-black-26.5.1"
+      "jq=nh0wly5a1h79bfjgw46sly70ljdy1xkl-jq-1.8.2-bin"
+      "nodejs=3kfmdqn711fqcc2y1qnjssancqf7b36l-nodejs-24.22.2"
+      "docker-buildx=m3b1hhdk6jk98c7c87nlvmac66mrxd4m-docker-buildx-0.38.1"
+      "docker-credential-helpers=fxfv2v83b3nal5wvzlqvqg185n61a93m-docker-credential-helpers-0.9.13"
+      "bun=0gk371kgjyv7s0az07hxjrl8g9k0pf3m-bun-1.4.4"
+      "biome=39cnsxr9mixmqcm2lr1yw2rvghvv3gr8-biome-2.6.5"
+      "android-tools=4xbrjr4gck1i44cfsa7s5l8v16crwpp0-android-tools-37.0.0p1"
+      "rtk=nn15hb7vddd0lh7r4rc0ddmlndl6ny2d-rtk-1.2.0"
+      "pi-harness=x8xqizxdpgqa61fc4i54q60qzc490fxp-pi-harness"
+      "phi-app=d7y42d66a73mca4fjsq96bspznwp5kvr-phi-app-0.1.0"
+      "paseo=nxxa956d97scb5c10xc5mghfawlq75kg-paseo-0.16.1"
+      "omp-bot=2jqlvbqb41r98vx0g0v54r9dlnc8xaq6-omp-bot"
+      "omp-bot-helper=hvpg0s9wxjpdm7pk8b6b30fipgvwvgv7-omp-bot-helper"
+      "omp-bot-auto=b8mi6gjh2jnb6ghpzfd87qdkm6n53h0b-omp-bot-auto"
+      "omp-bot-box-exec=kmd20s35nm8sqk277sb0lnlg72364fsk-omp-bot-box-exec"
+      "omp-bot-ctl=p2izxqf603dayfjx6kb2b82953l69pz0-omp-bot-ctl"
+      "omp-board=9zj4bh496g9m30wmcmlnkb3af1i0n8lj-omp-board"
+      "age=dx172qv6w15i1m58zgx5sx1wnzb8xfn5-age-1.3.2"
+      "gnutar=80c50gsgpxymdhvs5c2vvnq4zfc44k2r-gnutar-1.35"
+      "optchat-spend=a0i0x30v08dyi61wq9vqlpzwr6sq6sbq-optchat-spend"
+      "poppler-utils=nx16mjcv442bx13rn80az81a83aw2xvy-poppler-utils-26.11.0"
+      "sqlite=i1kknqwyq354kmvacmmafk17b272b5s8-sqlite-3.54.0-bin"
+      "secret=v9qkwfxq4rzj4h2zsf5nh44f8mnd3mal-secret"
+      "goldfish-audit=52sxyqmlnarx1lac070c2vvwq7bfj8r9-goldfish-audit"
+      "omp-box=59f9w0pkm4xk9a071q2pq20i2d5bqj5d-omp-box"
+      "omp-ablit=g84banj54rdzmc2fqirm44zm91rc8bjz-omp-ablit"
+      "omp-local=zn85nnld5qczjd2xllh1mmclakh4k393-omp-local"
+      "omp-ablit-gemma=vla8s7scxih94gwai9pjsvriq6yl0b39-omp-ablit-gemma"
+      "omp-ablit-qwen=z2k6srjh4fbwj9vhs2b0zldydff1q1ny-omp-ablit-qwen"
+      "inkling-ingine=ybcmaal1z2swq7396g5vyfz95cb4b7h8-inkling-ingine-0-unstable-2026-11-25"
+      "omp-ablit-inkling=h6p5dmc3832xibx0ss663sbxj6gh3h84-omp-ablit-inkling"
+      "omfx=yl0xi5qdy1m1aalx6vys5rwnhv89a71y-omfx-0.0.19"
+      "perl=niqsa6mxqsyax9lzbm261a2ml6m71vb6-perl-5.42.3"
+      "gh-axi=9qkl9sw6q7h6a206pggd8k2sy435rfnk-gh-axi-0.1.35"
+      "chrome-devtools-axi=8f8szfqariyrx1n9iyg196c22kb1m10f-chrome-devtools-axi-0.1.35"
+      "tasks-axi=ivl6npzwhmdif3kmadhj02g7pxz3fz8w-tasks-axi-0.2.5"
+      "quota-axi=p69plyq696wpzvx38b36ybz11wyi2xrq-quota-axi-0.1.49"
+      "lavish-axi=wyiy5fqx1diiscnqp1v2rz4lksvx98gb-lavish-axi-0.1.76"
+      "treehouse=b4grnwlwby5w1l9wsipsfl4r8m1zhhkd-treehouse-2.3.0"
+      "no-mistakes=3lsjczsfsmsbj59wc1310ax1rhi562q1-no-mistakes-1.79.0"
+      "dsh=cfvynmbxppaqr5zzqz668qdqjibfwxsc-dsh-0.2.1-rc.3"
+      "dsh-tern=0592g84cx4jj0ms5kagx62m9pnzwi001-dsh-tern"
+      "donsetch-login=3xjkw8h8x0r4aj0aglhm8hay9cfpcknc-donsetch-login"
+      "crush=0zdkibdy5x10nybzbhkckli156m24bv4-crush-0.99.0"
+      "claude=zz8qmjlg2nbvmlrvafx9h8kp7zxajnjj-claude"
+      "autolith-full-access=3bp3prjv3ax7dcqkad9cma0g6i9wngiq-autolith-full-access"
+      "auth-router=wacdh4pzm2ramh86hqmjixln46rc1vmh-auth-router-static-x86_64-unknown-linux-musl-0.1.0"
+      "amp-cli=jiagjhwkm2rjnk7ph7wvivmf7a6g3dmy-amp-cli-0.0.1794124830-gd53e62"
+      "agent-slack=ra8zdj6ky0ci5ix4bz9gfzvcprnffhz8-agent-slack-0.10.2"
+      "grim=iwna9433ybc733zk94c2p8qyl76g44vp-grim-1.5.0"
+      "slurp=ny6lkpr246vzsci0ccill6jdjjbmzyh0-slurp-1.5.0"
+      "wl-clipboard-rs=snwrk3y4psssi3pldwdx9vdagq2d2pxn-wl-clipboard-rs-0.9.5"
+      "hyprpicker=6ssxplinhj9zb3di019q60q8mllvxbnw-hyprpicker-0.4.8"
+      "theme=j3aib3scfapyqhkda47dqnv3xdndf41s-theme"
+      "dconf=3zy7dgcjsfk09k6d8k94rariidk922x3-dconf-51.0"
+      "gtk.css=016qji65yk53m6yw9i1qldnr3l3ifr5p-gtk.css"
+      "monstar=rgsb2r9q03x252yvn1d6wykhh8p451yp-monstar-1.2.0"
+      "gtk+3=lymi4f7x5f54mwc8hhj5cpg0n8z82jaz-gtk+3-3.24.52"
+      "gtk4=6pjjrqlhqii4j4cpnz67zpgf74dkd1jn-gtk4-4.24.0"
+      "foot=6zh8ihkd4986785dlhgvi1rpq3402c9d-foot-1.28.0"
+      "darkman-cli=bak4yanmnalkdzd6phlygjllfjxfmrs9-darkman-cli"
+      "gammastep=xkl681jly0wx96gyjy9ngd3lpvmqvlsp-gammastep-2.0.11"
+      "dew-dark-cursor-theme=lgk6lxlvqc2h47dbx20gzcs8xl73z02n-dew-dark-cursor-theme"
+      "dew-light-cursor-theme=zrlh389v2f1yhw6r93h3751ysp9wiyxr-dew-light-cursor-theme"
+      "pixel-cursor-fallback=vimh5zsp07fq2m581fchii7348yfdfz4-pixel-cursor-fallback"
+      "nixos-icons=qykxxbyczr2fcr5x67ybw47kbgkkm8v0-nixos-icons-0-unstable-2025-06-28"
+      "playerctl=ym74pz54wwbw4247giavbkfz85p987zw-playerctl-2.4.1"
+      "pulsemixer=ddvqw5y0cb7grr4hw9a5gr00dva742fp-pulsemixer-1.5.1"
+      "xdg-utils=dlksx1080qkdaxwg2k6bzdva8gk7vn8v-xdg-utils-1.2.1"
+      "polkit-gnome=f28c99gznacc1rr8nl1p338g0xh75f5x-polkit-gnome-0.105"
+      "gvfs=w24w3hk2c956wrdn271zbbcn1j70m5sq-gvfs-1.62.0"
+      "pcmanfm=bswgrkk2ya6ccdfqim7yq0vm93js4mxb-pcmanfm-1.4.0"
+      "mpv-with-scripts=ww0a6i47hj0gw2ax0bkf4n8n1si036qa-mpv-with-scripts-0.42.0"
+      "ffmpeg=g02x8w554zwgflvm6fdnafqzzkrhh3rp-ffmpeg-9.0.2-bin"
+      "vlc=abrrgszr971b27wrwv6lnd813ni8vx5j-vlc-3.0.24"
+      "imv=pp0534s27g2db3rls7k54k3kgnijwvnx-imv-5.0.1"
+      "ungoogled-chromium=8nnhl6h7rrsmvypzrg8klawk3wvm6839-ungoogled-chromium-157.0.8103.78"
+      "tern-script=h63qafizzb1x8101cj1sf5zpwwhb2j94-tern-script-0.2.0"
+      "stremio-linux-shell=r87wwx95g0r8f0ww6kghrv8vpz05inxw-stremio-linux-shell-1.2.2-unstable-97078df9"
+      "stoat-desktop=742kqz70b2syis7h7zvnlcg1mcl21vi9-stoat-desktop-1.5.4"
+      "slack=20k5f6c4fc5w0g1p5njcf5f18942xngh-slack-4.51.180"
+      "qbittorrent=3hrfy059ap207mq9l4a63n7zj8fg62iy-qbittorrent-5.3.0"
+      "obsidian=ps63y6nqcwcsvwdsnkbnbqr6asvjhhgd-obsidian-1.15.1"
+      "obs-studio-with-cuda=wzalm42072f3pqyamsf652hny9n4r0nw-obs-studio-with-cuda"
+      "v4l-utils=0y5dpw3qj4mr2af8r22nv49qk5mlqm02-v4l-utils-1.32.0"
+      "nectarlink=qz4va9rw3jhyy007z0g0drr7ahjl4yn8-nectarlink-0.1.5"
+      "mado-send=nbdjjgw2sk8rbwms63amwg895xcrr4bb-mado-send-0.1.0"
+      "mado-timing=m46xn33jy8jn0jr32b8lbqa4p1avzr26-mado-timing"
+      "frame-hands=cb5s1vci453x9cfx8h0wp5jzq4bf7rjp-frame-hands"
+      "leverage-desktop=rnsj3nraknhzqfm2rdwxgk937qz1gxha-leverage-desktop-0.0.78"
+      "grok-bot=16b86l39k1d6x2q6yamsqmy5jx1fpfbl-grok-bot-0.75.8"
+      "vesktop=7nn8hdbp2h2jqc0b1jrm57pc09f02c3s-vesktop-1.6.9"
+      "discord=11by481ls4807xn3h0alkbiww5ygv6y0-discord"
+      "czkawka-scaled=bvb869603rf95ny2ym0nlix0finy3sin-czkawka-scaled"
+      "Pinta=phxq44mlsqbkc1vwk2n3bzgizjdj950r-Pinta-3.1.2"
+      "gimp=1ayd4mx59c4np3licxbbpyagqic4vjsn-gimp-3.2.6"
+      "cmus-2.12.0=ndk0m6gfzcmvqjzv56w70al3qpgzyfs9-cmus-2.12.0"
+      "btop=q0i7yk1h16flzzq5nwai4qd1hs8vdy6w-btop-1.4.8"
+      "nyxt=n5s3xz5x9f8i6fgfy9jimxr839f2f24x-nyxt-5.0.0-pre-release-2"
+      "librewolf-bin=50dzb6fgl6avbzmd8xanjgk9p0pnbmnk-librewolf-bin-154.0-2"
+      "bolo=0w1p688sy6k49nqcg0v9ic83zy1fsmkn-bolo-0.1.0"
+      "blueman=1n198g5gcci1lj4q43l77dl4fw77igl8-blueman-2.4.6"
+      "bluetuith=3lc9yi6xxz8nvn4fs55pzwsf3y0hl2ji-bluetuith-0.2.7"
+      "podman=rashsxzaaifrhsdfv1akilxdxvzdrcgp-podman-6.1.4"
+      "docker=i28q1cl3nxv0zlhgfzdzi049h2qjlcb6-docker"
+      "passt=zq19n69wll0plckn4r5agngmck9x20bb-passt-2026_07_16.090d739"
+      "netavark=isjbrvgi29x8db9bgxyjni0kb0phf052-netavark-2.1.0"
+      "aardvark-dns=nw4ak5gz1lsm5i5bv6banpm773w2ihlg-aardvark-dns-2.1.0"
+      "fuse-overlayfs=z7bcwmpm826kyijxp1hs4ygklnm4jcj9-fuse-overlayfs-1.18"
+      "wget=8mlz9z6dc8dnnyfajqk4gndigxf8j5p1-wget-1.25.0"
+      "unzip=fl6ffqm8pxv0cdmm4gx0d7vk3njd4dbc-unzip-6.0"
+      "tree=b6ccy2dfzpbqqal5qlbbkr5v7phbas4m-tree-2.3.2"
+      "psmisc=pkzplm1h8v2m13v7nmaz68q7dvgxi80b-psmisc-23.7"
+      "lm-sensors=y8pi0sb93wzmnadj4svka8m9rk8p8asi-lm-sensors-3.6.2-bin"
+      "fzf=s6acwnf1xb7zfgdbi1x9y1dc7jizcy1d-fzf-0.75.0"
+      "gnused=x275j18p7dx6kv7vfj45saapbhbljia4-gnused-4.10"
+      "strictix=s8bdldcanqshan3cpi8aaqq6l0af6cff-strictix-static-x86_64-unknown-linux-musl-0.1.0"
+      "statix=nfw320sj9qm5g2pms5pnzng1lg8700r3-statix-0.5.8-unstable-2026-07-17"
+      "bluez-tools=gj78g1wb9f67c1wgi6342gcxf3sd59br-bluez-tools-0-unstable-2020-10-24"
+      "rsync=2zxs4qj22xcdnp4nbf5mqxwq7iq1c6r3-rsync-3.5.0"
+      "bind=awp5hs2sy3dw9g9gipb7jj2x5czb8za0-bind-9.20.30"
+      "fuse=wvxq13lcabjmz3zcqvv19i343b1sabxg-fuse-3.18.2-bin"
+      "strace=kig9ni2ybdpw927lb7j908bbni1cwq1a-strace-7.3"
+      "bc=yfn9iq13xx5kqr7dhrjz3x929qfvn385-bc-1.08.2"
+      "file=kfsjrlmpvyxha1xfpkl9w38zykkz194a-file-5.48"
+      "hostname-debian=n327xnampskxk86nadhrgcxl0ab8hbcw-hostname-debian-3.25"
+      "networkmanager=19m5qzcwm8k68lpnv359x3m887crn7qd-networkmanager-1.58.1"
+      "wpa_supplicant=drzhj205r8phqrzp3782znh7gq4sddna-wpa_supplicant-2.12"
+      "cronie=mmk3dccx00darsprsc09g4cw2a09crmm-cronie-1.7.2"
+      "curl=qmjllrv5znaiy0bfj63160rxc8qs8nxl-curl-8.23.0-bin"
+      "iputils=3i5qnvhsy1ncg0x4dgzw05il16r2r6ff-iputils-20250605"
+      "vim=a7if9q1yf5jf2sp8id3filg00hhaj9s8-vim-9.2.1252"
+      "rush=madbgibax43f3smvchs3mmw00ff21whh-rush-0.2.0"
+      "ash=xy0fxh1ir1s22kclmrcfavvfaisz3l9d-ash-0.1.0"
+      "bash-interactive-5.3p20=lfm00fnq66xfgbn099vqckabyl5jllz6-bash-interactive-5.3p20")
     (list 'etc-file "profile.d/luinos-path.sh" 420 "# LuinOS unified PATH and store environment
+export LUIN_STORE_ROOT=\"${LUIN_STORE_ROOT:-/luin}\"
 export LUIN_SYS_STORE=\"${LUIN_SYS_STORE:-/var/lib/luin}\"
-if [ -d /var/lib/luin/lib ] && [ -z \"${LUIN_LIB:-}\" ]; then
-  export LUIN_LIB=/var/lib/luin/lib
+export SSL_CERT_FILE=\"${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}\"
+if [ -d /usr/share/luin/lib ] && [ -z \"${LUIN_LIB:-}\" ]; then
+  export LUIN_LIB=/usr/share/luin/lib
 fi
 
 _luinos_prepend_path() {
@@ -305,17 +304,13 @@ _luinos_append_path() {
   esac
 }
 
-# Fallback system paths
 for _d in /usr/local/bin /usr/bin /bin; do
   [ -d \"$_d\" ] && _luinos_append_path \"$_d\"
 done
-# Transition Nix sw path if mounted
 [ -d /run/current-system/sw/bin ] && _luinos_append_path /run/current-system/sw/bin
 
-# Prepend in reverse priority so highest-priority dirs end up first:
-# 1) user local bins, 2) /run/wrappers/bin (SUID), 3) /var/lib/luin/bin, 4) /etc/luinos/bin
 _luinos_prepend_path /etc/luinos/bin
-_luinos_prepend_path /var/lib/luin/bin
+_luinos_prepend_path /luin/profiles/system/bin
 _luinos_prepend_path /run/wrappers/bin
 _luinos_prepend_path \"$HOME/.local/share/python/bin\"
 _luinos_prepend_path \"$HOME/.local/state/luin/current/bin\"
@@ -324,38 +319,4 @@ _luinos_prepend_path \"$HOME/.local/bin\"
 export PATH
 unset -f _luinos_prepend_path _luinos_append_path
 unset _d
-")
-    (list 'etc-file "luinos/bin/luinos-stage-pkgs" 493 "#!/bin/sh
-# Stage packages from /etc/luinos/packages-catalog.tsv into /btrfs/@luin/pkgs/
-# Usage: luinos-stage-pkgs [A|B|C|D|all] [sys_store=/btrfs/@luin] [catalog=/etc/luinos/packages-catalog.tsv]
-set -eu
-want=\"${1:-B}\"
-store=\"${2:-/btrfs/@luin}\"
-catalog=\"${3:-/etc/luinos/packages-catalog.tsv}\"
-[ -r \"$catalog\" ] || { echo \"luinos-stage-pkgs: missing catalog $catalog\" >&2; exit 1; }
-ok=0; skip=0; fail=0
-while IFS=\"$(printf '\\t')\" read -r pkg bucket strat drv src; do
-  case \"$pkg\" in \"\"|\"#\"*) continue ;; esac
-  if [ \"$want\" != \"all\" ] && [ \"$bucket\" != \"$want\" ]; then
-    continue
-  fi
-  case \"$strat\" in
-    retire|inline-script)
-      skip=$((skip + 1))
-      continue
-      ;;
-  esac
-  if [ ! -d \"$src\" ]; then
-    echo \"luinos-stage-pkgs: missing source $src ($pkg)\" >&2
-    fail=$((fail + 1))
-    continue
-  fi
-  if luin pkg-import-nix \"$src\" \"$pkg\" \"$store\"; then
-    ok=$((ok + 1))
-  else
-    fail=$((fail + 1))
-  fi
-done < \"$catalog\"
-printf 'luinos-stage-pkgs: bucket=%s store=%s imported=%d skipped=%d failed=%d\\n' \"$want\" \"$store\" \"$ok\" \"$skip\" \"$fail\"
-[ \"$fail\" -eq 0 ]
 ")))

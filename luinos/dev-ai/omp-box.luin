@@ -388,7 +388,7 @@
       ,(str
       "#!/bin/bash\n"
       "set -euo pipefail\n"
-      "export PATH=/var/lib/luin/bin:/etc/luinos/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/etc/luinos/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "while :; do\n"
       "  if ssh -q -p 22422 -i /home/y0usaf/.local/state/omp-box/ssh-key        -o LogLevel=ERROR -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no        -o BatchMode=yes -o ConnectTimeout=1 -o ServerAliveInterval=2 -o ServerAliveCountMax=1 y0usaf@127.0.0.1        test -e /run/omp-box/ready 2>/dev/null; then\n"
       "    if omp-box reconcile; then\n"
@@ -405,10 +405,10 @@
       ,(str
       "#!/bin/bash\n"
       "set -euo pipefail\n"
-      "export PATH=/var/lib/luin/bin:/etc/luinos/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/etc/luinos/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "trap 'echo \"omp-box-seed: failed at line $LINENO: $BASH_COMMAND\" >&2' ERR\n"
       "dir=/home/y0usaf/.local/state/omp-box/seed\n"
-      "src=/var/lib/luin/pkgs/omp-box-seed\n"
+      "src=/luin/profiles/system/pkgs/omp-box-seed\n"
       "mkdir -p \"$dir\"\n"
       "if [ -d \"$src\" ]; then\n"
       "  gen=$(basename \"$(readlink -f \"$src\")\")\n"
@@ -433,9 +433,9 @@
       ,(str
       "#!/bin/bash\n"
       "set -Eeuo pipefail\n"
-      "export PATH=/var/lib/luin/bin:/etc/luinos/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/etc/luinos/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "status=/home/y0usaf/.local/state/omp-box/status.json\n"
-      "runner=/var/lib/luin/pkgs/omp-box-runner\n"
+      "runner=/luin/profiles/system/pkgs/omp-box-runner\n"
       "boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)\n"
       "limit=3\n"
       "qemu=\n"
@@ -698,7 +698,7 @@
       "exec 3> >(exec tee -a /home/y0usaf/.local/state/omp-box/box.log /home/y0usaf/.local/state/omp-box/qemu.err >&2)\n"
       "tee=$!\n"
       "started=$(date +%s)\n"
-      "/var/lib/luin/pkgs/omp-box-runner/bin/microvm-run </dev/null >/home/y0usaf/.local/state/omp-box/console.log 2>&3 &\n"
+      "/luin/profiles/system/pkgs/omp-box-runner/bin/microvm-run </dev/null >/home/y0usaf/.local/state/omp-box/console.log 2>&3 &\n"
       "qemu=$!\n"
       "\n"
       "up=0\n"
@@ -747,7 +747,7 @@
     (user-service "omp-box-proxy" "y0usaf" 1001 100 "/home/y0usaf"
       "/etc/luinos/bin/omp-gateway-proxy")
     (after "omp-box-proxy" "persist-binds" "xdg-runtime-dir" "auth-router")
-    (cell-env "omp-box-proxy" "CREST_AUTH=/var/lib/luin/bin/crest-auth")
+    (cell-env "omp-box-proxy" "CREST_AUTH=/luin/profiles/system/bin/crest-auth")
     (cell-env "omp-box-proxy" "AUTH_ROUTER_SOCKET=/run/user/1001/auth-router-restricted.sock")
     (cell-cgroup "omp-box-proxy" "user" "" "" "" "1024")
 

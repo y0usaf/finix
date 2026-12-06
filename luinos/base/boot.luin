@@ -24,12 +24,10 @@
        "finit.status=off\n"))
 
 (defmfn _boot-default-limine-extra ()
-  (str "/Finix golden\n"
-       "  protocol: linux\n"
-       "  comment: pinned fallback from the running system\n"
-       "  kernel_path: boot():/EFI/finix/kernels/golden/kernel\n"
-       "  cmdline: init=/nix/store/ralz7prz3545kixkfwag61ky42z1j8b9-finix-system/init nvidia-drm.modeset=1 nvidia-drm.fbdev=1 nvidia.NVreg_UsePageAttributeTable=1 nvidia.NVreg_EnableResizableBar=1 nvidia.NVreg_RegistryDwords=RmEnableAggressiveVblank=1 nvidia_modeset.disable_vrr_memclk_switch=1 nvidia.NVreg_TemporaryFilePath=/var/tmp amd_pstate=active mitigations=off console=tty0 panic=30 oops=panic softlockup_panic=1 hung_task_panic=1\n"
-       "  module_path: boot():/EFI/finix/kernels/golden/initrd\n"))
+  (str "/Finix fallback (existing boot slots)\n"
+       "  protocol: efi\n"
+       "  comment: pinned fallback from the existing EFI slot\n"
+       "  path: boot():/EFI/finix/BOOTX64.EFI\n"))
 
 (defmfn _boot-subvol-s1 (du bo subvol mnt)
   (str "mount-blk\tUUID=" du "\t/sysroot" mnt "\tbtrfs\tsubvol=" subvol (if (= bo "") "" (str "," bo)) "\n"))
@@ -74,7 +72,6 @@
             (list "@pictures" "/home/y0usaf/Pictures" (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))
             (list "@dcim" "/home/y0usaf/DCIM" (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))
             (list "@music" "/home/y0usaf/Music" (host-get cfg 'btrfs-opts (_boot-btrfs-opts))))))
-        (nix-opts (host-get cfg 'nix-subvol-opts (str "ro,subvol=@nix," (host-get cfg 'btrfs-opts (_boot-btrfs-opts)) ",nofail")))
         (btrfs-top-opts (host-get cfg 'btrfs-top-opts (str "subvolid=5," (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))))
         (persist-opts (host-get cfg 'persist-subvol-opts (host-get cfg 'btrfs-opts (_boot-btrfs-opts))))
         (home-opts (host-get cfg 'home-subvol-opts (host-get cfg 'btrfs-opts (_boot-btrfs-opts))))
@@ -91,11 +88,10 @@
                 "mount-blk\tUUID=" du "\t/sysroot\tbtrfs\tsubvol=@luinos," bo "\n"
                 "mount-blk\tUUID=" du "\t/sysroot/btrfs\tbtrfs\t" btrfs-top-opts "\n"
                 (if rot-home "btrfs-rotate-home\t/sysroot/btrfs\t@home\t@home-blank\t@home-new\t@home-lastboot\n" "")
-                "mount-blk\tUUID=" du "\t/sysroot/var/lib/luin\tbtrfs\tsubvol=@luin," bo "\n"
+                "mount-blk\tUUID=" du "\t/sysroot/luin\tbtrfs\tsubvol=@luin," bo "\n"
                 "mount-blk\tUUID=" du "\t/sysroot/persist\tbtrfs\tsubvol=@persist" (if (= persist-opts "") "" (str "," persist-opts)) "\n"
                 "mount-blk\tUUID=" du "\t/sysroot/home\tbtrfs\tsubvol=@home" (if (= home-opts "") "" (str "," home-opts)) "\n"
                 (_boot-s1-list du bo subvols)
-                "mount-blk-opt\tUUID=" du "\t/sysroot/nix\tbtrfs\tro,subvol=@nix," bo "\n"
                 "mount-blk\tUUID=" eu "\t/sysroot/boot\tvfat\t" boot-opts "\n"
                 (if (= tmpfs-size "") "" (str "mount-virt\tnone\t/sysroot/tmp\ttmpfs\tmode=1777,size=" tmpfs-size ",nosuid,nodev,strictatime\n"))
                 "stage2\t/init\n"))
@@ -123,9 +119,8 @@
         `((fstab "none" "/tmp" "tmpfs" ,(str "mode=1777,size=" tmpfs-size ",nosuid,nodev,strictatime"))))
       `((fstab "tmpfs" "/run/wrappers" "tmpfs" "nodev,mode=755,size=50%,X-mount.mkdir")
         (fstab "efivarfs" "/sys/firmware/efi/efivars" "efivarfs" "defaults,nofail")
-        (fstab ,(str "UUID=" du) "/nix" "btrfs" ,nix-opts)
         (btrfs-subvol ,du "@luinos" "/" ,bo)
-        (btrfs-subvol ,du "@luin" "/var/lib/luin" ,bo)
+        (luin-store ,du ,bo)
         (btrfs-subvol ,du "" "/btrfs" ,btrfs-top-opts)
         (btrfs-subvol ,du "@persist" "/persist" ,persist-opts)
         (btrfs-subvol ,du "@home" "/home" ,home-opts))
@@ -218,7 +213,7 @@
             (udev-rule "70-i2c" "# allow group i2c and users with a seat use of i2c devices\nACTION==\"add\", KERNEL==\"i2c-[0-9]*\", TAG+=\"uaccess\", GROUP=\"i2c\", MODE=\"660\"")
             (udev-rule "99-bolo-uinput" "KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\""))
           (if with-wol
-            `((udev-rule "99-eno1-wol" "ACTION==\"add\", SUBSYSTEM==\"net\", ATTR{address}==\"58:11:22:b7:f0:29\", RUN+=\"/bin/sh -c 'PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/sbin:/usr/bin:/sbin:/bin ethtool -s $name wol g'\""))
+            `((udev-rule "99-eno1-wol" "ACTION==\"add\", SUBSYSTEM==\"net\", ATTR{address}==\"58:11:22:b7:f0:29\", RUN+=\"/bin/sh -c 'PATH=/luin/profiles/system/bin:/run/current-system/sw/bin:/usr/sbin:/usr/bin:/sbin:/bin ethtool -s $name wol g'\""))
             '())
           `((udev-rule "99-vial"
               ,(str "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{serial}==\"*vial:f64c2b3c*\", MODE=\"0660\", GROUP=\"users\"\n"

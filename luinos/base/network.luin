@@ -2,7 +2,7 @@
 ; Exports (mod-base-network-for cfg) and (mod-base-network).
 
 (defmfn _net-path (cell)
-  (list 'cell-env cell "PATH=/var/lib/luin/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"))
+  (list 'cell-env cell "PATH=/luin/profiles/system/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"))
 
 (defmfn _net-desktop-nftables ()
   "table inet filter
@@ -177,7 +177,7 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIInIo3JhZHnt9L/JFYBy6R8Ig059z/ueGUMuR9/HUefI
         (list 'provides "ssh-keygen" "ssh-keygen")
         (_net-path "ssh-keygen")
 
-        (list 'service-cmd "sshd" "exec sshd -D -f /etc/ssh/sshd_config")
+        (list 'service-cmd "sshd" "exec /luin/profiles/system/bin/sshd -D -f /etc/ssh/sshd_config")
         (list 'cell-keep "sshd")
         (list 'cell-cgroup "sshd" "user" "" "" "" "")
         (list 'cell-backoff "sshd" 250)
@@ -207,7 +207,7 @@ FastConnectable=true
 AutoEnable=true
 ")
           (list 'service-cmd "bluetooth"
-            "for b in /var/lib/luin/pkgs/bluez/libexec/bluetooth/bluetoothd /run/current-system/sw/libexec/bluetooth/bluetoothd /usr/libexec/bluetooth/bluetoothd; do [ -x \"$b\" ] && exec \"$b\" -n -f /etc/bluetooth/main.conf; done; exec bluetoothd -n -f /etc/bluetooth/main.conf")
+            "for b in /luin/profiles/system/pkgs/bluez/libexec/bluetooth/bluetoothd /run/current-system/sw/libexec/bluetooth/bluetoothd /usr/libexec/bluetooth/bluetoothd; do [ -x \"$b\" ] && exec \"$b\" -n -f /etc/bluetooth/main.conf; done; exec bluetoothd -n -f /etc/bluetooth/main.conf")
           (list 'after "bluetooth" "dbus" "udevd" "persist-binds")
           (list 'provides "bluetooth" "bluetooth" "bluetoothd")
           (list 'cell-backoff "bluetooth" 500)
@@ -215,7 +215,7 @@ AutoEnable=true
 
           (list 'etc-file "UPower/UPower.conf" 420 "[UPower]\n")
           (list 'service-cmd "upower"
-            "for b in /var/lib/luin/pkgs/upower/libexec/upowerd /run/current-system/sw/libexec/upowerd /usr/libexec/upowerd; do [ -x \"$b\" ] && exec \"$b\"; done; exec upowerd")
+            "for b in /luin/profiles/system/pkgs/upower/libexec/upowerd /run/current-system/sw/libexec/upowerd /usr/libexec/upowerd; do [ -x \"$b\" ] && exec \"$b\"; done; exec upowerd")
           (list 'after "upower" "dbus" "polkit" "udevd")
           (list 'provides "upower" "upower")
           (list 'cell-backoff "upower" 500)
@@ -229,7 +229,7 @@ modules=*
 modules_load_preference=ondemand
 ")
           (list 'service-cmd "udisks2"
-            "for b in /var/lib/luin/pkgs/udisks2/libexec/udisks2/udisksd /run/current-system/sw/libexec/udisks2/udisksd /usr/libexec/udisks2/udisksd; do [ -x \"$b\" ] && exec \"$b\"; done; exec udisksd")
+            "for b in /luin/profiles/system/pkgs/udisks2/libexec/udisks2/udisksd /run/current-system/sw/libexec/udisks2/udisksd /usr/libexec/udisks2/udisksd; do [ -x \"$b\" ] && exec \"$b\"; done; exec udisksd")
           (list 'after "udisks2" "dbus" "polkit" "udevd")
           (list 'provides "udisks2" "udisks2")
           (list 'cell-backoff "udisks2" 500)

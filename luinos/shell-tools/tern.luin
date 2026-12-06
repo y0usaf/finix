@@ -451,7 +451,7 @@
     (cell-user "tern-authorized-keys" 1001 100 "y0usaf" "")
     (cell-env "tern-authorized-keys" "HOME=/home/y0usaf")
     (cell-env "tern-authorized-keys" "USER=y0usaf")
-    (cell-env "tern-authorized-keys" "PATH=/var/lib/luin/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
+    (cell-env "tern-authorized-keys" "PATH=/luin/profiles/system/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
     (after "tern-authorized-keys" "persist-binds")
 
     ; --- tern-remote user-service ---

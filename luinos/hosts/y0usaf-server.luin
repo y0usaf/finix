@@ -63,7 +63,7 @@ table inet filter {
     (uid 1000)
     (gid 100)
     (home "/home/y0usaf")
-    (shell "/var/lib/luin/bin/bash")
+    (shell "/luin/profiles/system/bin/bash")
     (timezone "America/Toronto")
     (locale "en_US.UTF-8")
     (device-manager "mdevd")
@@ -87,11 +87,11 @@ table inet filter {
     (with-omp-bot-persist false)
     (persist-dirs ("/var/lib/atticd" "/var/lib/btrbk" "/var/lib/forgejo" "/var/lib/postgresql" "/var/lib/tailscale" "/var/lib/wireguard" "/var/log"))
     (extra-users
-      ((user "postgres" 71 71 "/var/lib/postgresql/16" "/var/lib/luin/bin/nologin")
-       (user "forgejo" 993 989 "/var/lib/forgejo" "/var/lib/luin/bin/nologin")
-       (user "dhcpcd" 990 990 "/var/empty" "/var/lib/luin/bin/nologin")
-       (user "mediamtx" 991 991 "/var/empty" "/var/lib/luin/bin/nologin")
-       (user "nginx" 988 988 "/var/empty" "/var/lib/luin/bin/nologin")))
+      ((user "postgres" 71 71 "/var/lib/postgresql/16" "/luin/profiles/system/bin/nologin")
+       (user "forgejo" 993 989 "/var/lib/forgejo" "/luin/profiles/system/bin/nologin")
+       (user "dhcpcd" 990 990 "/var/empty" "/luin/profiles/system/bin/nologin")
+       (user "mediamtx" 991 991 "/var/empty" "/luin/profiles/system/bin/nologin")
+       (user "nginx" 988 988 "/var/empty" "/luin/profiles/system/bin/nologin")))
     (extra-tmpfiles
       ((tmpfile-dir "/var/db/dhcpcd" "0755" 0 0)
        (tmpfile-dir "/var/lib/dhcpcd" "0755" 0 0)))
@@ -107,7 +107,6 @@ table inet filter {
     (btrfs-top-opts "subvolid=5")
     (persist-subvol-opts "compress=zstd,noatime")
     (home-subvol-opts "compress=zstd,noatime")
-    (nix-subvol-opts "ro,subvol=@nix,noatime,nofail")
     (boot-opts "umask=0077,noatime")
     (tmpfs-size "")
     (extra-subvols
@@ -176,7 +175,7 @@ table inet filter {
           "AGENTS.md"))
       '())
     `((user-service "auth-router" "y0usaf" 1000 100 "/home/y0usaf"
-        "/var/lib/luin/bin/auth-router" "daemon"
+        "/luin/profiles/system/bin/auth-router" "daemon"
         "--socket" "/run/user/1000/auth-router.sock"
         "--restricted-socket" "/run/user/1000/auth-router-restricted.sock")
       (after "auth-router" "persist-binds" "xdg-runtime-dir")
@@ -220,14 +219,14 @@ table inet filter {
         (home-file ".config/tern/plugins/omp-bot.path")))
     '((cell-user "omp-board-tokens" 1000 100 "y0usaf" "")
       (user-service "omp-boardd" "y0usaf" 1000 100 "/home/y0usaf"
-        "/var/lib/luin/bin/omp-boardd"
+        "/luin/profiles/system/bin/omp-boardd"
         "--dir" "/home/y0usaf/.local/state/omp-board"
         "--sock" "/run/user/1000/omp-board/board.sock"
         "--tcp" "127.0.0.1:9410"
         "--config" "/home/y0usaf/.local/state/omp-board/tokens.json")
       (after "omp-boardd" "persist-binds" "xdg-runtime-dir" "omp-board-tokens")
       (user-service "omp-bot-auto" "y0usaf" 1000 100 "/home/y0usaf"
-        "/var/lib/luin/bin/omp-bot-auto" "daemon")
+        "/luin/profiles/system/bin/omp-bot-auto" "daemon")
       (after "omp-bot-auto" "persist-binds" "net-lo" "xdg-runtime-dir" "omp-board-tokens")
       (cell-env "omp-bot-auto" "OMP_BOT_STATE=/home/y0usaf/.local/state/omp-bot")
       (cell-env "omp-bot-auto" "OMP_BOARD_TOKEN_FILE=/home/y0usaf/.local/state/omp-board/tokens/omp-bot-auto"))))

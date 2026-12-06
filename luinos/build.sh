@@ -12,7 +12,10 @@ fi
 
 HOST="${1:-y0usaf-desktop}"
 OUT="${2:-$REPO_ROOT/luinos/$HOST}"
-LUINC_BIN="${LUINC_BIN:-/nix/store/hdlc1imcrqhxjiydw2bv4dniwqaqbl8y-luinc-0.2.0/bin/luinc}"
+LUINC_BIN="${LUINC_BIN:-/luin/profiles/system/bin/luinc}"
+if [ ! -x "$LUINC_BIN" ]; then
+  LUINC_BIN=$(command -v luinc 2>/dev/null || echo /luin/pkgs/gbwvdxfyf8n08s86hmqxs63szbkbbmff-luinc-0.2.0/bin/luinc)
+fi
 LUIN_LIB="${LUIN_LIB:-/run/user/1001/agent/luin-overnight/lib}"
 
 SRC="$SCRIPT_DIR/hosts/$HOST.luin"

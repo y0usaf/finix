@@ -23,7 +23,7 @@
       ,(str
       "#!/bin/sh\n"
       "set -eu\n"
-      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "port=9234\n"
       "profile=/home/y0usaf/.local/state/baobot-desktop/chromium\n"
       "log=/home/y0usaf/.local/state/baobot-desktop/chromium.log\n"
@@ -72,7 +72,7 @@
       ,(str
       "#!/bin/sh\n"
       "set -eu\n"
-      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "port=9234\n"
       "profile=/home/y0usaf/.local/state/baobot-desktop/chromium\n"
       "\n"
@@ -95,7 +95,7 @@
 
     ;; baobot-chromium user-service (CDP broker on 127.0.0.1:9233 -> 127.0.0.1:9234)
     (user-service "baobot-chromium" "y0usaf" 1001 100 "/home/y0usaf"
-      "/var/lib/luin/bin/python3" "/etc/luinos/lib/baobot-chromium-broker.py")
+      "/luin/profiles/system/bin/python3" "/etc/luinos/lib/baobot-chromium-broker.py")
     (after "baobot-chromium" "persist-binds" "xdg-runtime-dir")
     (cell-backoff "baobot-chromium" 5000)
     (cell-env "baobot-chromium" "BAOBOT_CHROMIUM_PORT=9233")
@@ -109,7 +109,7 @@
       ,(str
       "#!/bin/sh\n"
       "set -eu\n"
-      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "state_dir=/home/y0usaf/.local/state/mint\n"
       "hb_dir=/home/y0usaf/.local/state/omp-bot/bots/Mint/heartbeat\n"
       "key_path=\"$state_dir/coinbase.json\"\n"
@@ -120,7 +120,7 @@
       "  sleep 10 &\n"
       "  wait $! || exit 0\n"
       "done\n"
-      "exec /var/lib/luin/bin/mint-execd\n"))
+      "exec /luin/profiles/system/bin/mint-execd\n"))
     (user-service "mint-execd" "y0usaf" 1001 100 "/home/y0usaf"
       "/etc/luinos/bin/mint-execd-launch")
     (after "mint-execd" "persist-binds" "xdg-runtime-dir" "auth-router")
@@ -131,7 +131,7 @@
     (cell-env "mint-execd" "MINT_HEARTBEAT_DIR=/home/y0usaf/.local/state/omp-bot/bots/Mint/heartbeat")
     (cell-env "mint-execd" "MINT_LISTEN=127.0.0.1:9402")
     (cell-env "mint-execd" "MINT_CTL_SOCKET=/run/user/1001/mint-execd.sock")
-    (cell-env "mint-execd" "MINT_ATOP_CMD=/var/lib/luin/bin/atop")
+    (cell-env "mint-execd" "MINT_ATOP_CMD=/luin/profiles/system/bin/atop")
     (cell-env "mint-execd" "AUTH_ROUTER_SOCKET=/run/user/1001/auth-router.sock")
 
     ;; Optional Nix transition Attic cache push hook (cache-push.nix)
@@ -141,4 +141,4 @@
       "set -u\n"
       "[ -r /root/.config/attic/config.toml ] || exit 0\n"
       "[ -r /root/.config/attic/token ] || exit 0\n"
-      "/var/lib/luin/bin/attic push cache $OUT_PATHS || echo \"attic-cache-push: push failed\" >&2\n"))))
+      "/luin/profiles/system/bin/attic push cache $OUT_PATHS || echo \"attic-cache-push: push failed\" >&2\n"))))

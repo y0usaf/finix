@@ -62,7 +62,7 @@
     (uid 1001)
     (gid 100)
     (home "/home/y0usaf")
-    (shell "/var/lib/luin/bin/rush")
+    (shell "/luin/profiles/system/bin/rush")
     (timezone "America/Toronto")
     (locale "en_US.UTF-8")
     (device-manager "udevd")

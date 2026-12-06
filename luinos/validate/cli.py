@@ -26,14 +26,21 @@ def format_table(report: dict) -> str:
         lines.append(f"Live /run/current-system cross-check [{status}]: " + ", ".join(parts))
 
     pkg_meta = report["categories"]["packages"].get("meta", {})
+    nd_meta = report["categories"].get("nix-deps", {}).get("meta", {})
     if pkg_meta:
         lines.append(
             f"Packages closure: {pkg_meta.get('finix_system_packages', 0)} systemPackages, "
-            f"{pkg_meta.get('closure_store_paths', 0)} runtime store paths "
+            f"{pkg_meta.get('closure_store_paths', 0)} Finix store paths "
             f"({pkg_meta.get('closure_unique_names', 0)} unique names, src={pkg_meta.get('closure_source')}) | "
-            f"LuinOS strategies: {pkg_meta.get('strategies', {})}"
+            f"LuinOS store-profile: {pkg_meta.get('luinos_catalog_entries', 0)} roots ({pkg_meta.get('strategies', {})})"
         )
-
+    if nd_meta:
+        lines.append(
+            f"Pure /luin store: profile={nd_meta.get('profile_name', '-')} "
+            f"closure={nd_meta.get('luin_closure_paths', 0)} paths, "
+            f"spot-checked={nd_meta.get('spot_checked_files', 0)} files "
+            f"({nd_meta.get('spot_checked_pkgs', 0)} pkgs, 0 /nix/store hits)"
+        )
     hdr = f"{'Category':<14} {'Exact':>6} {'Seman':>6} {'Miss':>6} {'Extra':>6} {'Mism':>6} {'Allow':>6} {'Unexp':>6}"
     sep = "-" * len(hdr)
     lines.extend(["", hdr, sep])

@@ -11,7 +11,7 @@
       ,(str
       "case \":$PATH:\" in *\":/etc/luinos/omp-bot-guards:\"*) ;; *) PATH=\"/etc/luinos/omp-bot-guards:$PATH\"; export PATH ;; esac\n"
       ": \"${OMP_BIN:=/etc/luinos/bin/omp-bot-omp}\"\n"
-      ": \"${OMP_HELPER_BIN:=/var/lib/luin/bin/omp}\"\n"
+      ": \"${OMP_HELPER_BIN:=/luin/profiles/system/bin/omp}\"\n"
       ": \"${OMP_GOLDFISH_EXT:=/home/y0usaf/.omp/agent/ext/goldfish/goldfish.ts}\"\n"
       "export OMP_HELPER_BIN OMP_GOLDFISH_EXT\n"
       ": \"${OMP_BOT_EXTENSION:=/home/y0usaf/.omp/agent/ext/crest-auth.ts}\"\n"
@@ -21,7 +21,7 @@
       ": \"${OMP_BOT_PERSIST:=/etc/luinos/bin/omp-bot-persist}\"\n"
       ": \"${OMP_BOT_MODEL:=antigravity-cli/gemini-4-neon}\"\n"))
     (home-file ".config/tern/plugins/omp-bot.path" 420
-      "/var/lib/luin/pkgs/omp-bot/tern\n")
+      "/luin/profiles/system/pkgs/omp-bot/tern\n")
 
     ;; Roster looks & all 20 pokeball SVGs (modules/dev/ai/omp-bot/)
     (home-file-from ".config/omp-bot/looks.json" 420
@@ -46,14 +46,14 @@
       "fi\n"
       "[ \"${OMP_BOT_NAME-}\" != Lloyd ] || set -- \"$@\" -e /home/y0usaf/.omp/agent/ext/ask-inbox.ts\n"
       "if [ \"${OMP_BOT_NAME-}\" = Lloyd ]; then\n"
-      "  exec /var/lib/luin/bin/omp \"$@\" --config /etc/luinos/omp-bot/lloyd-advisor.yml\n"
+      "  exec /luin/profiles/system/bin/omp \"$@\" --config /etc/luinos/omp-bot/lloyd-advisor.yml\n"
       "fi\n"
-      "exec /var/lib/luin/bin/omp \"$@\"\n"))
+      "exec /luin/profiles/system/bin/omp \"$@\"\n"))
     (etc-file "luinos/bin/omp-bot-persist" 493
       ,(str
       "#!/bin/bash\n"
       "set -euo pipefail\n"
-      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "usage=\"usage: omp-bot-persist mount|purge PATH...\"\n"
       "[ $# -ge 2 ] || { echo \"$usage\" >&2; exit 2; }\n"
       "cmd=$1\n"
@@ -91,7 +91,7 @@
       ,(str
       "#!/bin/sh\n"
       "set -eu\n"
-      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "umask 077\n"
       "state=/home/y0usaf/.local/state/omp-board\n"
       "install -d -m 700 \"$state\" \"$state/tokens\"\n"
@@ -137,12 +137,12 @@
     (cell-env "omp-board-tokens" "HOME=/home/y0usaf")
     (cell-env "omp-board-tokens" "USER=y0usaf")
     (cell-env "omp-board-tokens" "LOGNAME=y0usaf")
-    (cell-env "omp-board-tokens" "PATH=/var/lib/luin/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
+    (cell-env "omp-board-tokens" "PATH=/luin/profiles/system/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
     (after "omp-board-tokens" "persist-binds")
 
     ;; Universal coordination board daemon (user-service)
     (user-service "omp-boardd" "y0usaf" 1001 100 "/home/y0usaf"
-      "/var/lib/luin/bin/omp-boardd"
+      "/luin/profiles/system/bin/omp-boardd"
       "--dir" "/home/y0usaf/.local/state/omp-board"
       "--sock" "/run/user/1001/omp-board/board.sock"
       "--tcp" "127.0.0.1:9410"
@@ -151,7 +151,7 @@
 
     ;; Bot scheduler daemon (user-service)
     (user-service "omp-bot-auto" "y0usaf" 1001 100 "/home/y0usaf"
-      "/var/lib/luin/bin/omp-bot-auto" "daemon")
+      "/luin/profiles/system/bin/omp-bot-auto" "daemon")
     (after "omp-bot-auto" "persist-binds" "net-lo" "xdg-runtime-dir" "omp-board-tokens")
     (cell-env "omp-bot-auto" "OMP_BOT_STATE=/home/y0usaf/.local/state/omp-bot")
     (cell-env "omp-bot-auto" "OMP_BOARD_TOKEN_FILE=/home/y0usaf/.local/state/omp-board/tokens/omp-bot-auto")))

@@ -161,6 +161,33 @@ def _parse_packages_catalog(text: str) -> list[dict[str, Any]]:
     return pkgs
 
 
+def _parse_store_profiles(text: str) -> dict[str, list[dict[str, Any]]]:
+    profiles: dict[str, list[dict[str, Any]]] = {}
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        parts = ln.split("\t")
+        if len(parts) < 2:
+            continue
+        prof, spec = parts[0].strip(), parts[1].strip()
+        if "=" in spec:
+            label, bn = spec.split("=", 1)
+        else:
+            bn = spec.rstrip("/").split("/")[-1]
+            label = re.sub(r"^[0-9a-z]{32}-", "", bn)
+        drv_name = re.sub(r"^[0-9a-z]{32}-", "", bn)
+        profiles.setdefault(prof, []).append({
+            "name": label,
+            "bucket": "S",
+            "strategy": "luin-store",
+            "drv_name": drv_name,
+            "store_basename": bn,
+            "store_path": f"/luin/pkgs/{bn}",
+        })
+    return profiles
+
+
 def _parse_kv_conf(text: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for ln in text.splitlines():
@@ -338,7 +365,11 @@ def extract_luinos_host(host: str, bin_path: Path | None = None, data_check: boo
                 if uname in g["members"] and gname != u["group"]
             )
 
-        packages = _parse_packages_catalog(_etc_text("luinos/packages-catalog.tsv"))
+        store_profiles = _parse_store_profiles(_etc_text("luinos/store-profiles.list"))
+        if store_profiles.get("system"):
+            packages = store_profiles["system"]
+        else:
+            packages = _parse_packages_catalog(_etc_text("luinos/packages-catalog.tsv"))
 
         boot_conf = _parse_kv_conf(_etc_text("luinos/boot.conf"))
         kernel_params = [ln.strip() for ln in _etc_text("luinos/kernel.params").splitlines() if ln.strip()]
@@ -411,6 +442,7 @@ def extract_luinos_host(host: str, bin_path: Path | None = None, data_check: boo
                 "locale": locale,
             },
             "packages": packages,
+            "store_profiles": store_profiles,
             "services": cells,
             "etc": etc_tree,
             "home": home_tree,

@@ -77,8 +77,8 @@
     (home-file-gen ,(str dir "/mcp.json") 420
       (json out (obj
         ("mcpServers" (obj
-          ("donsetch" (obj ("command" "/var/lib/luin/bin/donsetch") ("args" (arr "mcp"))))
-          ("jev" (obj ("command" "/var/lib/luin/bin/node") ("args" (arr "/etc/luinos/bin/jev-mcp.mjs")))))))))))
+          ("donsetch" (obj ("command" "/luin/profiles/system/bin/donsetch") ("args" (arr "mcp"))))
+          ("jev" (obj ("command" "/luin/profiles/system/bin/node") ("args" (arr "/etc/luinos/bin/jev-mcp.mjs")))))))))))
 
 (defmfn mod-agents ()
   (append
@@ -101,22 +101,22 @@
 
       ;; Wrapped CLI helpers & MCP servers (/etc/luinos/bin/*)
       (etc-file "luinos/bin/claude-wrapped" 493
-        "#!/bin/sh\nexec /var/lib/luin/bin/claude-code --effort max \"$@\"\n")
+        "#!/bin/sh\nexec /luin/profiles/system/bin/claude-code --effort max \"$@\"\n")
       (etc-file "luinos/bin/autolith-wrapped" 493
-        "#!/bin/sh\nexec /var/lib/luin/bin/autolith --permissions full \"$@\"\n")
+        "#!/bin/sh\nexec /luin/profiles/system/bin/autolith --permissions full \"$@\"\n")
       (etc-file "luinos/bin/donsetch-login" 493
         ,(str
       "#!/bin/sh\n"
       "set -eu\n"
       "profile=\"${XDG_CACHE_HOME:-$HOME/.cache}/donsetch/ghost-profile\"\n"
-      "/var/lib/luin/bin/donsetch stop || true\n"
+      "/luin/profiles/system/bin/donsetch stop || true\n"
       "mkdir -p \"$profile\"\n"
-      "exec /var/lib/luin/bin/ungoogled-chromium   --user-data-dir=\"$profile\"   --no-first-run   --no-default-browser-check   \"$@\"\n"))
+      "exec /luin/profiles/system/bin/ungoogled-chromium   --user-data-dir=\"$profile\"   --no-first-run   --no-default-browser-check   \"$@\"\n"))
       (etc-file "luinos/bin/paseo-server-start" 493
         ,(str
       "#!/bin/sh\n"
       "set -eu\n"
-      "export PATH=\"/var/lib/luin/bin:/etc/luinos/bin:/run/wrappers/bin:/run/current-system/sw/bin:/home/y0usaf/.nix-profile/bin:/usr/local/bin:/usr/bin:/bin:$PATH\"\n"
+      "export PATH=\"/luin/profiles/system/bin:/etc/luinos/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:$PATH\"\n"
       "for f in /home/y0usaf/Tokens/AI_GATEWAY_API_KEY.txt; do\n"
       "  [ -r \"$f\" ] || continue\n"
       "  name=$(basename \"$f\")\n"
@@ -124,7 +124,7 @@
       "  name=$(printf '%s' \"$name\" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9_' '_')\n"
       "  export \"$name\"=\"$(cat \"$f\")\"\n"
       "done\n"
-      "exec /var/lib/luin/bin/paseo-server\n"))
+      "exec /luin/profiles/system/bin/paseo-server\n"))
       (etc-file "luinos/bin/jev-mcp.mjs" 493
         ,(str
       "#!/usr/bin/env node\n"
@@ -531,10 +531,10 @@
           ("hideThinkingBlock" true)
           ("options" (obj ("skills_paths" (arr "./.codex/skills" "./.claude/skills"))))
           ("packages" (arr
-            "/var/lib/luin/pkgs/pi-chronobreak"
-            "/var/lib/luin/pkgs/pi-rlm"
-            "/var/lib/luin/pkgs/pi-ampersand"
-            "/var/lib/luin/pkgs/pi-donsetch"))
+            "/luin/profiles/system/pkgs/pi-chronobreak"
+            "/luin/profiles/system/pkgs/pi-rlm"
+            "/luin/profiles/system/pkgs/pi-ampersand"
+            "/luin/profiles/system/pkgs/pi-donsetch"))
           ("quietStartup" true)
           ("showHardwareCursor" true)
           ("steeringMode" "one-at-a-time")
@@ -595,7 +595,7 @@
 
       ;; auth-router credential & routing daemon (user-service)
       (user-service "auth-router" "y0usaf" 1001 100 "/home/y0usaf"
-        "/var/lib/luin/bin/auth-router" "daemon"
+        "/luin/profiles/system/bin/auth-router" "daemon"
         "--socket" "/run/user/1001/auth-router.sock"
         "--restricted-socket" "/run/user/1001/auth-router-restricted.sock")
       (after "auth-router" "persist-binds" "xdg-runtime-dir")

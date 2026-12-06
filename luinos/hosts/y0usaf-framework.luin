@@ -67,7 +67,7 @@ table inet filter {
     (uid 1000)
     (gid 100)
     (home "/home/y0usaf")
-    (shell "/var/lib/luin/bin/rush")
+    (shell "/luin/profiles/system/bin/rush")
     (timezone "America/Toronto")
     (locale "en_US.UTF-8")
     (device-manager "udevd")
@@ -88,7 +88,7 @@ table inet filter {
     (home-blank-dirs ".local/share/Steam dev")
     (with-user-persist true)
     (with-omp-bot-persist true)
-    (persist-dirs ("/root" "/var/lib/NetworkManager" "/var/lib/bluetooth" "/var/lib/docker" "/var/lib/manzil" "/var/lib/nixos" "/var/lib/systemd/coredump" "/var/lib/tailscale" "/var/log"))
+    (persist-dirs ("/root" "/var/lib/NetworkManager" "/var/lib/bluetooth" "/var/lib/docker" "/var/lib/manzil" "/var/lib/systemd/coredump" "/var/lib/tailscale" "/var/log"))
     (extra-sysctls
       ((sysctl "net.ipv4.conf.all.forwarding" "1")
        (sysctl "net.ipv4.conf.default.forwarding" "1")))

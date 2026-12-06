@@ -550,9 +550,9 @@
     ;; 2. Clair Obscur: Expedition 33 (AppID 1903340, UE5 — expedition33.nix)
     ;; -----------------------------------------------------------------------
     (home-file-from ".local/share/Steam/steamapps/common/Expedition 33/Sandfall/Binaries/Win64/ClairObscurFix.asi" 420
-      "/nix/store/l5qa9s4vhj36nnnsk8jjng9syr5xjbhg-source/ClairObscurFix.asi")
+      "/luin/pkgs/l5qa9s4vhj36nnnsk8jjng9syr5xjbhg-source/ClairObscurFix.asi")
     (home-file-from ".local/share/Steam/steamapps/common/Expedition 33/Sandfall/Binaries/Win64/dsound.dll" 420
-      "/nix/store/l5qa9s4vhj36nnnsk8jjng9syr5xjbhg-source/dsound.dll")
+      "/luin/pkgs/l5qa9s4vhj36nnnsk8jjng9syr5xjbhg-source/dsound.dll")
 
     (home-file-gen ".local/share/Steam/steamapps/common/Expedition 33/Sandfall/Binaries/Win64/ClairObscurFix.ini" 420
       (ini out
@@ -769,7 +769,7 @@
         (obj
           ("enabledMods" null)
           ("gameDirectory" "/home/y0usaf/.local/share/Steam/steamapps/common/Persona 4 Golden")
-          ("payload" "/nix/store/wyislz4qaaqbylvwdf86cq4il3chjhm5-p4g-cep-13.99.4-reloaded-1.30.3")
+          ("payload" "/luin/pkgs/wyislz4qaaqbylvwdf86cq4il3chjhm5-p4g-cep-13.99.4-reloaded-1.30.3")
           ("prefixDirectory" "/home/y0usaf/.local/share/Steam/steamapps/compatdata/1113000/pfx")
           ("stateDirectory" "/home/y0usaf/Games/P4G-CEP")
           ("steamDirectory" "/home/y0usaf/.local/share/Steam"))))
@@ -784,22 +784,22 @@
     ;; 5. Balatro (AppID 2379780, Lovely + 8 mods — modules/gaming/balatro.nix)
     ;; -----------------------------------------------------------------------
     (home-file-from ".local/share/Steam/steamapps/common/Balatro/version.dll" 420
-      "/nix/store/m5s8dq731i38l45np7cdrl84h78lc8pw-source/version.dll")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Aura" "/nix/store/pg68l8s91ghac9i92zyv5wb3rn4g85nx-source")
+      "/luin/pkgs/m5s8dq731i38l45np7cdrl84h78lc8pw-source/version.dll")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Aura" "/luin/pkgs/pg68l8s91ghac9i92zyv5wb3rn4g85nx-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Aura" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Aura")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/BalatroMultiplayer" "/nix/store/hnvxfd84v603qp3cqzw6pzz3c8zyhn44-source")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/BalatroMultiplayer" "/luin/pkgs/hnvxfd84v603qp3cqzw6pzz3c8zyhn44-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/BalatroMultiplayer" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/BalatroMultiplayer")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/CardSleeves" "/nix/store/vmkkhcyx6s01igd5ljx6dvh7h2i213ks-source")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/CardSleeves" "/luin/pkgs/vmkkhcyx6s01igd5ljx6dvh7h2i213ks-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/CardSleeves" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/CardSleeves")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/JokerDisplay-1.8.4.1" "/nix/store/80d0d7566lsdmj51wsfdnssrrlc69mjf-source")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/JokerDisplay-1.8.4.1" "/luin/pkgs/80d0d7566lsdmj51wsfdnssrrlc69mjf-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/JokerDisplay-1.8.4.1" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/JokerDisplay-1.8.4.1")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Pokermon" "/nix/store/k24jgwhzz03l5v5qhqp762q1im2ma5vl-source")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Pokermon" "/luin/pkgs/k24jgwhzz03l5v5qhqp762q1im2ma5vl-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Pokermon" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Pokermon")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/StickersAlwaysShown" "/nix/store/3w30lkx7iwlh2ddl61ixhkpiba6cm1zx-source")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/StickersAlwaysShown" "/luin/pkgs/3w30lkx7iwlh2ddl61ixhkpiba6cm1zx-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/StickersAlwaysShown" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/StickersAlwaysShown")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Talisman" "/nix/store/h5dd7jg8izw8y9ax1gjkm2f3h1ky6j4j-source")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Talisman" "/luin/pkgs/h5dd7jg8izw8y9ax1gjkm2f3h1ky6j4j-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Talisman" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/Talisman")
-    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/smods" "/nix/store/5d08mpb3rl05rsslzk638gazpx5p5via-source")
+    (symlink "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/smods" "/luin/pkgs/5d08mpb3rl05rsslzk638gazpx5p5via-source")
     (home-link ".local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/smods" "home/.local/share/Steam/steamapps/compatdata/2379780/pfx/drive_c/users/steamuser/AppData/Roaming/Balatro/Mods/smods")
 
     ;; -----------------------------------------------------------------------
@@ -815,13 +815,13 @@
     ;; 7. ELDEN RING Seamless Co-op v1.9.8 (modules/gaming/elden-ring.nix)
     ;; -----------------------------------------------------------------------
     (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/ersc_launcher.exe" 493
-      "/nix/store/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/ersc_launcher.exe")
+      "/luin/pkgs/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/ersc_launcher.exe")
     (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/ersc.dll" 420
-      "/nix/store/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/SeamlessCoop/ersc.dll")
+      "/luin/pkgs/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/SeamlessCoop/ersc.dll")
     (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/crashpad/crashpad_handler.exe" 493
-      "/nix/store/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/SeamlessCoop/crashpad/crashpad_handler.exe")
+      "/luin/pkgs/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/SeamlessCoop/crashpad/crashpad_handler.exe")
     (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/locale/english.json" 420
-      "/nix/store/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/SeamlessCoop/locale/english.json")
+      "/luin/pkgs/p9cm2kn2d0awvrkv74fwfhggd74l9ws9-source/SeamlessCoop/locale/english.json")
 
     (home-file-gen ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/ersc_settings.ini" 420
       (ini out

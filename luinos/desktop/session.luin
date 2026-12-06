@@ -94,7 +94,7 @@
             "  *) echo \"usage: cursor-apply <light|dark>\" >&2; exit 1 ;;\n"
             "esac\n"
             "target=\"\"\n"
-            "for dir in /var/lib/luin/share/icons /run/current-system/sw/share/icons; do\n"
+            "for dir in /luin/profiles/system/share/icons /run/current-system/sw/share/icons; do\n"
             "  if [ -d \"$dir/$theme\" ]; then\n"
             "    target=\"$dir/$theme\"\n"
             "    break\n"
@@ -160,14 +160,14 @@
             "            (list (launch \"/etc/luinos/bin/night-light-toggle\")))))\n"))
 
     (user-service "darkman" "y0usaf" 1001 100 "/home/y0usaf"
-      "/etc/luinos/bin/wait-session-bus" "/var/lib/luin/bin/darkman" "run")
+      "/etc/luinos/bin/wait-session-bus" "/luin/profiles/system/bin/darkman" "run")
     (cell-env "darkman" "XDG_CONFIG_DIRS=/etc/xdg")
     (cell-env "darkman" "XDG_DATA_DIRS=/etc/luinos/darkman-scripts")
     (cell-env "darkman" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus")
     (after "darkman" "persist-binds" "xdg-runtime-dir")
 
     (user-service "gammastep" "y0usaf" 1001 100 "/home/y0usaf"
-      "/etc/luinos/bin/wait-for-wayland" "/var/lib/luin/bin/gammastep"
+      "/etc/luinos/bin/wait-for-wayland" "/luin/profiles/system/bin/gammastep"
       "-m" "wayland" "-l" "43.65:-79.38" "-t" "6500:3400" "-v")
     (cell-env "gammastep" "WAYLAND_DISPLAY=tomoe-0")
     (cell-backoff "gammastep" 10000)

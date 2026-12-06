@@ -3,7 +3,7 @@
 ; modules/server/{attic,forgejo,mediamtx,syncthing,packages}.nix.
 
 (defmfn _srv-path (cell)
-  (list 'cell-env cell "PATH=/var/lib/luin/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"))
+  (list 'cell-env cell "PATH=/luin/profiles/system/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"))
 
 (defmfn mod-host-server-hw ()
   (append
@@ -86,7 +86,7 @@
       ; Syncthing + nginx reverse proxy (syncthing-server -> 127.0.0.1:8384)
       (tmpfile-dir "/run/nginx" "0755" 0 0)
       (user-service "syncthing" "y0usaf" 1000 100 "/home/y0usaf"
-        "/var/lib/luin/bin/syncthing" "--config=/home/y0usaf/.config/syncthing" "--data=/home/y0usaf/.config/syncthing" "--gui-address=127.0.0.1:8384" "--no-browser")
+        "/luin/profiles/system/bin/syncthing" "--config=/home/y0usaf/.config/syncthing" "--data=/home/y0usaf/.config/syncthing" "--gui-address=127.0.0.1:8384" "--no-browser")
       (after "syncthing" "net-lo" "persist-binds")
       (etc-file "luinos/nginx.conf" 420 "daemon off;\nworker_processes 1;\npid /run/nginx/nginx.pid;\n\nevents {}\n\nhttp {\n  access_log off;\n  proxy_temp_path /run/nginx/proxy_temp;\n  client_body_temp_path /run/nginx/client_body_temp;\n  fastcgi_temp_path /run/nginx/fastcgi_temp;\n  uwsgi_temp_path /run/nginx/uwsgi_temp;\n  scgi_temp_path /run/nginx/scgi_temp;\n\n  map $http_upgrade $connection_upgrade {\n    default upgrade;\n    \"\"      close;\n  }\n\n  server {\n    listen 80;\n    server_name syncthing-server;\n\n    location / {\n      proxy_pass http://127.0.0.1:8384;\n      proxy_http_version 1.1;\n      proxy_set_header X-Real-IP $remote_addr;\n      proxy_set_header Upgrade $http_upgrade;\n      proxy_set_header Connection $connection_upgrade;\n      proxy_read_timeout 600s;\n      proxy_send_timeout 600s;\n    }\n  }\n}\n")
       (service-cmd "nginx" "exec nginx -c /etc/luinos/nginx.conf -e stderr")
@@ -95,17 +95,106 @@
 
       ; Lloyd omp-bot session inside tern daemon
       (etc-file "luinos/bin/server-lloyd-launch" 493
-        "#!/bin/sh\nexport PATH=/var/lib/luin/bin:/run/wrappers/bin:/etc/profiles/per-user/y0usaf/bin:/home/y0usaf/.nix-profile/bin:/run/current-system/sw/bin\nexport HOME=/home/y0usaf\nexport USER=y0usaf\nexport SHELL=/var/lib/luin/bin/bash\nexport XDG_CONFIG_HOME=/home/y0usaf/.config\nexport XDG_DATA_HOME=/home/y0usaf/.local/share\nexport XDG_STATE_HOME=/home/y0usaf/.local/state\nexport XDG_CACHE_HOME=/home/y0usaf/.cache\nexport XDG_RUNTIME_DIR=/run/user/1000\nexport AUTH_ROUTER_SOCKET=/run/user/1000/auth-router.sock\nexec omp-bot Lloyd\n")
+        "#!/bin/sh\nexport PATH=/luin/profiles/system/bin:/run/wrappers/bin:/etc/profiles/per-user/y0usaf/bin:/run/current-system/sw/bin\nexport HOME=/home/y0usaf\nexport USER=y0usaf\nexport SHELL=/luin/profiles/system/bin/bash\nexport XDG_CONFIG_HOME=/home/y0usaf/.config\nexport XDG_DATA_HOME=/home/y0usaf/.local/share\nexport XDG_STATE_HOME=/home/y0usaf/.local/state\nexport XDG_CACHE_HOME=/home/y0usaf/.cache\nexport XDG_RUNTIME_DIR=/run/user/1000\nexport AUTH_ROUTER_SOCKET=/run/user/1000/auth-router.sock\nexec omp-bot Lloyd\n")
       (etc-file "luinos/bin/server-lloyd" 493
-        "#!/bin/sh\nset -eu\nexport PATH=/var/lib/luin/bin:/run/wrappers/bin:/etc/profiles/per-user/y0usaf/bin:/home/y0usaf/.nix-profile/bin:/run/current-system/sw/bin\nsock=/run/user/1000/tern/daemon.sock\nexport TERN_DAEMON_SOCKET=\"$sock\"\nmkdir -p /home/y0usaf/dev\ntern daemon --socket \"$sock\" --login\nfor _ in $(seq 1 50); do [ -S \"$sock\" ] && break; sleep 0.1; done\n[ -S \"$sock\" ]\nfor dead in $(tern inspect --json | jq -r '.sessions[]?.tabs[]? | select(.name == \"Lloyd\") | .blocks[]? | select(.exited != null or .live != true) | .id'); do tern close \"$dead\" >/dev/null 2>&1 || true; done\nblock=$(tern inspect --json | jq -r '[ .sessions[]?.tabs[]? | select(.name == \"Lloyd\") | .blocks[]? | select(.live == true and .exited == null) | .id ] | first // empty')\nif [ -z \"$block\" ]; then\n  if tern inspect --json | jq -e '(.sessions | length) > 0' >/dev/null 2>&1; then\n    out=$(tern new tab --json --cwd /home/y0usaf/dev -- 'exec /etc/luinos/bin/server-lloyd-launch')\n  else\n    out=$(tern new session Default --json --cwd /home/y0usaf/dev -- 'exec /etc/luinos/bin/server-lloyd-launch')\n  fi\n  block=$(printf '%s' \"$out\" | jq -r '.block')\n  tern rename \"$block\" Lloyd >/dev/null\nfi\ntern focus \"$block\" >/dev/null || true\nwait_pid=''\ncleanup() { [ -z \"$wait_pid\" ] || kill \"$wait_pid\" 2>/dev/null || true; tern close \"$block\" >/dev/null 2>&1 || true; exit 0; }\ntrap cleanup TERM INT\ntern wait \"$block\" --until exit &\nwait_pid=$!\nrc=0\nwait \"$wait_pid\" || rc=$?\nexit \"$rc\"\n")
+        "#!/bin/sh\nset -eu\nexport PATH=/luin/profiles/system/bin:/run/wrappers/bin:/etc/profiles/per-user/y0usaf/bin:/run/current-system/sw/bin\nsock=/run/user/1000/tern/daemon.sock\nexport TERN_DAEMON_SOCKET=\"$sock\"\nmkdir -p /home/y0usaf/dev\ntern daemon --socket \"$sock\" --login\nfor _ in $(seq 1 50); do [ -S \"$sock\" ] && break; sleep 0.1; done\n[ -S \"$sock\" ]\nfor dead in $(tern inspect --json | jq -r '.sessions[]?.tabs[]? | select(.name == \"Lloyd\") | .blocks[]? | select(.exited != null or .live != true) | .id'); do tern close \"$dead\" >/dev/null 2>&1 || true; done\nblock=$(tern inspect --json | jq -r '[ .sessions[]?.tabs[]? | select(.name == \"Lloyd\") | .blocks[]? | select(.live == true and .exited == null) | .id ] | first // empty')\nif [ -z \"$block\" ]; then\n  if tern inspect --json | jq -e '(.sessions | length) > 0' >/dev/null 2>&1; then\n    out=$(tern new tab --json --cwd /home/y0usaf/dev -- 'exec /etc/luinos/bin/server-lloyd-launch')\n  else\n    out=$(tern new session Default --json --cwd /home/y0usaf/dev -- 'exec /etc/luinos/bin/server-lloyd-launch')\n  fi\n  block=$(printf '%s' \"$out\" | jq -r '.block')\n  tern rename \"$block\" Lloyd >/dev/null\nfi\ntern focus \"$block\" >/dev/null || true\nwait_pid=''\ncleanup() { [ -z \"$wait_pid\" ] || kill \"$wait_pid\" 2>/dev/null || true; tern close \"$block\" >/dev/null 2>&1 || true; exit 0; }\ntrap cleanup TERM INT\ntern wait \"$block\" --until exit &\nwait_pid=$!\nrc=0\nwait \"$wait_pid\" || rc=$?\nexit \"$rc\"\n")
       (user-service "lloyd" "y0usaf" 1000 100 "/home/y0usaf" "/etc/luinos/bin/server-lloyd")
-      (cell-env "lloyd" "SHELL=/var/lib/luin/bin/bash")
+      (cell-env "lloyd" "SHELL=/luin/profiles/system/bin/bash")
       (cell-env "lloyd" "TERM=xterm-256color")
       (cell-env "lloyd" "AUTH_ROUTER_SOCKET=/run/user/1000/auth-router.sock")
       (after "lloyd" "xdg-runtime-dir" "auth-router" "persist-binds")
 
       ; Server package catalog (all 71 unique Finix y0usaf-server systemPackages)
-      (etc-file "luinos/packages-catalog.tsv" 420 "# pkg_name	bucket	strategy	drv_name	nix_store_path\nkbd	B	pkg-import-nix	kbd-2.9.0	/nix/store/disd5z0gv76k6gm2h04c13ib9fzyxkg8-kbd-2.9.0\nacl	B	pkg-import-nix	acl-2.4.0	/nix/store/2xv9hhn2q923n5gq56c3r31qx8r7xg8b-acl-2.4.0-bin\nattr	B	pkg-import-nix	attr-2.6.0	/nix/store/m4s04hvnm1pi5267aszb0prfh8lazz94-attr-2.6.0-bin\nfindutils	B	pkg-import-nix	findutils-4.11.0	/nix/store/5zsc280i2i7bqgjn7kln87w1ss6li22f-findutils-4.11.0\nglibc	B	pkg-import-nix	getent-glibc-2.44-57	/nix/store/w1yjim8r4a2cv9zkp1avmq2sfz8wxdms-getent-glibc-2.44-57\nglibc	B	pkg-import-nix	getconf-glibc-2.44-57	/nix/store/3ygvdw27qnbrpga7bi5rdb4v7bvgxbik-getconf-glibc-2.44-57\nless	B	pkg-import-nix	less-710	/nix/store/nfhj1jkry4n6wjg5nmrfjr1v9pa7vscp-less-710\nlibcap	B	pkg-import-nix	libcap-2.78	/nix/store/iswa36xdp0ynxj78c3bg2bq87726vjaz-libcap-2.78\nncurses	B	pkg-import-nix	ncurses-6.6	/nix/store/adz753psjvfr4j597fprrh4p0cvjylx9-ncurses-6.6\nprocps	B	pkg-import-nix	procps-4.0.7	/nix/store/aj08b694apkc1jay2akywym9ghlailf5-procps-4.0.7\nshadow	B	pkg-import-nix	shadow-4.20.3	/nix/store/jwyvw11c6943vss7idigzz3kz76i0m2b-shadow-4.20.3-su\ntime	B	pkg-import-nix	time-1.10	/nix/store/bndiwbkvmpf6wzbms9nay1bmz2b56jmb-time-1.10\nutil-linux	B	pkg-import-nix	util-linux-2.42.4	/nix/store/8x4c8zah3fbnyckaic4sskjbw7d2y98n-util-linux-2.42.4-bin\nwhich	B	pkg-import-nix	which-2.25	/nix/store/jv5kdlkwx0l8a7jdpg21g934ff30s319-which-2.25\ngawk	B	pkg-import-nix	gawk-5.4.1	/nix/store/6jw5614njszmn5v325j9lq1fwp4p6lyx-gawk-5.4.1\ngnugrep	B	pkg-import-nix	gnugrep-3.12	/nix/store/5sgjjiqn90zmvlvlgadw7ss00nn3hpjb-gnugrep-3.12\nnixos-firewall-tool	A	retire	nixos-firewall-tool-26.11	/nix/store/4dq33yhr4slhria3c3vgyc2f4kds30as-nixos-firewall-tool-26.11\nsystemd-tmpfiles	A	retire	systemd-tmpfiles	/nix/store/fqfj2qh7w3v0z4jyslgqv8ygb9990rwm-systemd-tmpfiles\nopenresolv	B	pkg-import-nix	openresolv-3.17.4	/nix/store/nrc5wpf1khis5w3fvcvddqq67f7ys6ad-openresolv-3.17.4\nkmod	B	pkg-import-nix	kmod-31	/nix/store/l61b7akyg90i6fnw96spap7s44cv4k12-kmod-31\ncoreutils	B	pkg-import-nix	coreutils-9.12	/nix/store/a50ml7za6h61m4mv4cdbvkl33c6sx5yn-coreutils-9.12\nglibc-locales	B	pkg-import-nix	glibc-locales-2.44-57	/nix/store/rbvrn9kch96rr5nm7jdp3913d51nm09g-glibc-locales-2.44-57\nfinit	A	retire	finit-5.0-rc1	/nix/store/gzadqdahn0lwwd0k86d4x1wbpgzgyl8f-finit-5.0-rc1\nbtrfs-progs	B	pkg-import-nix	btrfs-progs-7.3	/nix/store/s0q39gz71z8r3j46x8kyhpm3yg2354sw-btrfs-progs-7.3\ndosfstools	B	pkg-import-nix	dosfstools-4.2	/nix/store/rzn5adxkwh6h8qr7xgmh235zqfwl34id-dosfstools-4.2\nmtools	B	pkg-import-nix	mtools-4.0.50	/nix/store/zz95df883896h58x7pzxfhg9pca7wg1b-mtools-4.0.50\nfinix-logo	A	pkg-build	finix-logo	/nix/store/k6q8vr3vjz3y2gvr8h0x7kl0zrk4gs07-finix-logo\ntmux	B	pkg-import-nix	tmux-3.8	/nix/store/7v8w4qyz2wsr251nkxzbcmhbrwlylg7f-tmux-3.8\ntern-0.9.41	A	pkg-build	tern-0.9.41	/nix/store/3gijv3wiy3l93mzss0ybf0ixb4k4mrl9-tern-0.9.41\ncmus-tsp	A	inline-script	cmus-tsp	/nix/store/7hgs4ma37yg181syr462rw0di1bvkh68-cmus-tsp\ngit	B	pkg-import-nix	git-2.56.0	/nix/store/i2m3w4ly2w6grrmk1j59rb7zp09bssia-git-2.56.0\nopenssh	B	pkg-import-nix	openssh-10.6p1	/nix/store/5wyaj1kvkxbbscz6innrh6yjjkdq4qmk-openssh-10.6p1\ncleanker	A	pkg-build	cleanker-1	/nix/store/9s22x5qq0rgrw4mgwzmg8249rwlnhc5c-cleanker-1\npaseo	A	pkg-build	paseo-0.16.1	/nix/store/nxxa956d97scb5c10xc5mghfawlq75kg-paseo-0.16.1\nclaude	A	inline-script	claude	/nix/store/zz8qmjlg2nbvmlrvafx9h8kp7zxajnjj-claude\nomp-bot	A	pkg-build	omp-bot	/nix/store/2jqlvbqb41r98vx0g0v54r9dlnc8xaq6-omp-bot\nomp-bot-helper	A	pkg-build	omp-bot-helper	/nix/store/hvpg0s9wxjpdm7pk8b6b30fipgvwvgv7-omp-bot-helper\nomp-bot-auto	A	pkg-build	omp-bot-auto	/nix/store/b8mi6gjh2jnb6ghpzfd87qdkm6n53h0b-omp-bot-auto\nomp-bot-box-exec	A	pkg-build	omp-bot-box-exec	/nix/store/kmd20s35nm8sqk277sb0lnlg72364fsk-omp-bot-box-exec\nomp-bot-ctl	A	pkg-build	omp-bot-ctl	/nix/store/p2izxqf603dayfjx6kb2b82953l69pz0-omp-bot-ctl\nomp-board	A	pkg-build	omp-board	/nix/store/9zj4bh496g9m30wmcmlnkb3af1i0n8lj-omp-board\nage	B	pkg-import-nix	age-1.3.2	/nix/store/dx172qv6w15i1m58zgx5sx1wnzb8xfn5-age-1.3.2\ngnutar	B	pkg-import-nix	gnutar-1.35	/nix/store/80c50gsgpxymdhvs5c2vvnq4zfc44k2r-gnutar-1.35\njq	B	pkg-import-nix	jq-1.8.2	/nix/store/nh0wly5a1h79bfjgw46sly70ljdy1xkl-jq-1.8.2-bin\npoppler-utils	B	pkg-import-nix	poppler-utils-26.11.0	/nix/store/nx16mjcv442bx13rn80az81a83aw2xvy-poppler-utils-26.11.0\nsqlite	B	pkg-import-nix	sqlite-3.54.0	/nix/store/i1kknqwyq354kmvacmmafk17b272b5s8-sqlite-3.54.0-bin\nsecret	A	pkg-build	secret	/nix/store/v9qkwfxq4rzj4h2zsf5nh44f8mnd3mal-secret\ngoldfish-audit	A	pkg-build	goldfish-audit	/nix/store/52sxyqmlnarx1lac070c2vvwq7bfj8r9-goldfish-audit\npi-harness	A	pkg-build	pi-harness	/nix/store/x8xqizxdpgqa61fc4i54q60qzc490fxp-pi-harness\nauth-router	A	pkg-build	auth-router-static-x86_64-unknown-linux-musl-0.1.0	/nix/store/wacdh4pzm2ramh86hqmjixln46rc1vmh-auth-router-static-x86_64-unknown-linux-musl-0.1.0\nnix	A	retire	nix-2.35.6	/nix/store/1p2387dqm0plf5ijzi79rzzqc7sk31gn-nix-2.35.6\nefibootmgr	B	pkg-import-nix	efibootmgr-18	/nix/store/7gkn1biz53bp2l5mpdviqiy596kmjhwq-efibootmgr-18\nrsync	B	pkg-import-nix	rsync-3.5.0	/nix/store/2zxs4qj22xcdnp4nbf5mqxwq7iq1c6r3-rsync-3.5.0\nomp-19.4.4	A	pkg-build	omp-19.4.4	/nix/store/z49i75ki32lyiacwhdkxfz0phb2n84dg-omp-19.4.4\nwireguard-tools	B	pkg-import-nix	wireguard-tools-1.0.20260223	/nix/store/25fys6b93dqdkzjk0m8yf9ms17yvp4na-wireguard-tools-1.0.20260223\ntailscale	B	pkg-import-nix	tailscale-1.104.6	/nix/store/vng6r3d53ks2v6ymvp70xmdkb17lm0gd-tailscale-1.104.6\nbtrbk	B	pkg-import-nix	btrbk-0.32.7	/nix/store/m5rp9bq342hyfj1ygacpnp65axq1ypix-btrbk-0.32.7\nwol	B	pkg-import-nix	wol-0.7.1	/nix/store/fa3d2as1r3caw4632wh0k3l3gnvmg5x9-wol-0.7.1\nwake-desktop	A	inline-script	wake-desktop	/nix/store/f14h3n1yfrj4919g991nxypad2q78zhc-wake-desktop\npostgresql	B	pkg-import-nix	postgresql-16.16	/nix/store/afsi4779hcmrswsifi16mczwy3w8vhsz-postgresql-16.16\ncronie	B	pkg-import-nix	cronie-1.7.2	/nix/store/mmk3dccx00darsprsc09g4cw2a09crmm-cronie-1.7.2\nmanzil	A	retire	manzil-0.1.0	/nix/store/641ib32gygmbms45zi2szjv803q4iawd-manzil-0.1.0\nnftables	B	pkg-import-nix	nftables-1.1.7	/nix/store/8vppjpwv6pvad3y3nl16vn1399rf1rm6-nftables-1.1.7\ncurl	B	pkg-import-nix	curl-8.23.0	/nix/store/qmjllrv5znaiy0bfj63160rxc8qs8nxl-curl-8.23.0-bin\niproute2	B	pkg-import-nix	iproute2-7.2.0	/nix/store/wc6ky2sqq8shrmaf14x7spbdpqi6ls9w-iproute2-7.2.0\niputils	B	pkg-import-nix	iputils-20250605	/nix/store/3i5qnvhsy1ncg0x4dgzw05il16r2r6ff-iputils-20250605\nvim	B	pkg-import-nix	vim-9.2.1252	/nix/store/a7if9q1yf5jf2sp8id3filg00hhaj9s8-vim-9.2.1252\nrush	A	pkg-build	rush-0.2.0	/nix/store/madbgibax43f3smvchs3mmw00ff21whh-rush-0.2.0\nash	A	pkg-build	ash-0.1.0	/nix/store/xy0fxh1ir1s22kclmrcfavvfaisz3l9d-ash-0.1.0\nchrony	B	pkg-import-nix	chrony-4.9	/nix/store/142zmk0qk7zzs5mzayqhgi9yqfsh0mp7-chrony-4.9\nbash-interactive	B	pkg-import-nix	bash-interactive-5.3p20	/nix/store/lfm00fnq66xfgbn099vqckabyl5jllz6-bash-interactive-5.3p20\n")
+      (store-profile "system"
+        "bash-interactive=7a60q5dgnv6z96c279rc1nalyiw4mgqn-bash-interactive-5.3p15"
+        "sysklogd=5x06jdiaidbzi23d20gng4q5qxv808yh-sysklogd-2.8.0"
+        "openresolv=snrwfl3fmg858aid5qfsj703bvvsw5pa-openresolv-3.17.4"
+        "luin=rilppdrw4lwzly2vc6r1hn0rm2qazrz4-luin-0.2.0"
+        "luin-pkgs=1rzfh9pbbrc3hajcw5wjq5w3iglqbb3f-luin-pkgs"
+        "luinc=gbwvdxfyf8n08s86hmqxs63szbkbbmff-luinc-0.2.0"
+        "luinit-ctl=fcl69fhqw030cm053w0bv1qv1hs7z6mb-luinit-ctl"
+        "luinitctl=bic4sa13g10c4lyl9mi8i6fddjm0h7x3-luinitctl"
+        "luin-ctl=g7jdddqxlp3dxp5ixgvsbx3jr4mp850n-luin-ctl"
+        "luinos-initrd=f8fhnp6bgg5624fvh46zz7i4hq5a5p4r-luinos-initrd"
+        "luinos-pkg=c5zk4ca7562l364sm0gflj2g0skjcg1h-luinos-pkg"
+        "openssh=5wyaj1kvkxbbscz6innrh6yjjkdq4qmk-openssh-10.6p1"
+        "chrony=142zmk0qk7zzs5mzayqhgi9yqfsh0mp7-chrony-4.9"
+        "util-linux=8x4c8zah3fbnyckaic4sskjbw7d2y98n-util-linux-2.42.4-bin"
+        "sudo=1v1hd7hnss1y3d40dkib5x0dqppkadp8-sudo-1.9.17p2"
+        "shadow=7jik7skaxj1m75kjryzzybk7s9g23g5h-shadow-4.20.3"
+        "tzdata=2nndxyf3phkb5aggxm3c16sapa0f49kz-tzdata-2026c"
+        "glibc-locales=57v3qb3a5ldwp0vddj1lr8xhvlw8473h-glibc-locales-2.44-57"
+        "nss-cacert=d56p3jpksslx6pqypzl53xidcxxrz2kc-nss-cacert-3.131.1"
+        "nftables=8vppjpwv6pvad3y3nl16vn1399rf1rm6-nftables-1.1.7"
+        "tailscale=vng6r3d53ks2v6ymvp70xmdkb17lm0gd-tailscale-1.104.6"
+        "wireguard-tools=25fys6b93dqdkzjk0m8yf9ms17yvp4na-wireguard-tools-1.0.20260223"
+        "btrfs-progs=s0q39gz71z8r3j46x8kyhpm3yg2354sw-btrfs-progs-7.3"
+        "kmod=l61b7akyg90i6fnw96spap7s44cv4k12-kmod-31"
+        "iproute2=wc6ky2sqq8shrmaf14x7spbdpqi6ls9w-iproute2-7.2.0"
+        "ethtool=gmd3ifkx7zzgrmv4mkhyf85y1lrn544d-ethtool-7.2"
+        "coreutils=3qgy8q2j64v2m9jy3a5jmssacbblhd4r-coreutils-9.11"
+        "mdevd=6i85jf7ffg8hy5hlkjza01kv78jb1pi9-mdevd-0.1.8.2-bin"
+        "nginx=wsli3rkp80lqfi04aw2diaip902jawmy-nginx-1.30.6"
+        "forgejo=zd6bdrpjp5f3nqzg98smslnjafrmb5x3-forgejo-17.0.1"
+        "mediamtx=g0b70lm93d805jqznz7k5awjlcj5cw0c-mediamtx-1.21.1"
+        "attic-server=vqgjyd2r2ab9m5bg0r8721slq01rcwnv-attic-0-unstable-2026-07-06"
+        "dhcpcd=6z7mrpadigh3wk6ysy07277xw1vbsc30-dhcpcd-10.3.2"
+        "postgresql=afsi4779hcmrswsifi16mczwy3w8vhsz-postgresql-16.16"
+        "kbd=disd5z0gv76k6gm2h04c13ib9fzyxkg8-kbd-2.9.0"
+        "acl=2xv9hhn2q923n5gq56c3r31qx8r7xg8b-acl-2.4.0-bin"
+        "attr=m4s04hvnm1pi5267aszb0prfh8lazz94-attr-2.6.0-bin"
+        "findutils=5zsc280i2i7bqgjn7kln87w1ss6li22f-findutils-4.11.0"
+        "glibc=w1yjim8r4a2cv9zkp1avmq2sfz8wxdms-getent-glibc-2.44-57"
+        "glibc-2.42-67=0d8g8n0a11v6f5m2h416ajyxmnkwc3md-glibc-2.42-67"
+        "less=nfhj1jkry4n6wjg5nmrfjr1v9pa7vscp-less-710"
+        "libcap=iswa36xdp0ynxj78c3bg2bq87726vjaz-libcap-2.78"
+        "ncurses=adz753psjvfr4j597fprrh4p0cvjylx9-ncurses-6.6"
+        "procps=aj08b694apkc1jay2akywym9ghlailf5-procps-4.0.7"
+        "shadow-4.20.3-su=jwyvw11c6943vss7idigzz3kz76i0m2b-shadow-4.20.3-su"
+        "time=bndiwbkvmpf6wzbms9nay1bmz2b56jmb-time-1.10"
+        "which=jv5kdlkwx0l8a7jdpg21g934ff30s319-which-2.25"
+        "gawk=6jw5614njszmn5v325j9lq1fwp4p6lyx-gawk-5.4.1"
+        "gnugrep=5sgjjiqn90zmvlvlgadw7ss00nn3hpjb-gnugrep-3.12"
+        "openresolv=nrc5wpf1khis5w3fvcvddqq67f7ys6ad-openresolv-3.17.4"
+        "coreutils-9.12=a50ml7za6h61m4mv4cdbvkl33c6sx5yn-coreutils-9.12"
+        "glibc-locales-2.44-57=rbvrn9kch96rr5nm7jdp3913d51nm09g-glibc-locales-2.44-57"
+        "dosfstools=rzn5adxkwh6h8qr7xgmh235zqfwl34id-dosfstools-4.2"
+        "mtools=zz95df883896h58x7pzxfhg9pca7wg1b-mtools-4.0.50"
+        "finix-logo=k6q8vr3vjz3y2gvr8h0x7kl0zrk4gs07-finix-logo"
+        "tmux=7v8w4qyz2wsr251nkxzbcmhbrwlylg7f-tmux-3.8"
+        "tern-0.9.41=3gijv3wiy3l93mzss0ybf0ixb4k4mrl9-tern-0.9.41"
+        "cmus-tsp=7hgs4ma37yg181syr462rw0di1bvkh68-cmus-tsp"
+        "git=i2m3w4ly2w6grrmk1j59rb7zp09bssia-git-2.56.0"
+        "cleanker=9s22x5qq0rgrw4mgwzmg8249rwlnhc5c-cleanker-1"
+        "paseo=nxxa956d97scb5c10xc5mghfawlq75kg-paseo-0.16.1"
+        "claude=zz8qmjlg2nbvmlrvafx9h8kp7zxajnjj-claude"
+        "omp-bot=2jqlvbqb41r98vx0g0v54r9dlnc8xaq6-omp-bot"
+        "omp-bot-helper=hvpg0s9wxjpdm7pk8b6b30fipgvwvgv7-omp-bot-helper"
+        "omp-bot-auto=b8mi6gjh2jnb6ghpzfd87qdkm6n53h0b-omp-bot-auto"
+        "omp-bot-box-exec=kmd20s35nm8sqk277sb0lnlg72364fsk-omp-bot-box-exec"
+        "omp-bot-ctl=p2izxqf603dayfjx6kb2b82953l69pz0-omp-bot-ctl"
+        "omp-board=9zj4bh496g9m30wmcmlnkb3af1i0n8lj-omp-board"
+        "age=dx172qv6w15i1m58zgx5sx1wnzb8xfn5-age-1.3.2"
+        "gnutar=80c50gsgpxymdhvs5c2vvnq4zfc44k2r-gnutar-1.35"
+        "jq=nh0wly5a1h79bfjgw46sly70ljdy1xkl-jq-1.8.2-bin"
+        "poppler-utils=nx16mjcv442bx13rn80az81a83aw2xvy-poppler-utils-26.11.0"
+        "sqlite=i1kknqwyq354kmvacmmafk17b272b5s8-sqlite-3.54.0-bin"
+        "secret=v9qkwfxq4rzj4h2zsf5nh44f8mnd3mal-secret"
+        "goldfish-audit=52sxyqmlnarx1lac070c2vvwq7bfj8r9-goldfish-audit"
+        "pi-harness=x8xqizxdpgqa61fc4i54q60qzc490fxp-pi-harness"
+        "auth-router=wacdh4pzm2ramh86hqmjixln46rc1vmh-auth-router-static-x86_64-unknown-linux-musl-0.1.0"
+        "efibootmgr=7gkn1biz53bp2l5mpdviqiy596kmjhwq-efibootmgr-18"
+        "rsync=2zxs4qj22xcdnp4nbf5mqxwq7iq1c6r3-rsync-3.5.0"
+        "omp-19.4.4=z49i75ki32lyiacwhdkxfz0phb2n84dg-omp-19.4.4"
+        "btrbk=m5rp9bq342hyfj1ygacpnp65axq1ypix-btrbk-0.32.7"
+        "wol=fa3d2as1r3caw4632wh0k3l3gnvmg5x9-wol-0.7.1"
+        "cronie=mmk3dccx00darsprsc09g4cw2a09crmm-cronie-1.7.2"
+        "curl=qmjllrv5znaiy0bfj63160rxc8qs8nxl-curl-8.23.0-bin"
+        "iputils=3i5qnvhsy1ncg0x4dgzw05il16r2r6ff-iputils-20250605"
+        "vim=a7if9q1yf5jf2sp8id3filg00hhaj9s8-vim-9.2.1252"
+        "rush=madbgibax43f3smvchs3mmw00ff21whh-rush-0.2.0"
+        "ash=xy0fxh1ir1s22kclmrcfavvfaisz3l9d-ash-0.1.0"
+        "bash-interactive-5.3p20=lfm00fnq66xfgbn099vqckabyl5jllz6-bash-interactive-5.3p20")
     )
     (list
       (_srv-path "watchdog-keepalive")

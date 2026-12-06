@@ -44,7 +44,7 @@
       "unqualified-search-registries = [\"docker.io\", \"ghcr.io\"]\n")
 
     (etc-file "luinos/bin/docker" 493
-      "#!/bin/sh\nexec /var/lib/luin/bin/podman \"$@\"\n")
+      "#!/bin/sh\nexec /luin/profiles/system/bin/podman \"$@\"\n")
 
     ;; -------------------------------------------------------------------------
     ;; XDG, Wayland, NVIDIA, Cursor, Dev & Session Environment (/etc/profile.d/)
@@ -77,7 +77,7 @@
         ("MOZ_ENABLE_WAYLAND" "1")
         ("MOZ_USE_XINPUT2" "1")
         ;; Cursors
-        ("XCURSOR_PATH" "/home/y0usaf/.local/share/icons:/var/lib/luin/share/icons:/run/current-system/sw/share/icons:/run/current-system/sw/share/pixmaps")
+        ("XCURSOR_PATH" "/home/y0usaf/.local/share/icons:/luin/profiles/system/share/icons:/run/current-system/sw/share/icons:/run/current-system/sw/share/pixmaps")
         ("XCURSOR_THEME" "Dew-Cursor")
         ("XCURSOR_SIZE" "32")
         ("HYPRCURSOR_THEME" "Dew-Cursor")
@@ -147,12 +147,12 @@
         ("WINEPREFIX" "/home/y0usaf/.local/share/wine")
         ("TEXMFVAR" "/home/y0usaf/.cache/texlive/texmf-var")
         ;; System runtime paths, certs & toolchain
-        ("CC" "/var/lib/luin/bin/gcc")
-        ("LD" "/var/lib/luin/bin/ld")
+        ("CC" "/luin/profiles/system/bin/gcc")
+        ("LD" "/luin/profiles/system/bin/ld")
         ("TZDIR" "/etc/zoneinfo")
         ("SSL_CERT_FILE" "/etc/ssl/certs/ca-bundle.crt")
         ("REQUESTS_CA_BUNDLE" "/etc/ssl/certs/ca-bundle.crt")
-        ("GIO_EXTRA_MODULES" "/var/lib/luin/lib/gio/modules")))
+        ("GIO_EXTRA_MODULES" "/luin/profiles/system/lib/gio/modules")))
 
     (home-file-gen ".config/user-dirs.dirs" 420
       (kv out KV_EQ
@@ -258,19 +258,19 @@
             "exec \"$@\"\n"))
 
     (user-service "pipewire" "y0usaf" 1001 100 "/home/y0usaf"
-      "/bin/sh" "-c" "exec nice -n -20 /var/lib/luin/bin/pipewire")
+      "/bin/sh" "-c" "exec nice -n -20 /luin/profiles/system/bin/pipewire")
     (cell-env "pipewire" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
     (cell-group "pipewire" 17)
     (after "pipewire" "xdg-runtime-dir")
 
     (user-service "wireplumber" "y0usaf" 1001 100 "/home/y0usaf"
-      "/etc/luinos/bin/wait-pipewire-sock" "/var/lib/luin/bin/wireplumber")
+      "/etc/luinos/bin/wait-pipewire-sock" "/luin/profiles/system/bin/wireplumber")
     (cell-env "wireplumber" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
     (cell-group "wireplumber" 17)
     (after "wireplumber" "xdg-runtime-dir" "persist-binds" "pipewire")
 
     (user-service "pipewire-pulse" "y0usaf" 1001 100 "/home/y0usaf"
-      "/etc/luinos/bin/wait-pipewire-sock" "/var/lib/luin/bin/pipewire-pulse")
+      "/etc/luinos/bin/wait-pipewire-sock" "/luin/profiles/system/bin/pipewire-pulse")
     (cell-env "pipewire-pulse" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
     (cell-group "pipewire-pulse" 17)
     (after "pipewire-pulse" "xdg-runtime-dir" "pipewire")
@@ -347,7 +347,7 @@
         (decl)
         (doctype "fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"")
         (el "fontconfig" ()
-          (el "dir" () "/var/lib/luin/share/fonts")
+          (el "dir" () "/luin/profiles/system/share/fonts")
           (el "dir" () "/run/current-system/sw/share/fonts")
           (el "dir" (("prefix" "xdg")) "fonts")
           (el "cachedir" () "/var/cache/fontconfig")

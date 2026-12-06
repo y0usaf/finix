@@ -4,7 +4,7 @@
 # --- services ---
 services	ctrl-alt-del	Handled directly by luinit PID 1 signal handler instead of separate finit task
 services	loadkmap	Default US console keymap does not require finit loadkmap task
-services	nix-daemon	LuinOS uses native /var/lib/luin CAS store with optional read-only @nix mount; nix-daemon retired
+services	nix-daemon	LuinOS uses pure /luin store (@luin); nix-daemon retired
 services	setvesablank	Console blanking unnecessary under direct DRM/Tomoe session
 services	stage2-diag	Replaced by LuinOS kmsg-recorder + boot-breadcrumb cells
 services	ca-distrust-emudhra	LuinOS PID 1 task appending eMudhra compromised CA distrust PEM to CA bundles
@@ -30,7 +30,7 @@ etc	elogind/sleep.conf.d/*	Default elogind sleep settings do not require empty n
 etc	fonts/*	Fontconfig symlinks managed via /etc/fonts/local.conf and package staging instead of nixpkgs fonts/conf.d tree
 etc	fwupd/*	Default fwupd package configs/remotes provided by fwupd package staging
 etc	grub.d/35_fwupd	GRUB hook unnecessary under Limine bootloader
-etc	nix/nix.conf	Nix daemon retired in LuinOS (@nix mounted read-only if present)
+etc	nix/nix.conf	Nix daemon and /etc/nix/nix.conf retired in pure Nix-free LuinOS
 etc	pki/fwupd*	LVFS signing certificates provided by fwupd package staging
 etc	pki/tls/certs/ca-bundle.crt	Provided by nss-cacert staging; LuinOS adds emudhra distrust blacklist
 etc	polkit-1/rules.d/10-nixos.rules	Renamed to /etc/polkit-1/rules.d/10-luinos.rules in LuinOS
@@ -44,7 +44,7 @@ etc	sysctl.d/60-finix.conf	Replaced by /etc/sysctl.d/99-luinos.conf (all 6 sysct
 etc	tmpfiles.d/finix.conf	Replaced by /etc/luinos/tmpfiles.list + tmpfiles-wrappers/tmpfiles-files tasks
 etc	udev/hwdb.bin	Compiled by udevadm hwdb --update at staging/boot time
 etc	udev/rules.d	LuinOS materializes custom udev rules individually under /etc/udev/rules.d (verified in udev category)
-etc	zoneinfo	Provided via /var/lib/luin/share/zoneinfo in package staging
+etc	zoneinfo	Provided via /luin/profiles/system/pkgs/tzdata/share/zoneinfo
 etc	chrony.conf	LuinOS materializes chrony config in /etc/chrony.conf
 etc	containers/registries.conf	LuinOS explicit container registries config for rootless podman
 etc	dbus-1/services/*	LuinOS explicit D-Bus desktop portal service activation files
@@ -133,7 +133,6 @@ home	AGENTS.md	LuinOS host section documents luinit and luinos/base/persistence.
 
 # --- filesystems ---
 filesystems	/	LuinOS boots persistent Btrfs @luinos root subvolume (Finix uses ephemeral tmpfs /)
-filesystems	/var/lib/luin	LuinOS native CAS package/generation store Btrfs subvolume @luin
 filesystems	/root	LuinOS persists /root via /persist/root bind mount
 
 # --- tmpfiles ---
@@ -149,3 +148,53 @@ tmpfiles	/run/sshd	LuinOS explicit sshd privilege-separation runtime directory
 tmpfiles	/run/user/1000	LuinOS pre-creates user XDG_RUNTIME_DIR in tmpfiles as well as xdg-runtime-dir task
 tmpfiles	/tmp/.ICE-unix	LuinOS pre-creates ICE socket directory in tmpfiles as well as xdg/x11-socket-dir task
 tmpfiles	/tmp/.X11-unix	LuinOS pre-creates X11 socket directory in tmpfiles as well as x11-socket-dir task
+
+# --- Pure /luin store migration (retired Nix packages & LuinOS system profile) ---
+packages	prep-home-blank	Replaced by LuinOS stage-1 native btrfs-rotate-home
+packages	nixos-firewall-tool-26.11	NixOS-only firewall helper retired on LuinOS (nftables managed declaratively)
+packages	systemd-tmpfiles	Replaced by LuinOS native tmpfiles-wrappers and tmpfiles-files PID 1 tasks
+packages	finit-5.0-rc1	Replaced by LuinOS native luinit PID 1
+packages	finix-framework-health	Provided declaratively as /etc/luinos/bin/finix-framework-health in y0usaf-framework-hw.luin
+packages	nh-wrapped	NixOS rebuild helper retired on Nix-free LuinOS (replaced by luin os-switch)
+packages	grammars	Tree-sitter grammars bundle not built in local store; pending Luin recipe build
+packages	nil-2026-07-23	Nix LSP retired on Nix-free LuinOS
+packages	cachix-1.12.1	Nix binary cache client retired on Nix-free LuinOS
+packages	alejandra-4.1.0	Nix formatter retired on Nix-free LuinOS
+packages	deadnix-1.3.2	Nix linter retired on Nix-free LuinOS
+packages	manzil-0.1.0	Replaced by LuinOS native --apply-home declarative generations
+packages	nix-2.35.6	Nix package manager retired on Nix-free LuinOS (replaced by pure /luin store)
+packages	bash-interactive	Interactive bash placed first in /luin/profiles/system so sh/bash win over busybox
+packages	luin-pkgs	Native Luin store importer/verifier/deduper in /luin/profiles/system
+packages	luinc	Native Luin compiler in /luin/profiles/system
+packages	luinit-ctl	Native luinit PID 1 controller in /luin/profiles/system
+packages	luin-ctl	Native Luin CAS generation controller in /luin/profiles/system
+packages	luinos-initrd	Native LuinOS stage-1 initrd packer in /luin/profiles/system
+packages	luinos-pkg	Native LuinOS package archive utility in /luin/profiles/system
+packages	sudo	SUID wrapper source binary provided in /luin/profiles/system (Finix references direct /nix/store path)
+packages	tzdata	Zoneinfo package for /etc/localtime -> /luin/profiles/system/pkgs/tzdata/share/zoneinfo
+packages	wireguard-tools	WireGuard CLI utility included in common /luin/profiles/system
+packages	ethtool	Runtime tool for Wake-on-LAN udev rule in /luin/profiles/system
+packages	coreutils	Core POSIX utilities in /luin/profiles/system (Finix references direct /nix/store paths)
+packages	seatd	Seat management daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	steam-devices-udev-rules	Steam udev rules package in /luin/profiles/system
+packages	shadow-4.20.3-su	Split shadow su binary output alongside shadow utilities
+# --- users/groups (Nix build sandbox retired) ---
+users	nixbld*	Nix build sandbox users retired on Nix-free LuinOS
+groups	nixbld	Nix build sandbox group retired on Nix-free LuinOS
+# --- filesystems (pure /luin store replaces @nix) ---
+filesystems	/nix	Nix store mount retired; LuinOS uses pure /luin store (@luin via luin-store)
+filesystems	/luin	Pure LuinOS package store Btrfs subvolume @luin mounted via (luin-store ...)
+# --- tmpfiles (/nix/var retired & proven inert; NixOS runtime compat paths provided) ---
+tmpfiles	/nix/var	Nix runtime dir retired; all 137 /nix/var strings in /luin/pkgs audited and proven inert (103 nixpkgs source, 14 retired nix tools, 18 fallback search paths shadowed by /luin/profiles/system and /run/current-system/sw, 2 OpenSSL fallback shadowed by SSL_CERT_FILE)
+tmpfiles	/nix/var/nix/*	Nix daemon socket and gcroots retired with nix-daemon; /nix/var proven inert in /luin/pkgs
+tmpfiles	/run/current-system	Deliberate NixOS runtime compat dir for 452 imported binaries/scripts referencing /run/current-system/sw
+tmpfiles	/run/current-system/sw	Deliberate NixOS runtime compat symlink -> /luin/profiles/system
+tmpfiles	/etc/profiles/per-user	Deliberate NixOS runtime compat dir for 19 imported binaries/scripts referencing /etc/profiles/per-user
+tmpfiles	/etc/profiles/per-user/*	Deliberate NixOS runtime compat symlinks -> /luin/profiles/<user> (root -> /luin/profiles/system)
+tmpfiles	/etc/ssl/certs	CA bundle directory providing system TLS trust without /nix/var
+tmpfiles	/etc/ssl/certs/ca-*	CA bundle symlinks -> /luin/profiles/system/pkgs/nss-cacert/etc/ssl/certs/ca-bundle.crt (shadows OpenSSL /nix/var fallback)
+tmpfiles	/var/lib/luin	LuinOS /etc and /home CAS generation store directory on @luinos root
+filesystems	/var/lib/nixos	NixOS state directory retired on Nix-free LuinOS
+nix-deps	home:.ssh/config	RemoteCommand targets remote Android phone nix-on-droid/Termux host, not local LuinOS
+packages	sysklogd	System syslog daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	eudev	Device manager udevd/udevadm in /luin/profiles/system (Finix references direct /nix/store service path)

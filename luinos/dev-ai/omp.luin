@@ -64,7 +64,7 @@
         ("eval" (obj
           ("autoBackground" (obj ("enabled" true) ("thresholdMs" 3600000)))
           ("js" false)))
-        ("python" (obj ("interpreter" "/var/lib/luin/bin/python3")))
+        ("python" (obj ("interpreter" "/luin/profiles/system/bin/python3")))
         ("codexResets" (obj ("autoRedeem5h" "no") ("autoRedeemWeekly" "no")))
         ("modelRoles" (obj
           ("default" "antigravity-cli/gemini-4-neon")
@@ -577,11 +577,11 @@
       "}\n"))
 
     ;; OMP package-backed extension symlinks (pi-chronobreak, pi-donsetch, omp-bot board.ts)
-    (symlink "home/.omp/agent/ext/pi-chronobreak" "/var/lib/luin/pkgs/pi-chronobreak")
+    (symlink "home/.omp/agent/ext/pi-chronobreak" "/luin/profiles/system/pkgs/pi-chronobreak")
     (home-link ".omp/agent/ext/pi-chronobreak" "home/.omp/agent/ext/pi-chronobreak")
-    (symlink "home/.omp/agent/ext/pi-donsetch" "/var/lib/luin/pkgs/pi-donsetch")
+    (symlink "home/.omp/agent/ext/pi-donsetch" "/luin/profiles/system/pkgs/pi-donsetch")
     (home-link ".omp/agent/ext/pi-donsetch" "home/.omp/agent/ext/pi-donsetch")
-    (symlink "home/.omp/agent/ext/board.ts" "/var/lib/luin/pkgs/omp-bot/omp/board.ts")
+    (symlink "home/.omp/agent/ext/board.ts" "/luin/profiles/system/pkgs/omp-bot/omp/board.ts")
     (home-link ".omp/agent/ext/board.ts" "home/.omp/agent/ext/board.ts")
 
     ;; NVIDIA ingine application profile (~/.nv/nvidia-application-profiles-rc.d/50-ingine)
@@ -593,9 +593,9 @@
 
     ;; OMP helper CLI scripts (/etc/luinos/bin/{secret,goldfish-audit,optchat-spend,optchat-service})
     (etc-file "luinos/bin/secret" 493
-      "#!/bin/sh\nexec /var/lib/luin/bin/bun /home/y0usaf/.omp/agent/ext/secrets/omp-secret.ts \"$@\"\n")
+      "#!/bin/sh\nexec /luin/profiles/system/bin/bun /home/y0usaf/.omp/agent/ext/secrets/omp-secret.ts \"$@\"\n")
     (etc-file "luinos/bin/goldfish-audit" 493
-      "#!/bin/sh\nOMP_HELPER_BIN=\"${OMP_HELPER_BIN:-/var/lib/luin/bin/omp}\" exec /var/lib/luin/bin/bun /home/y0usaf/.omp/agent/ext/goldfish/goldfish-audit.ts \"$@\"\n")
+      "#!/bin/sh\nOMP_HELPER_BIN=\"${OMP_HELPER_BIN:-/luin/profiles/system/bin/omp}\" exec /luin/profiles/system/bin/bun /home/y0usaf/.omp/agent/ext/goldfish/goldfish-audit.ts \"$@\"\n")
     (etc-file "luinos/bin/optchat-spend" 493
       ,(str
       "#!/bin/sh\n"
@@ -616,7 +616,7 @@
       ,(str
       "#!/bin/sh\n"
       "set -eu\n"
-      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "export PATH=/luin/profiles/system/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
       "dir=/home/y0usaf/.local/state/optchat\n"
       "mkdir -p \"$dir/log\" \"$dir/images\"\n"
       "[ -p \"$dir/optchatd.fifo\" ] || mkfifo \"$dir/optchatd.fifo\"\n"
@@ -631,7 +631,7 @@
       "cd \"$dir\"\n"
       "exec 9>\"$dir/optchatd.lock\"\n"
       "flock -n 9 || { echo \"optchat: already running ($dir/optchatd.lock is held)\" >&2; exit 1; }\n"
-      "exec /var/lib/luin/bin/omp --mode rpc --no-ui --no-session --no-extensions --tools \"\" --no-lsp --no-skills --no-rules --no-title   -e /home/y0usaf/.omp/agent/ext/optchat/service.ts <>\"$dir/optchatd.fifo\" >/dev/null\n"))
+      "exec /luin/profiles/system/bin/omp --mode rpc --no-ui --no-session --no-extensions --tools \"\" --no-lsp --no-skills --no-rules --no-title   -e /home/y0usaf/.omp/agent/ext/optchat/service.ts <>\"$dir/optchatd.fifo\" >/dev/null\n"))
 
     ;; Local abliterated & qwen4 launchers (modules/dev/ai/omp/ablit.nix)
     (etc-file "luinos/lib/omp-ablit-common.sh" 420

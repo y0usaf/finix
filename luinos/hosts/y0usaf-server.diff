@@ -5,7 +5,7 @@
 services	cron	Replaced on LuinOS by direct btrbk-snapshots PID 1 timer cell
 services	ctrl-alt-del	Handled directly by luinit PID 1 signal handler instead of separate finit task
 services	loadkmap	Default US console keymap does not require finit loadkmap task
-services	nix-daemon	LuinOS uses native /var/lib/luin CAS store with optional read-only @nix mount; nix-daemon retired
+services	nix-daemon	LuinOS uses pure /luin store (@luin); nix-daemon retired
 services	setvesablank	Console blanking unnecessary on headless server
 services	stage2-diag	Replaced by LuinOS kmsg-recorder + boot-breadcrumb cells
 services	btrbk-snapshots	LuinOS native daily snapshot timer replacing Finix cron btrbk job
@@ -22,7 +22,7 @@ etc	finit.conf	LuinOS uses compiled luinit binary instead of /etc/finit.conf
 etc	finit.d/*	LuinOS compiles all service/task/tty cells into the luinit binary instead of /etc/finit.d/*.conf
 etc	luinos/*	LuinOS declarative metadata, stage-1 configs, catalogs, server service configs, and helper wrappers under /etc/luinos/
 etc	crontab	Cron replaced by direct PID 1 btrbk-snapshots timer in LuinOS
-etc	nix/nix.conf	Nix daemon retired in LuinOS (@nix mounted read-only if present)
+etc	nix/nix.conf	Nix daemon and /etc/nix/nix.conf retired in pure Nix-free LuinOS
 etc	pki/tls/certs/ca-bundle.crt	Provided by nss-cacert staging; LuinOS adds emudhra distrust blacklist
 etc	profile.d/session-vars.sh	Headless server sets environment via profile.d/system-path.sh and service cell-env
 etc	protocols	Provided by iana-etc package staging
@@ -33,7 +33,7 @@ etc	ssl/certs/ca-certificates.crt	Provided by nss-cacert staging; eMudhra distru
 etc	ssl/trust-source	Provided by nss-cacert p11-kit staging
 etc	sysctl.d/60-finix.conf	Replaced by /etc/sysctl.d/99-luinos.conf (same 4 sysctl values verified in sysctl category)
 etc	tmpfiles.d/finix.conf	Replaced by /etc/luinos/tmpfiles.list + tmpfiles-wrappers/tmpfiles-files tasks
-etc	zoneinfo	Provided via /var/lib/luin/share/zoneinfo in package staging
+etc	zoneinfo	Provided via /luin/profiles/system/pkgs/tzdata/share/zoneinfo
 etc	btrbk/btrbk.conf	LuinOS materializes btrbk config in /etc/btrbk/btrbk.conf (Finix embeds in store script)
 etc	chrony.conf	LuinOS materializes chrony config in /etc/chrony.conf (Finix passes store path via -f)
 etc	group	LuinOS generates /etc/group declaratively from (group ...) entries (verified in groups category)
@@ -72,7 +72,6 @@ home	AGENTS.md	LuinOS host section documents luinit and luinos/base/persistence.
 
 # --- filesystems ---
 filesystems	/	LuinOS boots persistent Btrfs @luinos root subvolume (Finix uses ephemeral tmpfs /)
-filesystems	/var/lib/luin	LuinOS native CAS package/generation store Btrfs subvolume @luin
 filesystems	/sys/firmware/efi/efivars	LuinOS explicit efivarfs mount for efibootmgr/pstore drain
 
 # --- tmpfiles ---
@@ -88,3 +87,49 @@ tmpfiles	/run/postgresql	LuinOS explicit PostgreSQL runtime socket directory (07
 tmpfiles	/run/sshd	LuinOS explicit sshd privilege-separation runtime directory
 tmpfiles	/run/user/1000	LuinOS pre-creates user XDG_RUNTIME_DIR in tmpfiles as well as xdg-runtime-dir task
 tmpfiles	/var/lib/wireguard	LuinOS explicit WireGuard private key directory (0700 root:root)
+
+# --- Pure /luin store migration (retired Nix packages & LuinOS system profile) ---
+packages	nixos-firewall-tool-26.11	NixOS-only firewall helper retired on LuinOS (nftables managed declaratively)
+packages	systemd-tmpfiles	Replaced by LuinOS native tmpfiles-wrappers and tmpfiles-files PID 1 tasks
+packages	finit-5.0-rc1	Replaced by LuinOS native luinit PID 1
+packages	nix-2.35.6	Nix package manager retired on Nix-free LuinOS (replaced by pure /luin store)
+packages	wake-desktop	Provided declaratively as /etc/luinos/bin/wake-desktop in y0usaf-server-hw.luin
+packages	manzil-0.1.0	Replaced by LuinOS native --apply-home declarative generations
+packages	bash-interactive	Interactive bash placed first in /luin/profiles/system so sh/bash win over busybox
+packages	luin	Luin CLI and luin-store provided in /luin/profiles/system
+packages	luin-pkgs	Native Luin store importer/verifier/deduper in /luin/profiles/system
+packages	luinc	Native Luin compiler in /luin/profiles/system
+packages	luinit-ctl	Native luinit PID 1 controller in /luin/profiles/system
+packages	luinitctl	Native luinitctl compatibility CLI in /luin/profiles/system
+packages	luin-ctl	Native Luin CAS generation controller in /luin/profiles/system
+packages	luinos-initrd	Native LuinOS stage-1 initrd packer in /luin/profiles/system
+packages	luinos-pkg	Native LuinOS package archive utility in /luin/profiles/system
+packages	sudo	SUID wrapper source binary provided in /luin/profiles/system (Finix references direct /nix/store path)
+packages	tzdata	Zoneinfo package for /etc/localtime -> /luin/profiles/system/pkgs/tzdata/share/zoneinfo
+packages	nss-cacert	CA trust bundle for /etc/ssl/certs/ca-certificates.crt
+packages	ethtool	Runtime tool for Wake-on-LAN udev rule in /luin/profiles/system
+packages	coreutils	Core POSIX utilities in /luin/profiles/system (Finix references direct /nix/store paths)
+packages	mdevd	Server hotplug daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	nginx	Server reverse proxy daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	forgejo	Server git forge daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	mediamtx	Server media streaming daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	attic-server	Server binary cache daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	dhcpcd	Server DHCP client daemon in /luin/profiles/system (Finix references direct /nix/store service path)
+packages	shadow-4.20.3-su	Split shadow su binary output alongside shadow utilities
+# --- users/groups (Nix build sandbox retired) ---
+users	nixbld*	Nix build sandbox users retired on Nix-free LuinOS
+groups	nixbld	Nix build sandbox group retired on Nix-free LuinOS
+# --- filesystems (pure /luin store replaces @nix) ---
+filesystems	/nix	Nix store mount retired; LuinOS uses pure /luin store (@luin via luin-store)
+filesystems	/luin	Pure LuinOS package store Btrfs subvolume @luin mounted via (luin-store ...)
+# --- tmpfiles (/nix/var retired & proven inert; NixOS runtime compat paths provided) ---
+tmpfiles	/nix/var	Nix runtime dir retired; all 137 /nix/var strings in /luin/pkgs audited and proven inert (103 nixpkgs source, 14 retired nix tools, 18 fallback search paths shadowed by /luin/profiles/system and /run/current-system/sw, 2 OpenSSL fallback shadowed by SSL_CERT_FILE)
+tmpfiles	/nix/var/nix/*	Nix daemon socket and gcroots retired with nix-daemon; /nix/var proven inert in /luin/pkgs
+tmpfiles	/run/current-system	Deliberate NixOS runtime compat dir for 452 imported binaries/scripts referencing /run/current-system/sw
+tmpfiles	/run/current-system/sw	Deliberate NixOS runtime compat symlink -> /luin/profiles/system
+tmpfiles	/etc/profiles/per-user	Deliberate NixOS runtime compat dir for 19 imported binaries/scripts referencing /etc/profiles/per-user
+tmpfiles	/etc/profiles/per-user/*	Deliberate NixOS runtime compat symlinks -> /luin/profiles/<user> (root -> /luin/profiles/system)
+tmpfiles	/etc/ssl/certs	CA bundle directory providing system TLS trust without /nix/var
+tmpfiles	/etc/ssl/certs/ca-*	CA bundle symlinks -> /luin/profiles/system/pkgs/nss-cacert/etc/ssl/certs/ca-bundle.crt (shadows OpenSSL /nix/var fallback)
+tmpfiles	/var/lib/luin	LuinOS /etc and /home CAS generation store directory on @luinos root
+packages	sysklogd	System syslog daemon in /luin/profiles/system (Finix references direct /nix/store service path)

@@ -28,14 +28,25 @@ CATEGORIES = [
     "tmpfiles",
     "wrappers",
     "networking",
+    "nix-deps",
 ]
 
 _NIX_STORE_RE = re.compile(r"/nix/store/[0-9a-z]{32}-[^/\s\"':;),]+")
-_LUIN_STORE_RE = re.compile(r"/var/lib/luin(?:/pkgs/[^/\s\"':;),]+)?")
+_LUIN_STORE_RE = re.compile(r"(?:/luin/(?:profiles/[^/\s\"':;),]+(?:/pkgs/[^/\s\"':;),]+)?|pkgs/[0-9a-z]{32}-[^/\s\"':;),]+)|/var/lib/luin(?:/pkgs/[^/\s\"':;),]+)?)")
 _LUIN_ETC_BIN_RE = re.compile(r"/etc/luinos/(?:bin|omp-bot-guards|omp-bot|omp-box)(?:/[^/\s\"':;),]+)?")
 _SW_PATH_RE = re.compile(r"/run/current-system/sw")
 _SHELL_NIX_RE = re.compile(r"/nix/store/[0-9a-z]{32}-[^/\s]+/bin/([A-Za-z0-9._+-]+)")
-_SHELL_LUIN_RE = re.compile(r"(?:/var/lib/luin|/run/current-system/sw|/usr|/bin)(?:/bin)?/([A-Za-z0-9._+-]+)")
+_SHELL_LUIN_RE = re.compile(r"(?:/luin/profiles/[^/\s]+|/luin/pkgs/[0-9a-z]{32}-[^/\s]+|/var/lib/luin|/run/current-system/sw|/usr|/bin)(?:/bin)?/([A-Za-z0-9._+-]+)")
+
+_NIX_DEP_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("nix-store", re.compile(r"/nix/store")),
+    ("nix-var", re.compile(r"/nix/var")),
+    ("nix-ro-bridge", re.compile(r"nix-ro-bridge")),
+    ("pkg-import-nix", re.compile(r"pkg-import-nix")),
+    ("nix-daemon", re.compile(r"\bnix-daemon\b|\bNIX_REMOTE\b")),
+    ("nix-profile", re.compile(r"\.nix-profile")),
+    ("nixos-runtime", re.compile(r"/var/lib/nixos|/run/booted-system|/nix/profiles")),
+]
 
 SERVICE_EQUIV: dict[str, list[str]] = {
     "rtkit-daemon": ["rtkit"],
@@ -403,8 +414,8 @@ def _compare_file_trees(
             if fe.get("kind") in ("dir", "file") and (
                 _norm_store(lt) == _norm_store(fs)
                 or (os.path.basename(lt) and os.path.basename(lt) == os.path.basename(fs))
+                or lt.startswith("/luin/")
                 or lt.startswith("/var/lib/luin/")
-                or lt.startswith("/nix/store/")
             ):
                 r.record_semantic(path, "symlink-store-path", f"finix={fs} luinos={lt}")
                 continue
@@ -415,6 +426,230 @@ def _compare_file_trees(
             r.record_semantic(path, info)
         else:
             r.record_diff("mismatch", path, info, allowlist, used_rules)
+
+
+def _scan_nix_patterns(text: str) -> list[str]:
+    return [name for name, rx in _NIX_DEP_PATTERNS if rx.search(text)]
+
+
+def _luin_closure_from_db(roots: list[str], db_dir: Path) -> tuple[set[str], list[str]]:
+    visited: set[str] = set()
+    nixref_hits: list[str] = []
+    stack = list(roots)
+    while stack:
+        cur = stack.pop()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        df = db_dir / cur
+        if not df.is_file():
+            continue
+        for ln in df.read_text(errors="replace").splitlines():
+            if ln.startswith("ref "):
+                ref = ln[4:].strip()
+                if ref and ref not in visited:
+                    stack.append(ref)
+            elif ln.startswith("nixref "):
+                nixref_hits.append(f"{cur}:{ln}")
+    return visited, nixref_hits
+
+
+def _spot_check_luin_pkgs(closure: set[str], roots: list[str], pkgs_dir: Path) -> tuple[int, int, list[str]]:
+    key_prefixes = (
+        "bash-interactive-", "openssh-", "chrony-", "util-linux-", "coreutils-",
+        "luin-0.2", "luin-pkgs", "luinc-", "luinit-ctl", "nftables-", "tailscale-",
+        "sudo-", "shadow-", "git-", "jq-", "curl-", "python3-", "nginx-", "forgejo-",
+        "mdevd-", "docker-", "elogind-", "tomoe-", "tern-",
+    )
+    selected: list[str] = []
+    seen: set[str] = set()
+    for bn in roots:
+        drv = bn[33:] if len(bn) > 33 else bn
+        if any(drv.startswith(p) for p in key_prefixes) and bn not in seen:
+            seen.add(bn)
+            selected.append(bn)
+    for bn in sorted(closure):
+        if len(selected) >= 32:
+            break
+        if bn not in seen:
+            seen.add(bn)
+            selected.append(bn)
+    files_checked = 0
+    hits: list[str] = []
+    skip_ext = (".gz", ".xz", ".zst", ".bz2", ".zip", ".jar", ".whl", ".asar", ".ko")
+    for bn in selected:
+        pdir = pkgs_dir / bn
+        if not pdir.is_dir():
+            continue
+        pkg_files = 0
+        for dp, dnames, fnames in os.walk(pdir, followlinks=False):
+            dnames.sort()
+            fnames.sort()
+            for fn in fnames:
+                if pkg_files >= 40:
+                    break
+                if fn.endswith(skip_ext):
+                    continue
+                fp = Path(dp) / fn
+                if fp.is_symlink() or not fp.is_file():
+                    continue
+                try:
+                    st = fp.stat()
+                    if st.st_size > 16 * 1024 * 1024:
+                        continue
+                    data = fp.read_bytes()
+                except OSError:
+                    continue
+                files_checked += 1
+                pkg_files += 1
+                if b"/nix/store/" in data:
+                    hits.append(f"{bn}/{fp.relative_to(pdir).as_posix()}")
+            if pkg_files >= 40:
+                break
+    return len(selected), files_checked, hits
+
+
+def _check_nix_deps(
+    r: CategoryResult,
+    luinos: dict[str, Any],
+    allowlist: list[tuple[str, str, str]],
+    used_rules: set[int],
+) -> None:
+    host = luinos["meta"]["host"]
+    bad_cells = [
+        c for c in sorted(luinos.get("services", {}))
+        if c == "nix-daemon" or c.startswith("nix-") or "nix-ro-bridge" in c
+    ]
+    if bad_cells:
+        for c in bad_cells:
+            r.record_diff("mismatch", f"cell:{c}", "Nix cell present in LuinOS plan", allowlist, used_rules)
+    else:
+        r.record_exact("cells:no-nix-daemon", f"checked {len(luinos.get('services', {}))} cells")
+
+    mounts = luinos.get("filesystems", {}).get("mounts", {})
+    nix_mounts = [
+        m for m, info in sorted(mounts.items())
+        if m == "/nix" or m.startswith("/nix/") or any("@nix" in o for o in info.get("options", []))
+    ]
+    if nix_mounts:
+        for m in nix_mounts:
+            r.record_diff("mismatch", f"mount:{m}", f"Nix mount present: {mounts[m]}", allowlist, used_rules)
+    else:
+        r.record_exact("mounts:no-nix-mount", f"checked {len(mounts)} mounts")
+
+    luin_mnt = mounts.get("/luin")
+    if luin_mnt and any("subvol=@luin" in o for o in luin_mnt.get("options", [])):
+        r.record_exact("mounts:luin-store", f"{luin_mnt.get('fsType')} subvol=@luin")
+    else:
+        r.record_diff("missing", "mounts:luin-store", "missing /luin btrfs @luin mount via (luin-store ...)", allowlist, used_rules)
+
+    etc_tree = luinos.get("etc", {})
+    etc_hits = 0
+    for rel, info in sorted(etc_tree.items()):
+        hay = (info.get("text") or "") + "\n" + (info.get("link_target") or "")
+        found = _scan_nix_patterns(hay)
+        if rel in ("luinos/stage1.conf", "luinos/stage1-mounts.list") and ("/sysroot/nix" in hay or "@nix" in hay):
+            found.append("stage1-nix-mount")
+        if found:
+            etc_hits += 1
+            r.record_diff("mismatch", f"etc:{rel}", f"patterns={','.join(sorted(set(found)))}", allowlist, used_rules)
+    if etc_hits == 0:
+        r.record_exact("etc:no-nix-deps", f"scanned {len(etc_tree)} etc entries")
+
+    home_tree = luinos.get("home", {})
+    home_hits = 0
+    for rel, info in sorted(home_tree.items()):
+        hay = (info.get("text") or "") + "\n" + (info.get("link_target") or "")
+        found = _scan_nix_patterns(hay)
+        if found:
+            home_hits += 1
+            r.record_diff("mismatch", f"home:{rel}", f"patterns={','.join(sorted(set(found)))}", allowlist, used_rules)
+    if home_hits == 0:
+        r.record_exact("home:no-nix-deps", f"scanned {len(home_tree)} home entries")
+
+    tf_map = {t["path"]: t for t in luinos.get("tmpfiles", [])}
+    sw = tf_map.get("/run/current-system/sw")
+    if sw and sw.get("type") == "L+" and sw.get("arg") == "/luin/profiles/system":
+        r.record_exact("compat:/run/current-system/sw", "-> /luin/profiles/system")
+    else:
+        r.record_diff("missing", "compat:/run/current-system/sw", "missing symlink /run/current-system/sw -> /luin/profiles/system", allowlist, used_rules)
+
+    if "/run/wrappers" in mounts:
+        r.record_exact("compat:/run/wrappers", "tmpfs mount present")
+    else:
+        r.record_diff("missing", "compat:/run/wrappers", "missing /run/wrappers mount", allowlist, used_rules)
+
+    per_user = [p for p, t in tf_map.items() if p.startswith("/etc/profiles/per-user/") and t.get("type") == "L+"]
+    if per_user:
+        r.record_exact("compat:/etc/profiles/per-user", f"{len(per_user)} user profile links")
+    else:
+        r.record_diff("missing", "compat:/etc/profiles/per-user", "missing /etc/profiles/per-user/* compat symlinks", allowlist, used_rules)
+
+    ca_link = tf_map.get("/etc/ssl/certs/ca-certificates.crt")
+    if ca_link and ca_link.get("arg", "").startswith("/luin/profiles/system/"):
+        r.record_exact("compat:ca-certificates", ca_link["arg"])
+    else:
+        r.record_diff("missing", "compat:ca-certificates", "missing /etc/ssl/certs/ca-certificates.crt -> /luin/profiles/system/...", allowlist, used_rules)
+
+    nix_var_tfs = [p for p in sorted(tf_map) if p.startswith("/nix/")]
+    if nix_var_tfs:
+        for p in nix_var_tfs:
+            r.record_diff("mismatch", f"tmpfile:{p}", "Nix tmpfile present", allowlist, used_rules)
+    else:
+        r.record_exact("compat:no-nix-var-tmpfiles", "0 /nix/* tmpfiles")
+
+    sprof = luinos.get("store_profiles", {})
+    sys_prof = sprof.get("system", [])
+    if not sys_prof:
+        r.record_diff("missing", "profile:system", "no (store-profile \"system\" ...) declared", allowlist, used_rules)
+        return
+    r.record_exact("profile:system-declared", f"{len(sys_prof)} roots")
+
+    bad_prof = [
+        e["name"] for e in sys_prof
+        if "/nix/store" in e.get("store_path", "")
+        or e["name"] in ("nix", "nix-daemon", "nh-wrapped")
+        or e.get("drv_name", "").startswith("nix-2.")
+    ]
+    if bad_prof:
+        for b in bad_prof:
+            r.record_diff("mismatch", f"profile-pkg:{b}", "Nix package in system store-profile", allowlist, used_rules)
+    else:
+        r.record_exact("profile:no-nix-pkgs", f"checked {len(sys_prof)} profile entries")
+
+    luin_root = Path(os.environ.get("LUIN_STORE_ROOT", "/luin"))
+    db_dir = luin_root / "db"
+    pkgs_dir = luin_root / "pkgs"
+    prof_dir = luin_root / "profiles"
+    prof_name = f"system-{host}" if (prof_dir / f"system-{host}").exists() else "system"
+    if db_dir.is_dir() and pkgs_dir.is_dir():
+        roots = [e["store_basename"] for e in sys_prof]
+        missing_db = [bn for bn in roots if not (db_dir / bn).is_file() or not (pkgs_dir / bn).exists()]
+        if missing_db:
+            for bn in missing_db[:20]:
+                r.record_diff("missing", f"store-path:{bn}", "not imported into /luin/pkgs", allowlist, used_rules)
+        else:
+            r.record_exact("store:all-roots-present", f"{len(roots)}/{len(roots)} in /luin/db")
+        closure, nixref_hits = _luin_closure_from_db(roots, db_dir)
+        if nixref_hits:
+            for nh in nixref_hits[:20]:
+                r.record_diff("mismatch", f"closure-nixref:{nh}", "db recorded nixref", allowlist, used_rules)
+        else:
+            r.record_exact("closure:db-zero-nixref", f"{len(closure)} closure paths")
+        n_pkgs, n_files, spot_hits = _spot_check_luin_pkgs(closure, roots, pkgs_dir)
+        if spot_hits:
+            for sh_hit in spot_hits[:20]:
+                r.record_diff("mismatch", f"closure-spot:{sh_hit}", "/nix/store string in uncompressed file", allowlist, used_rules)
+        else:
+            r.record_exact("closure:spot-check-clean", f"{n_files} files across {n_pkgs} pkgs")
+        r.meta = {
+            "profile_name": prof_name,
+            "profile_roots": len(roots),
+            "luin_closure_paths": len(closure),
+            "spot_checked_pkgs": n_pkgs,
+            "spot_checked_files": n_files,
+            "spot_hits": len(spot_hits),
+        }
 
 
 def compare_host(
@@ -823,6 +1058,7 @@ def compare_host(
                         f"missing={missing_r[:3]} extra={extra_r[:3]}",
                         allowlist, used_rules,
                     )
+    _check_nix_deps(results["nix-deps"], luinos, allowlist, used_rules)
 
     unused_allowlist = [
         {"category": cat, "item": pat, "reason": reason}

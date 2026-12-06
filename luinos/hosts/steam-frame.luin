@@ -46,7 +46,7 @@ table inet filter {
     (uid 1000)
     (gid 100)
     (home "/home/steamos")
-    (shell "/var/lib/luin/bin/bash")
+    (shell "/luin/profiles/system/bin/bash")
     (timezone "America/Toronto")
     (locale "en_US.UTF-8")
     (pool-uuid "4bac5c02-4a89-4377-8388-ce55ef171552")))
@@ -57,16 +57,16 @@ table inet filter {
     `((hostname "steam-frame")
       (locale "en_US.UTF-8")
       (etc-file "timezone" 420 "America/Toronto\n")
-      (symlink "etc/localtime" "/var/lib/luin/share/zoneinfo/America/Toronto")
+      (symlink "etc/localtime" "/luin/profiles/system/pkgs/tzdata/share/zoneinfo/America/Toronto")
       (etc-link "localtime" "etc/localtime")
       (host "127.0.0.1" "localhost")
       (host "::1" "localhost")
       (host "127.0.0.2" "steam-frame")
 
       ; Core users & groups (steamos primary user, matching config.nix)
-      (user "root" 0 0 "/root" "/var/lib/luin/bin/bash")
-      (user "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/bash")
-      (user "nobody" 65534 65534 "/var/empty" "/var/lib/luin/bin/nologin")
+      (user "root" 0 0 "/root" "/luin/profiles/system/bin/bash")
+      (user "steamos" 1000 100 "/home/steamos" "/luin/profiles/system/bin/bash")
+      (user "nobody" 65534 65534 "/var/empty" "/luin/profiles/system/bin/nologin")
       (group "root" 0)
       (group "wheel" 1 "steamos")
       (group "audio" 17 "steamos")
@@ -132,7 +132,7 @@ table inet filter {
       (task "bolo-models" "/etc/luinos/bin/bolo-fetch-model")
       (cell-user "bolo-models" 1000 100 "steamos" "")
       (after "bolo-models" "net-lo")
-      (user-service "bolod" "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/bolod")
+      (user-service "bolod" "steamos" 1000 100 "/home/steamos" "/luin/profiles/system/bin/bolod")
       (after "bolod" "bolo-models")
       (home-file-gen ".config/bolo/manifest.json" 420
         (json out (obj
@@ -167,7 +167,7 @@ table inet filter {
           ("Exec" "luinit-ctl restart mado")
           ("Type" "Application")))
       (user-service "mado" "steamos" 1000 100 "/home/steamos"
-        "/var/lib/luin/bin/mado-view" "192.168.2.201" "--stats")
+        "/luin/profiles/system/bin/mado-view" "192.168.2.201" "--stats")
       (cell-env "mado" "DISABLE_VULKAN_FDM_INJECTION_LAYER=1")
       (after "mado" "net-lo" "steamvr")
 
@@ -176,21 +176,21 @@ table inet filter {
         "#!/bin/sh\nset -eu\nconf=\"$HOME/.config/frame-hand-tracking\"\nmkdir -p \"$conf\"\n[ -e \"$conf/handtracking.conf\" ] || install -m644 /var/lib/luin/share/frame-hand-tracking/config/handtracking.example.conf \"$conf/handtracking.conf\"\nif [ ! -e \"$conf/driver.txt\" ]; then\n  sed -E 's/^hand_model_when[[:space:]]*=.*/hand_model_when = always/' /var/lib/luin/share/frame-hand-tracking/config/driver.example.txt > \"$conf/driver.txt\"\n  chmod 644 \"$conf/driver.txt\"\nfi\npaths=\"$HOME/.config/openvr/openvrpaths.vrpath\"\nif [ ! -e \"$paths\" ] && [ -r /usr/share/deckard/openvrpaths.vrpath ]; then\n  install -Dm644 /usr/share/deckard/openvrpaths.vrpath \"$paths\"\nfi\nif [ -r \"$paths\" ]; then\n  driver=\"$HOME/.local/share/frame-hand-tracking/driver/fht\"\n  jq --arg d \"$driver\" '.external_drivers = (((.external_drivers // []) | map(select(. != $d))) + [$d])' \"$paths\" > \"$paths.tmp\"\n  mv \"$paths.tmp\" \"$paths\"\nfi\n")
       (task "umeframe-setup" "/etc/luinos/bin/umeframe-setup")
       (cell-user "umeframe-setup" 1000 100 "steamos" "")
-      (user-service "steamvr" "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/steamvr-session")
+      (user-service "steamvr" "steamos" 1000 100 "/home/steamos" "/luin/profiles/system/bin/steamvr-session")
       (cell-env "steamvr" "LD_PRELOAD=/var/lib/luin/lib/libfht_camtap.so")
       (after "steamvr" "umeframe-setup")
-      (user-service "fht-trackerd" "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/fht-trackerd")
+      (user-service "fht-trackerd" "steamos" 1000 100 "/home/steamos" "/luin/profiles/system/bin/fht-trackerd")
       (after "fht-trackerd" "steamvr")
       (home-file-gen ".local/share/applications/umeframe.desktop" 420
         (desktop-entry out
           ("Name" "UmeFrame")
           ("Comment" "Hand tracking settings")
-          ("Exec" "/var/lib/luin/bin/fht_settings")
+          ("Exec" "/luin/profiles/system/bin/fht_settings")
           ("Icon" "/var/lib/luin/share/fht_settings/icon.png")
           ("Categories" (list "Settings"))
           ("Type" "Application")))
       (home-link ".local/share/frame-hand-tracking/driver/fht" "/var/lib/luin/share/fht")
-      (home-link ".local/share/frame-hand-tracking/bin/fht_handview" "/var/lib/luin/bin/fht_handview")
+      (home-link ".local/share/frame-hand-tracking/bin/fht_handview" "/luin/profiles/system/bin/fht_handview")
       (home-link ".local/share/frame-hand-tracking/models/mediapipe" "/var/lib/luin/share/frame-hand-tracking/models/mediapipe")
       (home-link ".local/share/frame-hand-tracking/models/umetrack/LICENSE" "/var/lib/luin/share/umetrack-models/LICENSE")
       (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_1view.onnx" "/var/lib/luin/share/umetrack-models/umetrack_1view.onnx")
@@ -218,7 +218,7 @@ table inet filter {
 
       ; Frame aarch64 package catalog (all steam-frame packages)
       (etc-file "luinos/packages-catalog.tsv" 420
-        "# pkg_name\tbucket\tstrategy\tdrv_name\tnix_store_path\nneovim\tB\tpkg-import-nix\tneovim-aarch64\taarch64-pending\nbolo\tA\tpkg-build\tbolo-aarch64\taarch64-pending\nbolod\tA\tpkg-build\tbolod-aarch64\taarch64-pending\nmado-view\tA\tpkg-build\tmado-view-aarch64\taarch64-pending\numeframe\tA\tpkg-build\tumeframe-aarch64\taarch64-pending\numetrack-models\tB\tpkg-import-nix\tumetrack-models\tdata-arch-independent\nbeat-saber-mods\tA\tinline-script\tbeat-saber-mods\t/etc/luinos/bin/beat-saber-mods\ngit\tB\tpkg-import-nix\tgit-aarch64\taarch64-pending\ntmux\tB\tpkg-import-nix\ttmux-aarch64\taarch64-pending\ncleanker\tA\tpkg-build\tcleanker-aarch64\taarch64-pending\ndotool\tB\tpkg-import-nix\tdotool-aarch64\taarch64-pending\n"))
+        "# pkg_name\tbucket\tstrategy\tdrv_name\tluin_store_path\nneovim\tB\tluin-store\tneovim-aarch64\taarch64-pending\nbolo\tA\tpkg-build\tbolo-aarch64\taarch64-pending\nbolod\tA\tpkg-build\tbolod-aarch64\taarch64-pending\nmado-view\tA\tpkg-build\tmado-view-aarch64\taarch64-pending\numeframe\tA\tpkg-build\tumeframe-aarch64\taarch64-pending\numetrack-models\tB\tluin-store\tumetrack-models\tdata-arch-independent\nbeat-saber-mods\tA\tinline-script\tbeat-saber-mods\t/etc/luinos/bin/beat-saber-mods\ngit\tB\tluin-store\tgit-aarch64\taarch64-pending\ntmux\tB\tluin-store\ttmux-aarch64\taarch64-pending\ncleanker\tA\tpkg-build\tcleanker-aarch64\taarch64-pending\ndotool\tB\tluin-store\tdotool-aarch64\taarch64-pending\n"))
     ; Reuse shared git & tmux home configs from tools.luin
     (host-pick-by-key (mod-tools) '(home-file home-file-gen) '(".config/git/config" ".config/tmux/tmux.conf"))))
 
