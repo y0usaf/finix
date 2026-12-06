@@ -4,3 +4,16 @@ html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-blocks,
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-blk {
 	display: none;
 }
+html.lay-dock.tabs-v:not(.tabs-auto) .ft,
+html.lay-dock.tabs-v:not(.tabs-auto) .ft.on,
+html.lay-dock.tabs-v:not(.tabs-auto) .wgc-cwd .wgc-foot > button.wgc-btn:first-of-type,
+html.lay-dock.tabs-v:not(.tabs-auto) .wgc-cwd .wgc-foot:not(:has(> button.wgc-btn:nth-of-type(2))),
+html.lay-dock.tabs-v:not(.tabs-auto) .wgc[data-widget='git'] .wgc-foot .wgc-btn,
+html.lay-dock.tabs-v:not(.tabs-auto) .wgc[data-widget='git'] .wgc-foot:not(:has(.wgc-hint:not(:empty))) {
+	display: none !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) .wgc-cwd .wgc-cwd-seg,
+html.lay-dock.tabs-v:not(.tabs-auto) .wgc-cwd .wgc-cwd-ent {
+	pointer-events: none !important;
+	cursor: default !important;
+}

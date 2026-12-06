@@ -16,6 +16,16 @@ html.lay-dock.tabs-v:not(.tabs-auto) body {
 html.lay-dock.tabs-v:not(.tabs-auto) aside#sidebar {
 	z-index: 25 !important;
 }
+html.lay-dock.tabs-v:not(.tabs-auto) aside#sidebar:has(
+	~ nav#tabbar.tn-joined,
+	+ main#panel .tn-pane.on:not(.off) .sf-layer > .sf-picker:not(.pk-inline),
+	+ main#panel .tn-pane.on:not(.off) .sf-layer > .sf-prefs.sf-window,
+	+ main#panel .tn-pane.on:not(.off) .sf-layer > .sf-overlay:not(.at-caret) > .sf-ov-dim:not(.sf-hidden),
+	+ main#panel .tn-stage > .pf.sheet.on
+) {
+	opacity: 0 !important;
+	pointer-events: none !important;
+}
 html.lay-dock.tabs-v:not(.tabs-auto) #carly,
 html.lay-dock.tabs-v:not(.tabs-auto) #cmp,
 html.lay-dock.tabs-v:not(.tabs-auto) .kit-popover-layer,
@@ -36,6 +46,15 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat {
 	height: auto !important;
 	z-index: 2 !important;
 	overflow: visible !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel:has(
+	~ nav#tabbar.tn-joined,
+	.tn-pane.on:not(.off) .sf-layer > .sf-picker:not(.pk-inline),
+	.tn-pane.on:not(.off) .sf-layer > .sf-prefs.sf-window,
+	.tn-pane.on:not(.off) .sf-layer > .sf-overlay:not(.at-caret) > .sf-ov-dim:not(.sf-hidden),
+	.tn-stage > .pf.sheet.on
+) {
+	z-index: 35 !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tn-stage {
 	bottom: 0 !important;
@@ -455,12 +474,12 @@ html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel
 		transform 0.16s var(--cc-ease) 0s;
 }
 
-html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-dim {
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not(.pk-inline) > .pk-dim {
 	background: none;
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet {
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not(.pk-inline) > .pk-sheet {
 	position: relative !important;
 	left: auto !important;
 	top: auto !important;
@@ -494,17 +513,29 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .
 	animation: none !important;
 	overflow: hidden;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet > * {
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not(.pk-inline) > .pk-sheet > * {
 	-stencil-island: content;
 	animation: dockFace 230ms linear backwards;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet .pk-sticky {
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not(.pk-inline) > .pk-sheet .pk-sticky {
 	background: var(--dock-ink);
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet::after {
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not(.pk-inline) > .pk-sheet::after {
 	display: none;
+}
+.sf-picker.sq-bar {
+	zoom: 1;
+	flex: 0 1 auto;
+	flex-direction: column;
+	height: auto;
+	padding: 0;
+	gap: 0;
+	font-size: 13px;
+	letter-spacing: -0.003em;
+	overflow: visible;
+	box-shadow: none;
 }
 @media (max-width: 900px) {
 	html.lay-dock.tabs-v:not(.tabs-auto) {

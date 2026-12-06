@@ -389,7 +389,7 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	color: transparent;
 }
 :root:not(#carly) .sf-chat-reader.sf-main > [data-role='omp.working'] {
-	margin: 0 0 14px max(-8px, calc((100% - var(--carly-col)) / 2 - 8px));
+	margin: 6px 0 14px max(-8px, calc((100% - var(--carly-col)) / 2 - 8px));
 }
 :root:not(#carly) .sf-chat-reader [data-role='omp.working'] > * {
 	display: none;

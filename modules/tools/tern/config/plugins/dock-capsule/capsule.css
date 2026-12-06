@@ -3,8 +3,8 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--vt-w: 44px;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
-	left: calc(198px * var(--tn-zoom, 1));
-	right: calc(198px * var(--tn-zoom, 1));
+	left: calc(198px * var(--tn-zoom, 1)) !important;
+	right: calc(198px * var(--tn-zoom, 1)) !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
 	top: 50%;
@@ -36,7 +36,8 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
 	transition:
 		left 0.24s var(--out),
 		width 0.2s var(--out),
-		border-radius 0.2s var(--out);
+		border-radius 0.2s var(--out),
+		opacity 0.14s ease;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover {
 	width: 170px;
@@ -112,13 +113,13 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) .tn-vt .
 }
 @media (max-width: 900px) {
 	html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
-		left: calc(58px * var(--tn-zoom, 1));
-		right: calc(58px * var(--tn-zoom, 1));
+		left: calc(58px * var(--tn-zoom, 1)) !important;
+		right: calc(58px * var(--tn-zoom, 1)) !important;
 	}
 }
 @media (max-width: 600px) {
 	html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
-		left: 0;
-		right: 0;
+		left: 0 !important;
+		right: 0 !important;
 	}
 }
