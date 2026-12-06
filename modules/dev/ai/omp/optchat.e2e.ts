@@ -81,7 +81,15 @@ process.env.OPTCHAT_BOTS = bots;
 const tools: Record<string, { execute: (id: string, p: unknown) => Promise<{ content: { type: string; text?: string }[] }> }> = {};
 const any: unknown = new Proxy(() => any, { get: () => any });
 const { default: optchat } = await import(path.join(ext, "extension.ts"));
-optchat({ zod: any, registerTool: (t: { name: string }) => (tools[t.name] = t as never), on() {}, events: { on() {} } });
+const hooks: Record<string, (e: unknown, c: unknown) => Promise<unknown>> = {};
+optchat({
+	zod: any,
+	registerTool: (t: { name: string }) => (tools[t.name] = t as never),
+	on(ev: string, fn: (e: unknown, c: unknown) => Promise<unknown>) {
+		hooks[ev] = fn;
+	},
+	events: { on() {} },
+});
 const seen: string[] = [];
 const zoom = async (p: unknown) => {
 	const text = (await tools.zoom.execute("t", p)).content.map((b) => b.text ?? "").join("\n");
@@ -161,5 +169,104 @@ want((await zoom(link(done))) === turn && (await zoom(link(asked))) === whole &&
 for (const text of seen) for (const secret of secrets) want(!text.includes(secret), "no zoom output carries a credential", text);
 want(digest() === before && fs.readFileSync(lloyd.archive, "utf8").includes(secrets[1]) && fs.readFileSync(lloyd.archive, "utf8").includes(bare), "the raw session stays untouched on disk", "");
 for (const [file, n] of [[lloyd.archive, 3], [path.join(wren.dir, "sessions", "archive", `${wren.base}.1795818124.jsonl`), 2]] as const) want(fs.readFileSync(file, "utf8").split(bare).length === n + 1, "the unlabeled token sits in call arguments, tool output and an async result on disk", file);
+let aborted = false;
+const fakeCtx = {
+	mode: "tui",
+	agent: { kind: "main" },
+	model: { provider: "test", id: "m", contextWindow: 100_000, maxTokens: 16_000 },
+	getSystemPrompt: () => "sys",
+	abort: () => {
+		aborted = true;
+	},
+	sessionManager: {
+		getSessionFile: () => path.join(lloyd.dir, "sessions", `${lloyd.base}.jsonl`),
+		getSessionId: () => "01a1f425-lloyd",
+		getHeader: () => ({}),
+		getBranch: () => [],
+	},
+};
+await hooks.session_start({}, fakeCtx);
+const hugeDetailsMsg = { role: "toolResult", toolName: "bash", toolCallId: "b1", timestamp: hour(16, 1), content: [{ type: "text", text: "ok" }], details: { trace: "x".repeat(4_000_000) } };
+const ctxOut = (await hooks.context({ messages: [{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: hour(16, 0) }, hugeDetailsMsg] }, fakeCtx)) as { messages: unknown[] } | undefined;
+want(!aborted && Array.isArray(ctxOut?.messages), "multi-MB top-level toolResult.details does not overflow OptChat context window", String(aborted));
+let nestedOverflow = false;
+try {
+	await hooks.context(
+		{ messages: [{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: hour(16, 2) }, { role: "assistant", content: [{ type: "toolCall", id: "b2", name: "bash", arguments: { details: "x".repeat(500_000) } }], timestamp: hour(16, 3) }] },
+		fakeCtx,
+	);
+} catch (err) {
+	nestedOverflow = String(err).includes("would send about");
+}
+want(nestedOverflow && aborted, "nested details inside toolCall arguments are still counted toward context tokens", `${nestedOverflow}/${aborted}`);
+aborted = false;
+await hooks.session_start({}, fakeCtx);
+const steerTurn: Record<string, unknown>[] = [
+	{ role: "user", content: [{ type: "text", text: "initial task" }], timestamp: hour(17, 0) },
+	{ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "t1", name: "eval", arguments: { code: "1" } }], timestamp: hour(17, 1) },
+	{ role: "toolResult", toolName: "eval", toolCallId: "t1", timestamp: hour(17, 2), content: [{ type: "text", text: "a".repeat(150_000) }] },
+];
+const beforeSteer = (await hooks.context({ messages: steerTurn }, fakeCtx)) as { messages: Record<string, unknown>[] };
+const steeredTurn = [...steerTurn, { role: "user", content: [{ type: "text", text: "mid-turn steer" }], timestamp: hour(17, 3) }];
+const afterSteer = (await hooks.context({ messages: steeredTurn }, fakeCtx)) as { messages: Record<string, unknown>[] };
+want(
+	afterSteer.messages.length === beforeSteer.messages.length + 1 &&
+		JSON.stringify(afterSteer.messages.slice(0, beforeSteer.messages.length)) === JSON.stringify(beforeSteer.messages),
+	"mid-turn steering past RAW keeps exact prefix without repinning",
+	`${beforeSteer.messages.length} -> ${afterSteer.messages.length}`,
+);
+const nextTurn = [
+	...steeredTurn,
+	{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "done with task" }], timestamp: hour(17, 4) },
+	{ role: "user", content: [{ type: "text", text: "brand new turn" }], timestamp: hour(17, 5) },
+];
+const afterSettled = (await hooks.context({ messages: nextTurn }, fakeCtx)) as { messages: Record<string, unknown>[] };
+want(
+	afterSettled.messages.length < nextTurn.length &&
+		JSON.stringify(afterSettled.messages.at(-1)).includes("brand new turn"),
+	"a new user turn after a settled reply still repins once over RAW",
+	`${nextTurn.length} -> ${afterSettled.messages.length}`,
+);
+const tightCtx = { ...fakeCtx, model: { provider: "test", id: "m", contextWindow: 40_000, maxTokens: 4_000 } };
+await hooks.session_start({}, tightCtx);
+const overflowTurn: Record<string, unknown>[] = [
+	{ role: "user", content: [{ type: "text", text: "keep initial prompt" }], timestamp: hour(18, 0) },
+	{ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "o1", name: "eval", arguments: { code: "1" } }], timestamp: hour(18, 1) },
+	{ role: "toolResult", toolName: "eval", toolCallId: "o1", timestamp: hour(18, 2), content: [{ type: "text", text: "b".repeat(80_000) }] },
+	{ role: "user", content: [{ type: "text", text: "keep mid-turn steer" }], timestamp: hour(18, 3) },
+	{ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "o2", name: "eval", arguments: { code: "2" } }], timestamp: hour(18, 4) },
+	{ role: "toolResult", toolName: "eval", toolCallId: "o2", timestamp: hour(18, 5), content: [{ type: "text", text: "c".repeat(80_000) }] },
+];
+const folded = (await hooks.context({ messages: overflowTurn }, tightCtx)) as { messages: Record<string, unknown>[] };
+const foldedHead = JSON.stringify(folded.messages[0]);
+want(
+	!aborted && foldedHead.includes("keep initial prompt") && foldedHead.includes("keep mid-turn steer"),
+	"emergency mid-turn overflow fold still works and preserves both initial prompt and mid-turn steering",
+	foldedHead.slice(0, 200),
+);
+await hooks.session_start({}, fakeCtx);
+const outOfOrder: Record<string, unknown>[] = [
+	{ role: "user", content: [{ type: "text", text: "old turn" }], timestamp: hour(19, 0) },
+	{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "d".repeat(80_000) }], timestamp: hour(19, 1) },
+	{ role: "custom", customType: "plan", content: "## Existing Plan", timestamp: hour(19, 2) + 5 },
+	{ role: "user", content: [{ type: "text", text: "current turn" }], timestamp: hour(19, 2) },
+];
+const oooStep1 = (await hooks.context({ messages: outOfOrder }, fakeCtx)) as { messages: Record<string, unknown>[] };
+const oooStep2 = (await hooks.context(
+	{
+		messages: [
+			...outOfOrder,
+			{ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "z1", name: "eval", arguments: { code: "1" } }], timestamp: hour(19, 3) },
+			{ role: "toolResult", toolName: "eval", toolCallId: "z1", timestamp: hour(19, 4), content: [{ type: "text", text: "ok" }] },
+		],
+	},
+	fakeCtx,
+)) as { messages: Record<string, unknown>[] };
+want(
+	oooStep2.messages.length === oooStep1.messages.length + 2 &&
+		JSON.stringify(oooStep2.messages.slice(0, oooStep1.messages.length)) === JSON.stringify(oooStep1.messages),
+	"out-of-order timestamp before anchor does not shift window on next step",
+	`${oooStep1.messages.length} -> ${oooStep2.messages.length}`,
+);
 fs.rmSync(root, { recursive: true, force: true });
 console.log("optchat zoom e2e: ok");

@@ -62,6 +62,8 @@ interface Pin {
 
 interface Snapshot extends Pin {
 	anchor: number;
+	anchorIndex: number;
+	anchorRole: string | undefined;
 	turn: number;
 }
 
@@ -126,6 +128,12 @@ function askText(message: Logged): string {
 
 function replied(message: Logged): boolean {
 	return message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted";
+}
+
+function settled(message: Logged): boolean {
+	if (!replied(message)) return false;
+	if (message.stopReason === "toolUse") return false;
+	return !Array.isArray(message.content) || !(message.content as Block[]).some((block) => block?.type === "toolCall");
 }
 
 function imagesOf(content: unknown): { data: string; mimeType: string }[] {
@@ -352,7 +360,8 @@ function countLines(file: string): number {
 
 function sized(message: unknown): number {
 	let images = 0;
-	const json = JSON.stringify(message, (_key, value) => {
+	const json = JSON.stringify(message, function (key, value) {
+		if (this === message && key === "details") return undefined;
 		if (value?.type !== "image" || typeof value.data !== "string") return value;
 		images++;
 		return undefined;
@@ -367,7 +376,7 @@ function turnStart(messages: Logged[]): number {
 	if (last < 0) return -1;
 	let start = last;
 	for (let k = last - 1; k >= 0; k--) {
-		if (replied(messages[k])) break;
+		if (settled(messages[k])) break;
 		if (messages[k].role === "user") start = k;
 	}
 	return start;
@@ -599,14 +608,30 @@ export default function optchat(pi: ExtensionAPI): void {
 			for (let k = Number(at[1]); k < Number(at[1]) + Number(at[2]); k++) if (!hidden.has(k)) return true;
 			return false;
 		});
-		snap = { view: kept.join("\n"), upto, time: Date.now(), anchor: pick < 0 ? 0 : (messages[pick].timestamp ?? 0), turn: turnMark(messages) };
-		return pick < 0 ? 0 : pick;
+		let at = pick < 0 ? 0 : pick;
+		while (at < messages.length && messages[at].role === "toolResult") at++;
+		snap = {
+			view: kept.join("\n"),
+			upto,
+			time: Date.now(),
+			anchor: messages[at]?.timestamp ?? 0,
+			anchorIndex: at,
+			anchorRole: messages[at]?.role,
+			turn: turnMark(messages),
+		};
+		return at;
 	}
 
 	function window(messages: Logged[]): number {
 		if (snap === undefined) return -1;
 		const anchor = snap.anchor;
-		let at = messages.findIndex((message) => (message.timestamp ?? 0) >= anchor);
+		let at =
+			snap.anchorIndex < messages.length &&
+			(messages[snap.anchorIndex].timestamp ?? 0) === anchor &&
+			messages[snap.anchorIndex].role === snap.anchorRole
+				? snap.anchorIndex
+				: messages.findIndex((message) => (message.timestamp ?? 0) === anchor && message.role === snap.anchorRole);
+		if (at < 0) at = messages.findIndex((message) => (message.timestamp ?? 0) >= anchor);
 		if (at < 0) at = messages.length;
 		while (at < messages.length && messages[at].role === "toolResult") at++;
 		if (at === messages.length) return -1;
@@ -628,7 +653,7 @@ export default function optchat(pi: ExtensionAPI): void {
 		if (turn >= 0 && turn < at) {
 			const prompt: Block[] = [];
 			for (let k = turn; k < at; k++) {
-				if (replied(messages[k])) break;
+				if (settled(messages[k])) break;
 				if (messages[k].role === "user") prompt.push(...blocks(messages[k].content));
 			}
 			const asks = messages

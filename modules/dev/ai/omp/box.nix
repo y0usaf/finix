@@ -775,8 +775,21 @@
       providers:
         antigravity-cli:
           modelOverrides:
+            gemini-4-neon:
+              imageCountBudget: 200
+            gemini-4-carbon:
+              imageCountBudget: 200
+            gemini-4-argon:
+              imageCountBudget: 200
+            gemini-4-hydrogen:
+              imageCountBudget: 200
+            gemini-3.8-flash:
+              imageCountBudget: 200
             claude-opus-5-5:
               contextWindow: 100000
+              imageCountBudget: 100
+            claude-sonnet-5-5:
+              imageCountBudget: 100
         vercel-ai-gateway:
           baseUrl: ${gatewayUrl}
           apiKey: "!echo unused"
