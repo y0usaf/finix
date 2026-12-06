@@ -1,0 +1,160 @@
+; LuinOS OMP Bot Fleet, Board & Scheduler Module (y0usaf-desktop)
+; Ports modules/dev/ai/omp-bot.nix and modules/dev/ai/omp-bot/{looks.json,pokeballs/*.svg}.
+(import "fmt_yaml.luin")
+
+(defmfn mod-omp-bot ()
+  `(
+    ;; Persistent directories for bot state & coordination board
+    (user-persist-dir "y0usaf" ".local/state/omp-bot")
+    (user-persist-dir "y0usaf" ".local/state/omp-board")
+    (user-persist-dir "y0usaf" ".config/omp-board")
+
+    ;; User environment & Tern plugin registration
+    (home-file ".config/omp-bot/env" 420
+      ,(str
+      "case \":$PATH:\" in *\":/etc/luinos/omp-bot-guards:\"*) ;; *) PATH=\"/etc/luinos/omp-bot-guards:$PATH\"; export PATH ;; esac\n"
+      ": \"${OMP_BIN:=/etc/luinos/bin/omp-bot-omp}\"\n"
+      ": \"${OMP_HELPER_BIN:=/var/lib/luin/bin/omp}\"\n"
+      ": \"${OMP_GOLDFISH_EXT:=/home/y0usaf/.omp/agent/ext/goldfish/goldfish.ts}\"\n"
+      "export OMP_HELPER_BIN OMP_GOLDFISH_EXT\n"
+      ": \"${OMP_BOT_EXTENSION:=/home/y0usaf/.omp/agent/ext/crest-auth.ts}\"\n"
+      ": \"${OMP_BOT_CWD_EXTENSION:=/home/y0usaf/.omp/agent/ext/cwd.ts}\"\n"
+      ": \"${OMP_BOT_SECRETS_EXTENSION:=/home/y0usaf/.omp/agent/ext/secrets/secrets.ts}\"\n"
+      ": \"${OMP_BOT_OPTCHAT:=/home/y0usaf/.omp/agent/ext/optchat}\"\n"
+      ": \"${OMP_BOT_PERSIST:=/etc/luinos/bin/omp-bot-persist}\"\n"
+      ": \"${OMP_BOT_MODEL:=antigravity-cli/gemini-4-neon}\"\n"))
+    (home-file ".config/tern/plugins/omp-bot.path" 420
+      "/var/lib/luin/pkgs/omp-bot/tern\n")
+
+    ;; Roster looks & all 20 pokeball SVGs (modules/dev/ai/omp-bot/)
+    (home-file-from ".config/omp-bot/looks.json" 420
+      "/home/y0usaf/finix/modules/dev/ai/omp-bot/looks.json")
+    (home-tree ".config/omp-bot/pokeballs"
+      "/home/y0usaf/finix/modules/dev/ai/omp-bot/pokeballs")
+
+    ;; Guarded process-kill wrappers for bot environments
+    (etc-file "luinos/omp-bot-guards/pkill" 493
+      "#!/bin/sh\necho \"refused: pkill is disabled in bot environments; use kill <PID> or omp-bot-helper kill NAME\" >&2\nexit 2\n")
+    (etc-file "luinos/omp-bot-guards/killall" 493
+      "#!/bin/sh\necho \"refused: killall is disabled in bot environments; use kill <PID> or omp-bot-helper kill NAME\" >&2\nexit 2\n")
+
+    ;; Lloyd advisor override & bot wrapper scripts
+    (etc-file-gen "luinos/omp-bot/lloyd-advisor.yml" 420
+      (yaml out (obj ("advisor" (obj ("enabled" true))))))
+    (etc-file "luinos/bin/omp-bot-omp" 493
+      ,(str
+      "#!/bin/sh\n"
+      "if [ -n \"${OMP_BOT_NAME-}\" ] && [ -r \"/home/y0usaf/.local/state/omp-board/tokens/$OMP_BOT_NAME\" ]; then\n"
+      "  export OMP_BOARD_TOKEN_FILE=\"/home/y0usaf/.local/state/omp-board/tokens/$OMP_BOT_NAME\"\n"
+      "fi\n"
+      "[ \"${OMP_BOT_NAME-}\" != Lloyd ] || set -- \"$@\" -e /home/y0usaf/.omp/agent/ext/ask-inbox.ts\n"
+      "if [ \"${OMP_BOT_NAME-}\" = Lloyd ]; then\n"
+      "  exec /var/lib/luin/bin/omp \"$@\" --config /etc/luinos/omp-bot/lloyd-advisor.yml\n"
+      "fi\n"
+      "exec /var/lib/luin/bin/omp \"$@\"\n"))
+    (etc-file "luinos/bin/omp-bot-persist" 493
+      ,(str
+      "#!/bin/bash\n"
+      "set -euo pipefail\n"
+      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "usage=\"usage: omp-bot-persist mount|purge PATH...\"\n"
+      "[ $# -ge 2 ] || { echo \"$usage\" >&2; exit 2; }\n"
+      "cmd=$1\n"
+      "shift\n"
+      "for path in \"$@\"; do\n"
+      "  case $path in\n"
+      "    \"~/\"?*) path=\"/home/y0usaf/${path#\"~/\"}\" ;;\n"
+      "    /home/y0usaf/?*) ;;\n"
+      "    *) echo \"omp-bot-persist: $path is outside /home/y0usaf\" >&2; exit 2 ;;\n"
+      "  esac\n"
+      "  rel=${path#/home/y0usaf/}\n"
+      "  case \"/$rel/\" in */../*|*/./*|*//*) echo \"omp-bot-persist: bad path $path\" >&2; exit 2 ;; esac\n"
+      "  src=\"/persist/home/y0usaf/$rel\"\n"
+      "  case $cmd in\n"
+      "    mount)\n"
+      "      if mountpoint -q \"$path\"; then echo \"$path\"; continue; fi\n"
+      "      mkdir -p \"$src\"\n"
+      "      if [ -d \"$path\" ] && [ -z \"$(ls -A \"$src\")\" ] && [ -n \"$(ls -A \"$path\")\" ]; then\n"
+      "        cp -a \"$path/.\" \"$src/\"\n"
+      "      elif [ -d \"$path\" ] && [ -n \"$(ls -A \"$path\")\" ]; then\n"
+      "        echo \"omp-bot-persist: $src already holds $path; mounting it over what $path gained since boot\" >&2\n"
+      "      fi\n"
+      "      mkdir -p \"$path\"\n"
+      "      /run/wrappers/bin/sudo -n mount --bind \"$src\" \"$path\"\n"
+      "      echo \"$path\"\n"
+      "      ;;\n"
+      "    purge)\n"
+      "      while mountpoint -q \"$path\"; do /run/wrappers/bin/sudo -n umount \"$path\"; done\n"
+      "      rm -rf -- \"$src\" \"$path\"\n"
+      "      ;;\n"
+      "    *) echo \"$usage\" >&2; exit 2 ;;\n"
+      "  esac\n"
+      "done\n"))
+    (etc-file "luinos/bin/omp-board-tokens" 493
+      ,(str
+      "#!/bin/sh\n"
+      "set -eu\n"
+      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "umask 077\n"
+      "state=/home/y0usaf/.local/state/omp-board\n"
+      "install -d -m 700 \"$state\" \"$state/tokens\"\n"
+      "entries=$(mktemp)\n"
+      "trap 'rm -f \"$entries\"' EXIT\n"
+      "emit() {\n"
+      "  bot=$1\n"
+      "  file=$state/tokens/$bot\n"
+      "  [ -s \"$file\" ] || head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \\n' >\"$file\"\n"
+      "  chmod 600 \"$file\"\n"
+      "  sum=$(sha256sum \"$file\" | cut -d' ' -f1)\n"
+      "  if [ \"$2\" = 1 ]; then\n"
+      "    jq -n --arg bot \"$bot\" --arg sum \"$sum\" '{bot: $bot, sha256: $sum, may_root: true, read: [\"*\"], write: [\"*\"]}' >>\"$entries\"\n"
+      "  elif [ \"$2\" = 2 ]; then\n"
+      "    jq -n --arg bot \"$bot\" --arg sum \"$sum\" '{bot: $bot, sha256: $sum, may_root: false, read: [\"*\"], write: [\"*\"]}' >>\"$entries\"\n"
+      "  else\n"
+      "    jq -n --arg bot \"$bot\" --arg sum \"$sum\" --arg own \"bot/$bot\" '{bot: $bot, sha256: $sum, may_root: false, read: [\"*\"], write: [$own, \"swarm\"]}' >>\"$entries\"\n"
+      "  fi\n"
+      "}\n"
+      "emit y0usaf 1\n"
+      "emit omp-bot-auto 1\n"
+      "emit CU-Bot 0\n"
+      "emit baobot 0\n"
+      "emit Regal 0\n"
+      "emit Sweep 0\n"
+      "emit Dash 0\n"
+      "emit Mint 0\n"
+      "emit CU-Security-Bot 0\n"
+      "roster=/home/y0usaf/.local/state/omp-bot/bots.json\n"
+      "if [ -r \"$roster\" ]; then\n"
+      "  jq -r '.[] | objects | select(.box != true) | .name | strings' \"$roster\" | while IFS= read -r hostbot; do\n"
+      "    [ -n \"$hostbot\" ] && emit \"$hostbot\" 2\n"
+      "  done\n"
+      "fi\n"
+      "jq -s '{bots: map(.bot), tokens: .}' \"$entries\" >\"$state/tokens.json.tmp\"\n"
+      "mv -f \"$state/tokens.json.tmp\" \"$state/tokens.json\"\n"
+      "install -d -m 700 /home/y0usaf/.config/omp-board\n"
+      "install -m 600 \"$state/tokens/y0usaf\" /home/y0usaf/.config/omp-board/token\n"))
+
+    ;; One-shot user task: generate board tokens, ACLs, and per-bot token files
+    (task "omp-board-tokens" "/etc/luinos/bin/omp-board-tokens")
+    (cell-user "omp-board-tokens" 1001 100 "y0usaf" "")
+    (cell-env "omp-board-tokens" "HOME=/home/y0usaf")
+    (cell-env "omp-board-tokens" "USER=y0usaf")
+    (cell-env "omp-board-tokens" "LOGNAME=y0usaf")
+    (cell-env "omp-board-tokens" "PATH=/var/lib/luin/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
+    (after "omp-board-tokens" "persist-binds")
+
+    ;; Universal coordination board daemon (user-service)
+    (user-service "omp-boardd" "y0usaf" 1001 100 "/home/y0usaf"
+      "/var/lib/luin/bin/omp-boardd"
+      "--dir" "/home/y0usaf/.local/state/omp-board"
+      "--sock" "/run/user/1001/omp-board/board.sock"
+      "--tcp" "127.0.0.1:9410"
+      "--config" "/home/y0usaf/.local/state/omp-board/tokens.json")
+    (after "omp-boardd" "persist-binds" "xdg-runtime-dir" "omp-board-tokens")
+
+    ;; Bot scheduler daemon (user-service)
+    (user-service "omp-bot-auto" "y0usaf" 1001 100 "/home/y0usaf"
+      "/var/lib/luin/bin/omp-bot-auto" "daemon")
+    (after "omp-bot-auto" "persist-binds" "net-lo" "xdg-runtime-dir" "omp-board-tokens")
+    (cell-env "omp-bot-auto" "OMP_BOT_STATE=/home/y0usaf/.local/state/omp-bot")
+    (cell-env "omp-bot-auto" "OMP_BOARD_TOKEN_FILE=/home/y0usaf/.local/state/omp-board/tokens/omp-bot-auto")))
