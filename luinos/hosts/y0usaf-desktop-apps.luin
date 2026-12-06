@@ -1,0 +1,146 @@
+; LuinOS Host-Specific Desktop Apps Module (y0usaf-desktop)
+; Ports modules/hosts/y0usaf-desktop/{baobot-browser,mint,cache-push}.nix.
+(import "fmt_ini.luin")
+(import "fmt_yaml.luin")
+
+(defmfn mod-host-desktop-apps ()
+  `(
+    ;; Persistent directories for desktop host apps
+    (user-persist-dir "y0usaf" ".local/state/baobot-desktop")
+    (user-persist-dir "y0usaf" ".local/state/mint")
+
+    ;; baobot Chromium CDP config, desktop entry, scripts, and Tomoe window rule
+    (home-file-gen ".local/state/omp-bot/bots/baobot/config.yml" 420
+      (yaml out (obj ("browser" (obj ("cdpUrl" "http://10.0.2.2:9233"))))))
+    (home-file-gen ".local/share/applications/baobot-chromium.desktop" 420
+      (desktop-entry out
+        ("Categories" (list "Network" "WebBrowser"))
+        ("Comment" "baobot's Chromium for Taobao; starts it unless DevTools on 127.0.0.1:9234 answers")
+        ("Exec" "/etc/luinos/bin/baobot-chromium")
+        ("Name" "Taobao (baobot)")
+        ("StartupWMClass" "baobot-chromium")
+        ("Terminal" false)
+        ("Type" "Application")))
+    (etc-file "luinos/bin/baobot-chromium-ensure" 493
+      ,(str
+      "#!/bin/sh\n"
+      "set -eu\n"
+      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "port=9234\n"
+      "profile=/home/y0usaf/.local/state/baobot-desktop/chromium\n"
+      "log=/home/y0usaf/.local/state/baobot-desktop/chromium.log\n"
+      "\n"
+      "[ \"$#\" -gt 0 ] || set -- https://www.taobao.com\n"
+      "\n"
+      "devtools() { curl -fsS -m 1 \"http://127.0.0.1:$port/json/version\" >/dev/null 2>&1; }\n"
+      "running() { pgrep -f -- \"chromium.*--user-data-dir=$profile\" >/dev/null; }\n"
+      "\n"
+      "devtools && exit 0\n"
+      "\n"
+      "mkdir -p /home/y0usaf/.local/state/baobot-desktop\n"
+      "exec 9>/home/y0usaf/.local/state/baobot-desktop/chromium.lock\n"
+      "flock 9\n"
+      "devtools && exit 0\n"
+      "\n"
+      "if ! running; then\n"
+      "  if [ -z \"${WAYLAND_DISPLAY:-}\" ]; then\n"
+      "    export WAYLAND_DISPLAY=tomoe-0\n"
+      "    export XDG_SESSION_TYPE=wayland\n"
+      "    export NIXOS_OZONE_WL=1\n"
+      "    export XDG_RUNTIME_DIR=/run/user/1001\n"
+      "    export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus\n"
+      "    for _ in $(seq 1 20); do\n"
+      "      wayland-info >/dev/null 2>&1 && break\n"
+      "      sleep 0.5\n"
+      "    done\n"
+      "  fi\n"
+      "\n"
+      "  setsid ungoogled-chromium     --user-data-dir=\"$profile\"     --remote-debugging-port=\"$port\"     --class=baobot-chromium     --no-first-run     --no-default-browser-check     \"$@\" </dev/null >\"$log\" 2>&1 9>&- &\n"
+      "fi\n"
+      "\n"
+      "for _ in $(seq 1 240); do\n"
+      "  devtools && exit 0\n"
+      "  if ! running; then\n"
+      "    devtools && exit 0\n"
+      "    echo \"baobot-chromium: the browser exited before DevTools answered; see $log\" >&2\n"
+      "    tail -n 20 \"$log\" >&2 || true\n"
+      "    exit 1\n"
+      "  fi\n"
+      "  sleep 0.25\n"
+      "done\n"
+      "echo \"baobot-chromium: DevTools on 127.0.0.1:$port did not answer; see $log\" >&2\n"
+      "exit 1\n"))
+    (etc-file "luinos/bin/baobot-chromium" 493
+      ,(str
+      "#!/bin/sh\n"
+      "set -eu\n"
+      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "port=9234\n"
+      "profile=/home/y0usaf/.local/state/baobot-desktop/chromium\n"
+      "\n"
+      "[ \"$#\" -gt 0 ] || set -- https://www.taobao.com\n"
+      "\n"
+      "if curl -fsS -m 1 \"http://127.0.0.1:$port/json/version\" >/dev/null 2>&1; then\n"
+      "  exec ungoogled-chromium --user-data-dir=\"$profile\" --class=baobot-chromium \"$@\"\n"
+      "fi\n"
+      "exec /etc/luinos/bin/baobot-chromium-ensure \"$@\"\n"))
+    (etc-file-from "luinos/lib/baobot-chromium-broker.py" 420
+      "/home/y0usaf/finix/modules/hosts/y0usaf-desktop/baobot-chromium-broker.py")
+    (etc-file "luinos/tomoe-extra/baobot-chromium.lisp" 420
+      ,(str
+      "(setf +special-bindings+ '((\"t\" :taobao :park nil)))\n"
+      "(define-extension \"baobot-chromium\" (:reads ()) (snapshot state event)\n"
+      "  (declare (ignore snapshot event))\n"
+      "  (values state\n"
+      "          (list (window-rule :baobot-chromium :app-id \"baobot-chromium\" :properties '((:special . \"taobao\"))))\n"
+      "          nil))\n"))
+
+    ;; baobot-chromium user-service (CDP broker on 127.0.0.1:9233 -> 127.0.0.1:9234)
+    (user-service "baobot-chromium" "y0usaf" 1001 100 "/home/y0usaf"
+      "/var/lib/luin/bin/python3" "/etc/luinos/lib/baobot-chromium-broker.py")
+    (after "baobot-chromium" "persist-binds" "xdg-runtime-dir")
+    (cell-backoff "baobot-chromium" 5000)
+    (cell-env "baobot-chromium" "BAOBOT_CHROMIUM_PORT=9233")
+    (cell-env "baobot-chromium" "BAOBOT_CHROMIUM_DEVTOOLS_PORT=9234")
+    (cell-env "baobot-chromium" "BAOBOT_CHROMIUM_ENSURE=/etc/luinos/bin/baobot-chromium-ensure")
+
+    ;; Mint Coinbase spot execution daemon (mint-execd)
+    (etc-file "profile.d/mint-execd.sh" 420
+      "export MINT_CTL_SOCKET=\"/run/user/1001/mint-execd.sock\"\n")
+    (etc-file "luinos/bin/mint-execd-launch" 493
+      ,(str
+      "#!/bin/sh\n"
+      "set -eu\n"
+      "export PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/bin:/bin\n"
+      "state_dir=/home/y0usaf/.local/state/mint\n"
+      "hb_dir=/home/y0usaf/.local/state/omp-bot/bots/Mint/heartbeat\n"
+      "key_path=\"$state_dir/coinbase.json\"\n"
+      "mkdir -p -m 0700 \"$state_dir\" \"$hb_dir\"\n"
+      "chmod 0700 \"$state_dir\" \"$hb_dir\"\n"
+      "trap 'exit 0' TERM INT\n"
+      "while [ ! -s \"$key_path\" ]; do\n"
+      "  sleep 10 &\n"
+      "  wait $! || exit 0\n"
+      "done\n"
+      "exec /var/lib/luin/bin/mint-execd\n"))
+    (user-service "mint-execd" "y0usaf" 1001 100 "/home/y0usaf"
+      "/etc/luinos/bin/mint-execd-launch")
+    (after "mint-execd" "persist-binds" "xdg-runtime-dir" "auth-router")
+    (cell-backoff "mint-execd" 5000)
+    (cell-env "mint-execd" "MINT_STATE_DIR=/home/y0usaf/.local/state/mint")
+    (cell-env "mint-execd" "MINT_KEY_PATH=/home/y0usaf/.local/state/mint/coinbase.json")
+    (cell-env "mint-execd" "MINT_POLICY_PATH=/home/y0usaf/.local/state/mint/policy.json")
+    (cell-env "mint-execd" "MINT_HEARTBEAT_DIR=/home/y0usaf/.local/state/omp-bot/bots/Mint/heartbeat")
+    (cell-env "mint-execd" "MINT_LISTEN=127.0.0.1:9402")
+    (cell-env "mint-execd" "MINT_CTL_SOCKET=/run/user/1001/mint-execd.sock")
+    (cell-env "mint-execd" "MINT_ATOP_CMD=/var/lib/luin/bin/atop")
+    (cell-env "mint-execd" "AUTH_ROUTER_SOCKET=/run/user/1001/auth-router.sock")
+
+    ;; Optional Nix transition Attic cache push hook (cache-push.nix)
+    (etc-file "luinos/bin/attic-cache-push" 493
+      ,(str
+      "#!/bin/sh\n"
+      "set -u\n"
+      "[ -r /root/.config/attic/config.toml ] || exit 0\n"
+      "[ -r /root/.config/attic/token ] || exit 0\n"
+      "/var/lib/luin/bin/attic push cache $OUT_PATHS || echo \"attic-cache-push: push failed\" >&2\n"))))
