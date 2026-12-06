@@ -863,6 +863,8 @@
       display:
         hideToolActivity: true
       hideThinkingBlock: true
+      recap:
+        enabled: false
       advisor:
         enabled: false
       spelling:
@@ -894,6 +896,8 @@
       display:
         hideToolActivity: true
       hideThinkingBlock: true
+      recap:
+        enabled: false
       defaultThinkingLevel: ${catalog.ompThinkingLevel}
       plan:
         enabled: false

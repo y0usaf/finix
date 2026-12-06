@@ -583,6 +583,7 @@ in {
           debug.enabled = false;
           exa.enabled = false;
           hideThinkingBlock = true;
+          recap.enabled = false;
           plan.enabled = false;
           lsp.enabled = false;
           todo.enabled = false;
