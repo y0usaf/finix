@@ -1,0 +1,7 @@
+schema = 1
+id = "dock-capsule"
+name = "Dock Capsule"
+version = "0.1.0"
+description = "Floating left tab capsule with tab-switch peek and yield-on-join bottom control center dock."
+window = "window.luau"
+styles = ["capsule.css", "dock.css"]

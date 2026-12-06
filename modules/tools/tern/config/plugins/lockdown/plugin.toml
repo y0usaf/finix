@@ -1,0 +1,7 @@
+schema = 1
+id = "lockdown"
+name = "Lockdown"
+version = "0.1.0"
+description = "Lock Tern settings, commands, and single-block-per-tab layout."
+window = "window.luau"
+styles = ["lockdown.css"]

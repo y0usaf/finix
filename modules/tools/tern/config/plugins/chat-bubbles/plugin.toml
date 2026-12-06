@@ -1,0 +1,7 @@
+schema = 1
+id = "chat-bubbles"
+name = "Chat Bubbles"
+version = "0.1.0"
+description = "Carly-style Reader message and advisor bubbles."
+window = "window.luau"
+styles = ["chat.css"]

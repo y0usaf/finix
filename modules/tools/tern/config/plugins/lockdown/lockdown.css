@@ -1,0 +1,6 @@
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tn-files-t,
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-tools button[title^="Split "],
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-blocks,
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-blk {
+	display: none;
+}

@@ -47,12 +47,6 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) {
 	width: 170px;
 	border-radius: 18px;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tn-files-t,
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-tools button[title^="Split "],
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-blocks,
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-blk {
-	display: none;
-}
 html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt-find,
 html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-head {
 	display: none;

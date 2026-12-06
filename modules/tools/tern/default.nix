@@ -156,15 +156,27 @@
     snap_text = true;
     frames_queued = 1;
     renderer = "gpu";
-    carly = {
-      model = "anthropic/claude-opus-5-5:high";
-    };
+    carly.model = "anthropic/claude-opus-5-5:high";
     keybinds = {
+      "alt+tab" = "find_pane";
       "ctrl+delete" = "close_tab";
       "ctrl+j" = "next_tab";
       "ctrl+k" = "previous_tab";
+      "ctrl+p>a" = "inbox";
+      "ctrl+p>b" = "inbox";
+      "ctrl+p>d" = "new_tab";
+      "ctrl+p>g" = "find_pane";
+      "ctrl+p>j" = "next_tab";
+      "ctrl+p>k" = "previous_tab";
+      "ctrl+p>n" = "new_tab";
+      "ctrl+p>p" = "find_pane";
+      "ctrl+p>r" = "new_tab";
+      "ctrl+p>shift+tab" = "previous_tab_across_sessions";
+      "ctrl+p>tab" = "next_tab_across_sessions";
+      "ctrl+p>x" = "close_pane";
       "ctrl+shift+j" = "move_tab_right";
       "ctrl+shift+k" = "move_tab_left";
+      "ctrl+shift+u" = "find_pane";
       "ctrl+tab" = "show_previous_tab";
       "ctrl+shift+n" = "unbind";
       "ctrl+shift+m" = "unbind";
@@ -230,13 +242,13 @@
     "agent_placement"
   ];
 
-  ekkoLockedSettingsLuau =
+  lockdownSettingsLuau =
     "{\n"
     + lib.concatMapStrings (k: "\t${k} = ${builtins.toJSON ternSettings.${k}},\n") lockedSettingKeys
     + "}";
 
-  ekkoWindowLuau = pkgs.writeText "ekko-window.luau" (
-    builtins.replaceStrings ["@LOCKED_SETTINGS@"] [ekkoLockedSettingsLuau] (builtins.readFile ./config/plugins/ekko/window.luau)
+  lockdownWindowLuau = pkgs.writeText "lockdown-window.luau" (
+    builtins.replaceStrings ["@LOCKED_SETTINGS@"] [lockdownSettingsLuau] (builtins.readFile ./config/plugins/lockdown/window.luau)
   );
 
   pluginPaths = {
@@ -358,11 +370,16 @@
       "plugins/tern-lua.path" = pkgs.writeText "tern-lua.path" "${ternLuaPlugin}\n";
       "plugins/agent-tabs/plugin.toml" = ./config/plugins/agent-tabs/plugin.toml;
       "plugins/agent-tabs/window.luau" = ./config/plugins/agent-tabs/window.luau;
-      "plugins/ekko/plugin.toml" = ./config/plugins/ekko/plugin.toml;
-      "plugins/ekko/window.luau" = ekkoWindowLuau;
-      "plugins/ekko/capsule.css" = ./config/plugins/ekko/capsule.css;
-      "plugins/ekko/chat.css" = ./config/plugins/ekko/chat.css;
-      "plugins/ekko/dock.css" = ./config/plugins/ekko/dock.css;
+      "plugins/lockdown/plugin.toml" = ./config/plugins/lockdown/plugin.toml;
+      "plugins/lockdown/window.luau" = lockdownWindowLuau;
+      "plugins/lockdown/lockdown.css" = ./config/plugins/lockdown/lockdown.css;
+      "plugins/dock-capsule/plugin.toml" = ./config/plugins/dock-capsule/plugin.toml;
+      "plugins/dock-capsule/window.luau" = ./config/plugins/dock-capsule/window.luau;
+      "plugins/dock-capsule/capsule.css" = ./config/plugins/dock-capsule/capsule.css;
+      "plugins/dock-capsule/dock.css" = ./config/plugins/dock-capsule/dock.css;
+      "plugins/chat-bubbles/plugin.toml" = ./config/plugins/chat-bubbles/plugin.toml;
+      "plugins/chat-bubbles/window.luau" = ./config/plugins/chat-bubbles/window.luau;
+      "plugins/chat-bubbles/chat.css" = ./config/plugins/chat-bubbles/chat.css;
       "plugins/block-menu/plugin.toml" = ./config/plugins/block-menu/plugin.toml;
       "plugins/block-menu/window.luau" = generators.sourceFile "window.luau" (generators.luau.render (({
           PickItem,

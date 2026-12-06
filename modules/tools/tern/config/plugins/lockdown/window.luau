@@ -183,57 +183,14 @@ local function enforce_settings(cx: WindowCx)
 	end
 end
 
-local PEEK_CSS = "html.lay-dock.tabs-v:not(.tabs-auto) body #sidebar { width: 170px; border-radius: 18px; }\n"
-	.. "html.lay-dock.tabs-v:not(.tabs-auto) body #sidebar .tn-vt .nav-row .lbl { opacity: 1; pointer-events: auto; }"
-local PEEK_DELAY_MS = 40
-local PEEK_MS = 1400
-local last_tab: number? = nil
-local peek_seq = 0
-local peek_open = false
-
-tern.css("capsule-peek", "")
-
-local function peek_capsule()
-	peek_seq += 1
-	local seq = peek_seq
-	local close_after = PEEK_MS
-	if not peek_open then
-		close_after = PEEK_DELAY_MS + PEEK_MS
-		tern.timer(PEEK_DELAY_MS, function()
-			if peek_seq == seq and not peek_open then
-				peek_open = true
-				tern.css("capsule-peek", PEEK_CSS)
-			end
-		end)
-	end
-	tern.timer(close_after, function()
-		if peek_seq == seq and peek_open then
-			peek_open = false
-			tern.css("capsule-peek", "")
-		end
-	end)
-end
-
 tern.on("window_start", function(cx: WindowCx)
 	enforce_settings(cx)
 	sweep(cx)
-	local focused = cx.session:focused()
-	last_tab = focused and cx.session:tab_of(focused) or nil
 end)
-tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
+tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 	enforce_settings(cx)
 	sweep(cx)
-	if last_tab ~= nil and ev.tab ~= last_tab then
-		peek_capsule()
-	end
-	last_tab = ev.tab
 end)
-tern.on("unload", function()
-	peek_seq += 1
-	peek_open = false
-	tern.css("capsule-peek", "")
-end)
-
 tern.on("pane_created", function(ev: PaneEvent, cx: WindowCx)
 	own_tab(cx, ev.pane)
 	tern.timer(80, function(fresh: WindowCx?)
@@ -245,24 +202,3 @@ end)
 tern.on("float_moved", function(ev: any, cx: WindowCx)
 	own_tab(cx, ev.pane)
 end)
-
-local binds: { { string } } = {
-	{ "ctrl+p>n", "new_tab" },
-	{ "ctrl+p>r", "new_tab" },
-	{ "ctrl+p>d", "new_tab" },
-	{ "ctrl+p>x", "close_pane" },
-	{ "ctrl+p>tab", "next_tab_across_sessions" },
-	{ "ctrl+p>shift+tab", "previous_tab_across_sessions" },
-	{ "ctrl+p>j", "next_tab" },
-	{ "ctrl+p>k", "previous_tab" },
-	{ "ctrl+p>a", "inbox" },
-	{ "ctrl+p>b", "inbox" },
-	{ "ctrl+p>p", "find_pane" },
-	{ "ctrl+p>g", "find_pane" },
-	{ "ctrl+shift+u", "find_pane" },
-	{ "alt+tab", "find_pane" },
-}
-
-for _, bind in ipairs(binds) do
-	tern.bind(bind[1], bind[2])
-end
