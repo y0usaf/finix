@@ -703,6 +703,7 @@
     secrets = "${./secrets}";
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
     "board.ts" = config.user.dev.ompBoard.extension;
+    "tools.ts" = "${./tools.ts}";
   };
   inBox = name: "${seedMount}/current/ext/${name}";
   mkAblitBin = {
@@ -765,6 +766,7 @@
     "${inBox "pi-donsetch"}"
     "${inBox "secrets"}/secrets.ts"
     "${inBox "board.ts"}"
+    "${inBox "tools.ts"}"
     optchatExtension
   ];
   files = {
@@ -896,6 +898,9 @@
       display:
         hideToolActivity: true
       hideThinkingBlock: true
+      inlineToolDescriptors: "off"
+      mcp:
+        evalNamespaces: true
       recap:
         enabled: false
       defaultThinkingLevel: ${catalog.ompThinkingLevel}

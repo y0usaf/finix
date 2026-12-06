@@ -23,6 +23,7 @@
     goldfish = ./goldfish;
     py-codemode = ./py-codemode;
     "message-helper.ts" = ./message-helper.ts;
+    "tools.ts" = ./tools.ts;
     "board.ts" = config.user.dev.ompBoard.extension;
     "box-commands.ts" = generators.sourceFile "box-commands.ts" (generators.ts.render (({
         Boolean,
@@ -583,6 +584,8 @@ in {
           debug.enabled = false;
           exa.enabled = false;
           hideThinkingBlock = true;
+          inlineToolDescriptors = "off";
+          mcp.evalNamespaces = true;
           recap.enabled = false;
           plan.enabled = false;
           lsp.enabled = false;
@@ -640,6 +643,7 @@ in {
             "optchat/extension.ts"
             "board.ts"
             "ablit-system.ts"
+            "tools.ts"
           ];
         };
       };
