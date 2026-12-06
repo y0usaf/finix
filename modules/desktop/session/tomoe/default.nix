@@ -4284,6 +4284,7 @@ in {
                                     [(kw "accent") [hud--c p (kw "accent")] (kw "error") [hud--c p (kw "color1")]]
                                     [(kw "surface1") [hud--c p (kw "color8")]]
                                     [(kw "subtext0") [hud--mix [hud--c p (kw "bg")] [hud--c p (kw "fg")] 0.78]]
+                                    [(kw "mode") [theme--mode p]]
                                   ])
                                 ]
                               ]
@@ -4557,6 +4558,15 @@ in {
         }: [define-extension (str "sounds") [] [snapshot state event] [declare [ignore snapshot event]] [values state [list [sound (kw "key") [getf (constant sounds) (kw "key")] (kw "gain") [getf (constant sounds) (kw "key-gain")]] [sound (kw "button") [getf (constant sounds) (kw "button")] (kw "gain") [getf (constant sounds) (kw "button-gain")]] [sound (kw "close") [getf (constant sounds) (kw "close")] (kw "gain") [getf (constant sounds) (kw "close-gain")]]] nil]])
       ])
       generators.lisp))
+    ''
+      (when (fboundp 'tomoe::stylesheet)
+        (define-extension "theme-sheet" () (snapshot state event)
+          (declare (ignore snapshot event))
+          (values state
+                  (list (funcall 'tomoe::stylesheet :finix-theme :layer :theme
+                                 :path "${config.user.homeDirectory}/.config/tomoe/theme.css"))
+                  nil)))
+    ''
     cfg.extraConfig
   ];
 }

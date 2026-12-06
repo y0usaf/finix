@@ -112,6 +112,8 @@
   '';
   ternSettings = {
     theme = "System";
+    theme_dark = "finix-dark";
+    theme_light = "finix-light";
     copy_on_select = true;
     cursor = {
       programs = true;
@@ -226,6 +228,8 @@
 
   lockedSettingKeys = [
     "theme"
+    "theme_dark"
+    "theme_light"
     "layout"
     "tabs"
     "tabs_autohide"
