@@ -116,3 +116,15 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:has(+ main#panel.ph-chat) .tn-vt .
 		pointer-events: none;
 	}
 }
+@media (max-width: 900px) {
+	html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
+		left: calc(58px * var(--tn-zoom, 1));
+		right: calc(58px * var(--tn-zoom, 1));
+	}
+}
+@media (max-width: 600px) {
+	html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
+		left: 0;
+		right: 0;
+	}
+}

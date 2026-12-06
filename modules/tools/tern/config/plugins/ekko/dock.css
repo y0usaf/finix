@@ -1,4 +1,4 @@
-:root {
+html.lay-dock.tabs-v:not(.tabs-auto) {
 	--cc-col: min(720px, max(240px, calc(100vw - 448px)));
 	--cc-omp-w: min(720px, calc(100vw - 48px));
 	--cc-shell-w: min(440px, calc(100vw - 48px));
@@ -505,4 +505,14 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .
 }
 html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer > .pk-sheet::after {
 	display: none;
+}
+@media (max-width: 900px) {
+	html.lay-dock.tabs-v:not(.tabs-auto) {
+		--cc-col: min(720px, calc(100vw - 148px));
+	}
+}
+@media (max-width: 600px) {
+	html.lay-dock.tabs-v:not(.tabs-auto) {
+		--cc-col: min(720px, calc(100vw - 32px));
+	}
 }
