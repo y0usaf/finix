@@ -1,0 +1,190 @@
+; ARCH: x86_64
+; LuinOS full host assembly for y0usaf-framework (AMD Framework 16 laptop).
+; Composes parameterized base OS/boot/persistence/network modules with
+; Framework laptop hardware/services (amdgpu, elogind, power-profiles-daemon,
+; fwupd, docker) and the full graphical/shell/dev-ai/gaming stack (UID 1000).
+
+(import "luinos.luin")
+(import "common.luin")
+
+(import "../base/os.luin")
+(import "../base/boot.luin")
+(import "../base/persistence.luin")
+(import "../base/network.luin")
+(import "y0usaf-framework-hw.luin")
+
+(import "../desktop/core.luin")
+(import "../desktop/session.luin")
+(import "../desktop/theme.luin")
+(import "../desktop/tomoe.luin")
+(import "../desktop/apps.luin")
+(import "../shell-tools/shell.luin")
+(import "../shell-tools/tools.luin")
+(import "../shell-tools/tern.luin")
+(import "../dev-ai/dev.luin")
+(import "../dev-ai/agents.luin")
+(import "../dev-ai/omp.luin")
+(import "../dev-ai/omp-bot.luin")
+(import "../dev-ai/omp-box.luin")
+(import "../gaming/core.luin")
+(import "../gaming/titles.luin")
+
+(defmfn _fw-nftables ()
+  "table inet filter
+flush table inet filter
+
+table inet filter {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    iifname \"lo\" accept
+    iifname \"tailscale0\" accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+
+    udp sport 67 udp dport 68 accept comment \"DHCPv4 client\"
+    udp sport 547 udp dport 546 accept comment \"DHCPv6 client\"
+    udp dport 41641 accept comment \"Tailscale direct path\"
+
+    iifname \"wlp191s0\" tcp dport 22000 accept comment \"Syncthing TLS transport\"
+    iifname \"wlp191s0\" udp dport { 21027, 22000 } accept comment \"Syncthing discovery and QUIC\"
+    iifname \"wlp191s0\" udp dport 8376 accept comment \"tern remote sessions over the LAN\"
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    iifname \"docker0\" accept
+    oifname \"docker0\" accept
+  }
+}")
+
+(defmfn host-cfg-framework ()
+  `((arch "x86_64")
+    (hostname "y0usaf-framework")
+    (profile "framework")
+    (user "y0usaf")
+    (uid 1000)
+    (gid 100)
+    (home "/home/y0usaf")
+    (shell "/var/lib/luin/bin/rush")
+    (timezone "America/Toronto")
+    (locale "en_US.UTF-8")
+    (device-manager "udevd")
+    (net-manager "network-manager")
+    (with-desktop-daemons true)
+    (with-polkit true)
+    (with-dbus true)
+    (with-rtkit true)
+    (with-seatd true)
+    (with-cron-wrap false)
+    (with-docker-group true)
+    (with-zram true)
+    (with-nvidia false)
+    (with-v4l2 true)
+    (with-wol false)
+    (with-btrbk false)
+    (with-home-blank true)
+    (home-blank-dirs ".local/share/Steam dev")
+    (with-user-persist true)
+    (with-omp-bot-persist true)
+    (persist-dirs ("/root" "/var/lib/NetworkManager" "/var/lib/bluetooth" "/var/lib/docker" "/var/lib/manzil" "/var/lib/nixos" "/var/lib/systemd/coredump" "/var/lib/tailscale" "/var/log"))
+    (extra-sysctls
+      ((sysctl "net.ipv4.conf.all.forwarding" "1")
+       (sysctl "net.ipv4.conf.default.forwarding" "1")))
+    (disk-uuid "6ae685dc-540e-42f2-b30a-104a8aac0e27")
+    (esp-uuid "6951-2BA6")
+    (btrfs-opts "relatime,ssd,discard=async,space_cache=v2")
+    (boot-opts "fmask=0077,dmask=0077")
+    (tmpfs-size "8G")
+    (extra-subvols
+      (("@steam" "/home/y0usaf/.local/share/Steam" "relatime,ssd,discard=async,space_cache=v2")
+       ("@dev" "/home/y0usaf/dev" "relatime,ssd,discard=async,space_cache=v2")))
+    (kernel-version "7.3.4")
+    (microcode "amd")
+    (oot-mods "v4l2loopback")
+    (initrd-mods ("nvme" "xhci_pci" "thunderbolt" "usbhid" "usb_storage" "sd_mod" "vfat" "nls_cp437" "nls_iso8859-1" "btrfs" "dm_mod"))
+    (firmware "linux-firmware")
+    (kernel-params "amd_pstate=active\namdgpu.ppfeaturemask=0xffffffff\namdgpu.dpm=1\nconsole=tty0\npanic=30\noops=panic\nsoftlockup_panic=1\nhung_task_panic=1\n")
+    (limine-timeout 5)
+    (limine-max-gens 20)
+    (limine-extra "/Finix fallback (existing boot slots)\n  protocol: efi\n  path: boot():/EFI/finix/BOOTX64.EFI\n")
+    (ssh-port 2222)
+    (unmanaged-iface "")
+    (static-fallback "")
+    (nftables ,(_fw-nftables))
+    (kmsg-devs "/dev/disk/by-uuid/6ae685dc-540e-42f2-b30a-104a8aac0e27 /dev/nvme0n1p2")
+    (diag-log-dir "finix-framework-boot")
+    (remote-syslog "rotate_size 256M\nrotate_count 10\n")
+    (wireguard-role "none")
+    (ttys ("tty1" "tty2"))))
+
+(defmfn _fw-dev ()
+  (host-filter (mod-dev)
+    '((service "cargo-cgroup")
+      (service-cmd "cargo-cgroup")
+      (after "cargo-cgroup")
+      (cell-backoff "cargo-cgroup")
+      (cell-env "cargo-cgroup")
+      (etc-file "luinos/bin/cargo-cgroup"))))
+
+(defmfn _fw-omp ()
+  (host-rewrite-uid
+    (host-filter (mod-omp)
+      '((home-file ".nv/nvidia-application-profiles-rc.d/50-ingine")
+        (home-file-gen ".nv/nvidia-application-profiles-rc.d/50-ingine")))
+    1000))
+
+(defmfn _fw-gaming-titles ()
+  (host-filter (mod-gaming-titles)
+    '((home-file-gen ".config/unity3d/moi rai games/Aethermancer/prefs")
+      (home-file ".config/unity3d/moi rai games/Aethermancer/prefs")
+      (home-file-gen ".local/share/Steam/steamapps/compatdata/2373990/pfx/solo-leveling-arise.reg")
+      (home-file ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/ersc_settings.ini")
+      (home-file-gen ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/ersc_settings.ini")
+      (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/ersc.dll")
+      (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/crashpad/crashpad_handler.exe")
+      (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/locale/english.json")
+      (home-file-from ".local/share/Steam/steamapps/common/ELDEN RING/Game/ersc_launcher.exe")
+      (symlink ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/ersc.dll")
+      (symlink ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/crashpad/crashpad_handler.exe")
+      (symlink ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/locale/english.json")
+      (symlink ".local/share/Steam/steamapps/common/ELDEN RING/Game/ersc_launcher.exe")
+      (home-link ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/ersc.dll")
+      (home-link ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/crashpad/crashpad_handler.exe")
+      (home-link ".local/share/Steam/steamapps/common/ELDEN RING/Game/SeamlessCoop/locale/english.json")
+      (home-link ".local/share/Steam/steamapps/common/ELDEN RING/Game/ersc_launcher.exe"))))
+
+(defmfn _fw-desktop-session ()
+  (host-rewrite-uid
+    (host-filter (mod-desktop-session)
+      '((home-file ".config/cudaterm/config")
+        (home-file-gen ".config/foot/foot.ini")))
+    1000))
+
+(defmacro _emit-y0usaf-framework ()
+  (let ((cfg (host-cfg-framework)))
+    (host-emit cfg
+      (list
+        (cons 'module (mod-base-os-for cfg))
+        (cons 'module (mod-base-boot-for cfg))
+        (cons 'module (mod-base-persistence-for cfg))
+        (cons 'module (mod-base-network-for cfg))
+        (cons 'module (mod-host-framework-hw))
+        (cons 'module (host-rewrite-uid (host-filter (mod-desktop-core) '((etc-file "nvidia/nvidia-application-profiles-rc.d/50-limit-free-buffer-pool.json") (etc-file-gen "nvidia/nvidia-application-profiles-rc.d/50-limit-free-buffer-pool.json"))) 1000))
+        (cons 'module (_fw-desktop-session))
+        (cons 'module (mod-desktop-theme))
+        (cons 'module (host-rewrite-uid (mod-desktop-tomoe) 1000))
+        (cons 'module (host-rewrite-uid (mod-desktop-apps) 1000))
+        (cons 'module (mod-shell))
+        (cons 'module (host-rewrite-uid (mod-tools) 1000))
+        (cons 'module (host-rewrite-uid (mod-tern) 1000))
+        (cons 'module (_fw-dev))
+        (cons 'module (host-rewrite-uid (mod-agents) 1000))
+        (cons 'module (_fw-omp))
+        (cons 'module (host-rewrite-uid (mod-omp-bot) 1000))
+        (cons 'module (host-rewrite-uid (mod-omp-box) 1000))
+        (cons 'module (mod-gaming-core))
+        (cons 'module (_fw-gaming-titles))))))
+
+(_emit-y0usaf-framework)

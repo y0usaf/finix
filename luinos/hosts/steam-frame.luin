@@ -1,0 +1,230 @@
+; ARCH: aarch64
+; LuinOS data-level host port for steam-frame (ARM64 / aarch64 Steam Frame headset).
+; Ports modules/hosts/steam-frame/{config,audio,bolo,mado,umeframe,beat-saber}.nix,
+; plus shared bashFiles, git, and tmux configs.
+;
+; Native compilation requires an aarch64 luinc backend (build.sh refuses native
+; builds with "luinc has no aarch64 backend yet"). Use `build.sh --data-check steam-frame`
+; to expand the declarative world with the x86_64 backend purely for --preflight /
+; --plan / --apply-env / --apply-home inspection.
+
+(import "luinos.luin")
+(import "common.luin")
+(import "fmt_json.luin")
+(import "fmt_ini.luin")
+(import "../shell-tools/tools.luin")
+
+(defmfn _frame-nftables ()
+  "table inet filter
+flush table inet filter
+
+table inet filter {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    iifname \"lo\" accept
+    iifname \"tailscale0\" accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+
+    tcp dport 22 accept comment \"ssh administration\"
+    tcp dport 10003 accept comment \"PipeWire ROC audio control (audio.nix)\"
+    udp dport { 10001, 10002, 10003 } accept comment \"PipeWire ROC audio source/repair/control (audio.nix)\"
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+  }
+}")
+
+(defmfn host-cfg-steam-frame ()
+  '((arch "aarch64")
+    (hostname "steam-frame")
+    (profile "frame")
+    (user "steamos")
+    (uid 1000)
+    (gid 100)
+    (home "/home/steamos")
+    (shell "/var/lib/luin/bin/bash")
+    (timezone "America/Toronto")
+    (locale "en_US.UTF-8")
+    (pool-uuid "4bac5c02-4a89-4377-8388-ce55ef171552")))
+
+(defmfn mod-steam-frame ()
+  (append
+    (mod-host-os-release "steam-frame")
+    `((hostname "steam-frame")
+      (locale "en_US.UTF-8")
+      (etc-file "timezone" 420 "America/Toronto\n")
+      (symlink "etc/localtime" "/var/lib/luin/share/zoneinfo/America/Toronto")
+      (etc-link "localtime" "etc/localtime")
+      (host "127.0.0.1" "localhost")
+      (host "::1" "localhost")
+      (host "127.0.0.2" "steam-frame")
+
+      ; Core users & groups (steamos primary user, matching config.nix)
+      (user "root" 0 0 "/root" "/var/lib/luin/bin/bash")
+      (user "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/bash")
+      (user "nobody" 65534 65534 "/var/empty" "/var/lib/luin/bin/nologin")
+      (group "root" 0)
+      (group "wheel" 1 "steamos")
+      (group "audio" 17 "steamos")
+      (group "video" 26 "steamos")
+      (group "users" 100)
+      (group "input" 174 "steamos")
+      (group "render" 303 "steamos")
+      (group "nogroup" 65534)
+      (home-user "steamos" "/home/steamos/.local/state/luin" "/home/steamos")
+
+      ; Sudoers & SSH authorized keys (config.nix frame.authorizedKeys)
+      (sudoers-raw "root    ALL=(ALL:ALL)    SETENV: ALL\n%wheel  ALL=(ALL:ALL)    SETENV: ALL\nsteamos ALL = (ALL:ALL) NOPASSWD: ALL")
+      (ssh-key "steamos" "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDGg7LUQDiEec1H1BVCMWBtSwEsCtbdk3K6H63KWR9V+zY15UfNzoEhwPs7UiuyhfwnX6JtxGuAzqjyjHC7Pgooz7v/3szyM5xszxLfsyAZA2mRi3mfeQm2Mh2kKHchFKIOoiztP3w4UOikkz3uuClOw9o8VboqR2tvf2ZRgt/ctw7+TLkVBpY3H+Psq5ili3oVt7bMNGwDAp/NwoB/hsst9YIuBfWrR3E7/MWnN/vG59iuyUINOcy89gVl9VjjjEZP6rYR+YPzMpqi8DWg24mb8qikg8P3Go5Xof3x8mfMUQJmHp7U8yLL8Qt1kcqzCI51RlZdpq/+sce4AtFZ0gtaDLc+yHfCrgM+Oq7I+StmmTv04pdarzfE78u9LB2TIl/frgGIwIn2Ct08gb3FaX/igAp4Mb4BFNAjglcC/yTdaumImHDVqjUp4LfU1YYZ/oexknTDZb3mbShal0vcG8XMANRckhpMQc9KHOy36Z09HYKXwWRvqXeUVrp06M7++4s= claude@y0usaf-desktop")
+      (ssh-key "root" "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDGg7LUQDiEec1H1BVCMWBtSwEsCtbdk3K6H63KWR9V+zY15UfNzoEhwPs7UiuyhfwnX6JtxGuAzqjyjHC7Pgooz7v/3szyM5xszxLfsyAZA2mRi3mfeQm2Mh2kKHchFKIOoiztP3w4UOikkz3uuClOw9o8VboqR2tvf2ZRgt/ctw7+TLkVBpY3H+Psq5ili3oVt7bMNGwDAp/NwoB/hsst9YIuBfWrR3E7/MWnN/vG59iuyUINOcy89gVl9VjjjEZP6rYR+YPzMpqi8DWg24mb8qikg8P3Go5Xof3x8mfMUQJmHp7U8yLL8Qt1kcqzCI51RlZdpq/+sce4AtFZ0gtaDLc+yHfCrgM+Oq7I+StmmTv04pdarzfE78u9LB2TIl/frgGIwIn2Ct08gb3FaX/igAp4Mb4BFNAjglcC/yTdaumImHDVqjUp4LfU1YYZ/oexknTDZb3mbShal0vcG8XMANRckhpMQc9KHOy36Z09HYKXwWRvqXeUVrp06M7++4s= claude@y0usaf-desktop")
+
+      ; Frame platform metadata & Btrfs shared pool (config.nix + deploy.nix)
+      (etc-file "luinos/boot.conf" 420
+        "arch=aarch64\nplatform=steam-frame-deckard\nsoc=qualcomm-sm8650\nkernel=evlaV/deckard-linux-7.2.0\nkernel_format=Image+sm8650-mp.dtb+initrd.uImage\nbootloader=uboot-slot-a\nslot_a_uuid=47e26947-1018-45a7-95ae-4516d0bcf929\nroot_pool_uuid=4bac5c02-4a89-4377-8388-ce55ef171552\nroot_subvol=@root\nfirmware=valve-deckard-0.5.x\ninitrd_firmware=qcom/sm8650/qupv3fw.elf\n")
+      (etc-file "luinos/frame.conf" 420
+        "charge_limit=80\nwivrn_enable=true\nframecorder_enable=true\nframecolor_enable=true\nbeat_saber_version=1.44.1\nbeat_saber_mods=BSIPA SongCore BeatSaverDownloader BeatSaberMarkupLanguage SiraUtil BS Utils BeatSaverSharp ScoreSaberSharp System.IO.Compression.FileSystem Ini Parser System.IO.Compression\n")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@root" "/" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@luin" "/var/lib/luin" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@home" "/home" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@games" "/games" "compress=zstd:3,noatime")
+      (btrfs-subvol "4bac5c02-4a89-4377-8388-ce55ef171552" "@var" "/var" "compress=zstd:3,noatime")
+      (btrfs-subvol "47e26947-1018-45a7-95ae-4516d0bcf929" "" "/mnt/frame-boot" "subvolid=5,noatime")
+      ; Environment variables (config.nix)
+      (etc-file "profile.d/frame-env.sh" 420 "export EDITOR=nvim\nexport VISUAL=nvim\n")
+
+      ; Firewall (audio.nix: TCP 10003 + UDP 10001-10003 for PipeWire ROC audio)
+      (nftables ,(_frame-nftables))
+      (task-cmd "net-lo" "ip link set lo up 2>/dev/null || true")
+      (after "nftables" "net-lo")
+
+      ; Audio: PipeWire ROC receiver (audio.nix)
+      (etc-file-gen "pipewire/pipewire.conf.d/60-frame-roc-source.conf" 420
+        (json out (obj
+          ("context.modules" (arr (obj
+            ("name" "libpipewire-module-roc-source")
+            ("flags" (arr "nofail"))
+            ("args" (obj
+              ("local.ip" "0.0.0.0")
+              ("local.source.port" 10001)
+              ("local.repair.port" 10002)
+              ("local.control.port" 10003)
+              ("sess.latency.msec" 40)
+              ("roc.resampler.profile" "medium")
+              ("roc.latency-tuner.profile" "responsive")
+              ("fec.code" "rs8m")
+              ("source.name" "frame-roc")
+              ("source.props" (obj
+                ("node.name" "frame-roc")
+                ("node.description" "PC audio")
+                ("audio.rate" 48000)
+                ("node.pause-on-idle" false)
+                ("node.always-process" true)))
+              ("audio.position" "[ FL FR ]")))))))))
+
+      ; Bolo udev rule, model fetcher task, bolod user service, and CPU manifest (bolo.nix)
+      (udev-rule "99-bolo-uinput" "KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"")
+      (etc-file "luinos/bin/bolo-fetch-model" 493
+        "#!/bin/sh\nset -eu\nmodelDir=/home/steamos/.local/share/bolo/models/parakeet-v3-int8\nurl=https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main\nmkdir -p \"$modelDir\"\nfetch() {\n  f=$1; h=$2\n  if [ ! -s \"$modelDir/$f\" ]; then\n    curl -fL --retry 5 --retry-delay 10 --retry-connrefused -o \"$modelDir/$f.part\" \"$url/$f\"\n    echo \"$h  $modelDir/$f.part\" | sha256sum -c --quiet\n    mv \"$modelDir/$f.part\" \"$modelDir/$f\"\n  fi\n}\nfetch encoder.int8.onnx acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247\nfetch decoder.int8.onnx 179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e\nfetch joiner.int8.onnx 3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3\nfetch tokens.txt d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d\n")
+      (task "bolo-models" "/etc/luinos/bin/bolo-fetch-model")
+      (cell-user "bolo-models" 1000 100 "steamos" "")
+      (after "bolo-models" "net-lo")
+      (user-service "bolod" "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/bolod")
+      (after "bolod" "bolo-models")
+      (home-file-gen ".config/bolo/manifest.json" 420
+        (json out (obj
+          ("version" 1)
+          ("active" "parakeet-v3-int8")
+          ("provider" "cpu")
+          ("threads" nil)
+          ("pipe_to" "{ printf 'keyup leftctrl rightctrl leftalt rightalt leftshift rightshift leftmeta rightmeta\ntypedelay 1\ntypehold 1\ntype '; tr '\n' ' '; } | dotool")
+          ("models" (arr (obj
+            ("name" "parakeet-v3-int8")
+            ("engine" "sherpa-onnx-transducer")
+            ("encoder" "/home/steamos/.local/share/bolo/models/parakeet-v3-int8/encoder.int8.onnx")
+            ("decoder" "/home/steamos/.local/share/bolo/models/parakeet-v3-int8/decoder.int8.onnx")
+            ("joiner" "/home/steamos/.local/share/bolo/models/parakeet-v3-int8/joiner.int8.onnx")
+            ("tokens" "/home/steamos/.local/share/bolo/models/parakeet-v3-int8/tokens.txt"))))
+          ("vocabulary" (arr
+            (obj ("word" "Hyprland") ("aliases" (arr "hyper land" "hipper land")))
+            (obj ("word" "niri") ("aliases" (arr "neary" "nyree")))
+            (obj ("word" "y0usaf") ("aliases" (arr "you sef" "yousef" "you saf")))
+            (obj ("word" "sherpa-onnx") ("aliases" (arr "sherpa onyx" "sherpa onix")))
+            (obj ("word" "tomoe") ("aliases" (arr "toe moe" "tomo eh")))
+            (obj ("word" "ekko") ("aliases" (arr "eck oh" "eh ko")))
+            (obj ("word" "moon") ("aliases" (arr)))
+            (obj ("word" "finix") ("aliases" (arr "fee nix" "finnix" "fi nix")))))
+          ("vocab_fuzzy" 0.85))))
+
+      ; Mado VR monitor viewer service + desktop entry (mado.nix)
+      (home-file-gen ".local/share/applications/mado.desktop" 420
+        (desktop-entry out
+          ("Name" "mado")
+          ("Comment" "The PC's monitors as panels in the headset")
+          ("Exec" "luinit-ctl restart mado")
+          ("Type" "Application")))
+      (user-service "mado" "steamos" 1000 100 "/home/steamos"
+        "/var/lib/luin/bin/mado-view" "192.168.2.201" "--stats")
+      (cell-env "mado" "DISABLE_VULKAN_FDM_INJECTION_LAYER=1")
+      (after "mado" "net-lo" "steamvr")
+
+      ; UmeFrame hand-tracking setup, desktop item, user model/driver links, steamvr hook, fht-trackerd (umeframe.nix)
+      (etc-file "luinos/bin/umeframe-setup" 493
+        "#!/bin/sh\nset -eu\nconf=\"$HOME/.config/frame-hand-tracking\"\nmkdir -p \"$conf\"\n[ -e \"$conf/handtracking.conf\" ] || install -m644 /var/lib/luin/share/frame-hand-tracking/config/handtracking.example.conf \"$conf/handtracking.conf\"\nif [ ! -e \"$conf/driver.txt\" ]; then\n  sed -E 's/^hand_model_when[[:space:]]*=.*/hand_model_when = always/' /var/lib/luin/share/frame-hand-tracking/config/driver.example.txt > \"$conf/driver.txt\"\n  chmod 644 \"$conf/driver.txt\"\nfi\npaths=\"$HOME/.config/openvr/openvrpaths.vrpath\"\nif [ ! -e \"$paths\" ] && [ -r /usr/share/deckard/openvrpaths.vrpath ]; then\n  install -Dm644 /usr/share/deckard/openvrpaths.vrpath \"$paths\"\nfi\nif [ -r \"$paths\" ]; then\n  driver=\"$HOME/.local/share/frame-hand-tracking/driver/fht\"\n  jq --arg d \"$driver\" '.external_drivers = (((.external_drivers // []) | map(select(. != $d))) + [$d])' \"$paths\" > \"$paths.tmp\"\n  mv \"$paths.tmp\" \"$paths\"\nfi\n")
+      (task "umeframe-setup" "/etc/luinos/bin/umeframe-setup")
+      (cell-user "umeframe-setup" 1000 100 "steamos" "")
+      (user-service "steamvr" "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/steamvr-session")
+      (cell-env "steamvr" "LD_PRELOAD=/var/lib/luin/lib/libfht_camtap.so")
+      (after "steamvr" "umeframe-setup")
+      (user-service "fht-trackerd" "steamos" 1000 100 "/home/steamos" "/var/lib/luin/bin/fht-trackerd")
+      (after "fht-trackerd" "steamvr")
+      (home-file-gen ".local/share/applications/umeframe.desktop" 420
+        (desktop-entry out
+          ("Name" "UmeFrame")
+          ("Comment" "Hand tracking settings")
+          ("Exec" "/var/lib/luin/bin/fht_settings")
+          ("Icon" "/var/lib/luin/share/fht_settings/icon.png")
+          ("Categories" (list "Settings"))
+          ("Type" "Application")))
+      (home-link ".local/share/frame-hand-tracking/driver/fht" "/var/lib/luin/share/fht")
+      (home-link ".local/share/frame-hand-tracking/bin/fht_handview" "/var/lib/luin/bin/fht_handview")
+      (home-link ".local/share/frame-hand-tracking/models/mediapipe" "/var/lib/luin/share/frame-hand-tracking/models/mediapipe")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/LICENSE" "/var/lib/luin/share/umetrack-models/LICENSE")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_1view.onnx" "/var/lib/luin/share/umetrack-models/umetrack_1view.onnx")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_1view_int8.onnx" "/var/lib/luin/share/umetrack-models/umetrack_1view_int8.onnx")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_2view.onnx" "/var/lib/luin/share/umetrack-models/umetrack_2view.onnx")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_2view_int8.onnx" "/var/lib/luin/share/umetrack-models/umetrack_2view_int8.onnx")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_hand_model.json" "/var/lib/luin/share/umetrack-models/umetrack_hand_model.json")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_scale.onnx" "/var/lib/luin/share/umetrack-models/umetrack_scale.onnx")
+      (home-link ".local/share/frame-hand-tracking/models/umetrack/umetrack_scale_int8.onnx" "/var/lib/luin/share/umetrack-models/umetrack_scale_int8.onnx")
+
+      ; Frame charge limit task (config.nix frame.charge.limit = 80)
+      (task-cmd "frame-charge-limit"
+        "for f in /sys/class/power_supply/*/charge_control_end_threshold; do [ -w \"$f\" ] && echo 80 > \"$f\" || true; done")
+
+      ; Beat Saber mods sync + wrapper (beat-saber.nix)
+      (etc-file "luinos/bin/beat-saber-mods-sync" 493
+        "#!/bin/sh\nset -eu\nexport LC_ALL=C\ngame=$(realpath -- \"$2\")\ntree=/var/lib/luin/share/beat-saber-mods-1.44.1\nstate=\"$game/.nix-mods\"\ncore=\"$game/Beat Saber_Data/Managed/UnityEngine.CoreModule.dll\"\nvanilla=\"$state/UnityEngine.CoreModule.dll\"\ncase \"$1\" in\n  mount)\n    [ -d \"$tree\" ] || exit 1\n    have=$(grep -a -o -E '[0-9]+\.[0-9]+\.[0-9]+_[0-9]+' \"$game/Beat Saber_Data/globalgamemanagers\" | sed -n '1{s/_.*//;p}')\n    [ \"$have\" = \"1.44.1\" ] || { echo \"beat-saber-mods: version mismatch ($have != 1.44.1)\" >&2; exit 1; }\n    mkdir -p \"$state\" && touch \"$state/files\"\n    grep -q -a -F IPA.Injector \"$core\" || { cp \"$core\" \"$vanilla.new\" && mv \"$vanilla.new\" \"$vanilla\"; }\n    cp -r --no-preserve=mode -T \"$tree\" \"$game\"\n    ;;\n  unmount)\n    [ -f \"$state/files\" ] || exit 0\n    [ -f \"$vanilla\" ] && cp \"$vanilla\" \"$core\"\n    rm -rf \"$state\"\n    ;;\n  *) echo 'usage: beat-saber-mods-sync mount|unmount GAME_DIR' >&2; exit 2 ;;\nesac\n")
+      (etc-file "luinos/bin/beat-saber-mods" 493
+        "#!/bin/sh\nset -eu\n[ \"$#\" -gt 0 ] || { echo 'usage: beat-saber-mods %command%' >&2; exit 2; }\ngame=${STEAM_COMPAT_INSTALL_PATH:-$PWD}\nif /etc/luinos/bin/beat-saber-mods-sync mount \"$game\"; then\n  export WINEDLLOVERRIDES=\"winhttp=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}\" FEX_MONOHACKS=0\n  set -- \"$@\" --no-yeet\nelse\n  /etc/luinos/bin/beat-saber-mods-sync unmount \"$game\" || true\nfi\nexec \"$@\"\n")
+
+      ; Shared bashFiles (config.nix -> shared.nix bashFiles)
+      (home-file ".bashrc" 420
+        "case $- in\n  *i*) ;;\n  *) return ;;\nesac\n\nHISTSIZE=10000\nHISTFILESIZE=10000\nHISTCONTROL=ignoreboth:erasedups\nshopt -s histappend checkwinsize\n\nalias la=\"ls -a\"\nalias ll=\"ls -l\"\nalias lla=\"ls -la\"\n")
+      (home-file ".bash_profile" 420 "[ -f \"$HOME/.bashrc\" ] && . \"$HOME/.bashrc\"\n")
+
+      ; Frame aarch64 package catalog (all steam-frame packages)
+      (etc-file "luinos/packages-catalog.tsv" 420
+        "# pkg_name\tbucket\tstrategy\tdrv_name\tnix_store_path\nneovim\tB\tpkg-import-nix\tneovim-aarch64\taarch64-pending\nbolo\tA\tpkg-build\tbolo-aarch64\taarch64-pending\nbolod\tA\tpkg-build\tbolod-aarch64\taarch64-pending\nmado-view\tA\tpkg-build\tmado-view-aarch64\taarch64-pending\numeframe\tA\tpkg-build\tumeframe-aarch64\taarch64-pending\numetrack-models\tB\tpkg-import-nix\tumetrack-models\tdata-arch-independent\nbeat-saber-mods\tA\tinline-script\tbeat-saber-mods\t/etc/luinos/bin/beat-saber-mods\ngit\tB\tpkg-import-nix\tgit-aarch64\taarch64-pending\ntmux\tB\tpkg-import-nix\ttmux-aarch64\taarch64-pending\ncleanker\tA\tpkg-build\tcleanker-aarch64\taarch64-pending\ndotool\tB\tpkg-import-nix\tdotool-aarch64\taarch64-pending\n"))
+    ; Reuse shared git & tmux home configs from tools.luin
+    (host-pick-by-key (mod-tools) '(home-file home-file-gen) '(".config/git/config" ".config/tmux/tmux.conf"))))
+
+(defmacro _emit-steam-frame ()
+  (let ((cfg (host-cfg-steam-frame)))
+    (host-emit cfg
+      (list (cons 'module (mod-steam-frame))))))
+
+(_emit-steam-frame)

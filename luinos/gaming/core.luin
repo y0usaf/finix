@@ -59,10 +59,6 @@
     (etc-file-from "udev/rules.d/60-steam-vr.rules" 420
       "/nix/store/n285wpfg87ahbh8sl719w8wxmcvs9a80-steam-devices-udev-rules-definit/lib/udev/rules.d/60-steam-vr.rules")
 
-    ;; Proton NTSync device permissions (drop-in 71-*, non-colliding with base/os.luin 70-ntsync)
-    (udev-rule "71-gaming-ntsync"
-      "KERNEL==\"ntsync\", MODE=\"0644\"")
-
     ;; Gaming kernel modules & VM tuning (drop-in files, non-colliding with base/os & hw)
     (etc-file "modules-load.d/gaming.conf" 420 "ntsync\nuhid\nuinput\n")
     (etc-file "sysctl.d/70-gaming.conf" 420 "vm.max_map_count = 1048576\n")

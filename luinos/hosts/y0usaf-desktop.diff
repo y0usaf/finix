@@ -1,0 +1,174 @@
+# Allowlist of intentional/architectural differences between LuinOS y0usaf-desktop and Finix NixOS.
+# Format: category<TAB>item<TAB>reason
+
+# --- packages ---
+packages	tomoe-portal	LuinOS installs tomoe portal desktop/dbus descriptors declaratively in desktop/tomoe.luin; package entry pending F4B staging
+packages	nss-cacert-3.131.1	CA bundle bridged from @nix/nss-cacert during F4B staging; eMudhra distrust managed natively in base/os.luin
+packages	grammars	Tree-sitter grammars bundle pending F4B package-store staging
+packages	cuda13.5-cudnn-9.27.0.42	CUDA cuDNN library bridged via @nix during F4B staging
+packages	bind-dnsutils	Split output of Finix bind-9.20.30 cataloged explicitly in base/packages.luin
+packages	bind-host	Split output of Finix bind-9.20.30 cataloged explicitly in base/packages.luin
+packages	obex-data-server	Bluetooth OBEX helper cataloged explicitly for blueman in base/packages.luin
+packages	polkit-bin	Split output of Finix polkit-127 cataloged explicitly in base/packages.luin
+packages	xxd	Split output of Finix vim-9.2.1252 cataloged explicitly in base/packages.luin
+packages	binutils	Unwrapped binutils-2.46 cataloged alongside Finix binutils-wrapper-2.46
+
+# --- services ---
+services	boot-screen	Finix bootvine Plymouth/DRM splash intentionally omitted from LuinOS PID 1 world
+services	cron	Replaced on LuinOS by direct btrbk-snapshots PID 1 task (cron optional)
+services	ctrl-alt-del	Handled directly by luinit PID 1 signal handler instead of separate finit task
+services	loadkmap	Default US console keymap does not require finit loadkmap task
+services	nix-daemon	LuinOS uses native /var/lib/luin CAS store with optional read-only @nix mount; nix-daemon retired
+services	setvesablank	Console blanking unnecessary under direct DRM/Tomoe session
+services	stage2-diag	Replaced by LuinOS kmsg-recorder + boot-breadcrumb cells
+services	btrbk-snapshots	LuinOS native snapshot task replacing Finix cron btrbk job
+services	ca-distrust-emudhra	LuinOS PID 1 task appending eMudhra compromised CA distrust PEM to CA bundles
+services	cgroup-limits	LuinOS PID 1 cgroup v2 hierarchy setup replacing finit.cgroups config
+services	icc-profile-dp4	LuinOS PID 1 task compiling DP-4 Samsung EDID XML into /var/lib/luinos/icc/ls49ag95.icc
+services	net-lo	LuinOS explicit loopback bring-up task (finit brings up lo internally)
+services	nm-connections	LuinOS PID 1 task syncing /persist/etc/NetworkManager/system-connections (Finix activation script)
+services	omp-bot-persist-binds	LuinOS PID 1 task binding omp-bot persistent state directories
+services	persistent-machine-id	LuinOS PID 1 task ensuring /var/lib/dbus/machine-id persists across reboots
+services	rtkit	LuinOS runs rtkit-daemon as supervised PID 1 service (Finix uses D-Bus on-demand activation)
+services	set-hostname	LuinOS PID 1 task setting kernel hostname from /etc/hostname (finit sets internally)
+services	shadow-passwords	LuinOS PID 1 task injecting runtime hashed passwords from /etc/luinos/password-files.list
+services	tomoe	LuinOS declares tomoe compositor directly as user session cell
+services	xdg-desktop-portal	LuinOS supervises xdg-desktop-portal directly in PID 1 world
+services	xdg-desktop-portal-gtk	LuinOS supervises xdg-desktop-portal-gtk directly in PID 1 world
+
+# --- etc ---
+etc	finit.conf	LuinOS uses compiled luinit binary instead of /etc/finit.conf
+etc	finit.d/*	LuinOS compiles all service/task/tty cells into the luinit binary instead of /etc/finit.d/*.conf
+etc	luinos/*	LuinOS declarative metadata, stage-1 configs, catalogs, and helper wrappers under /etc/luinos/
+etc	crontab	Cron replaced by direct PID 1 btrbk-snapshots task in LuinOS
+etc	egl/egl_external_platform.d	Populated from /run/opengl-driver package staging in F4B
+etc	fonts/*	Fontconfig symlinks managed via /etc/fonts/local.conf and package staging instead of nixpkgs fonts/conf.d tree
+etc	luinit/world	LuinOS world binary itself replaces Finix /etc/luinit/world symlink
+etc	nix/nix.conf	Nix daemon retired in LuinOS (@nix mounted read-only if present)
+etc	nvidia/nvidia-application-profiles-rc	Provided by nvidia package staging in F4B
+etc	pki/tls/certs/ca-bundle.crt	Provided by nss-cacert staging; LuinOS adds emudhra distrust blacklist
+etc	polkit-1/rules.d/10-nixos.rules	Renamed to /etc/polkit-1/rules.d/10-luinos.rules in LuinOS
+etc	protocols	Provided by iana-etc package staging in F4B
+etc	rpc	Provided by glibc/iana-etc package staging in F4B
+etc	services	Provided by iana-etc package staging in F4B
+etc	ssl/certs/ca-bundle.crt	Provided by nss-cacert staging; eMudhra distrust appended by ca-distrust-emudhra task
+etc	ssl/certs/ca-certificates.crt	Provided by nss-cacert staging; eMudhra distrust appended by ca-distrust-emudhra task
+etc	ssl/trust-source	Provided by nss-cacert p11-kit staging in F4B
+etc	sysctl.d/60-finix.conf	Replaced by /etc/sysctl.d/99-luinos.conf (same 4 sysctl values verified in sysctl category)
+etc	tmpfiles.d/finix.conf	Replaced by /etc/luinos/tmpfiles.list + tmpfiles-wrappers/tmpfiles-files tasks
+etc	udev/hwdb.bin	Compiled by udevadm hwdb --update at staging/boot time instead of nixpkgs build derivation
+etc	zoneinfo	Provided via /var/lib/luin/share/zoneinfo in package staging
+etc	btrbk/btrbk.conf	LuinOS materializes btrbk config in /etc/btrbk/btrbk.conf (Finix embeds in store script)
+etc	chrony.conf	LuinOS materializes chrony config in /etc/chrony.conf (Finix passes store path via -f)
+etc	containers/registries.conf	LuinOS explicit container registries config for rootless podman
+etc	dbus-1/services/*	LuinOS explicit D-Bus desktop portal service activation files (Finix bundles inside /etc/dbus-1 dir)
+etc	dbus-1/session-services/*	LuinOS explicit GameMode D-Bus session service activation file
+etc	dbus-1/system-services/*	LuinOS explicit RealtimeKit D-Bus system service activation file
+etc	gamemode.ini	LuinOS materializes declarative GameMode policy in /etc/gamemode.ini
+etc	group	LuinOS generates /etc/group declaratively from (group ...) entries (verified in groups category)
+etc	passwd	LuinOS generates /etc/passwd declaratively from (user ...) entries (verified in users category)
+etc	shadow	LuinOS generates copy-mode /etc/shadow with runtime password injection
+etc	librewolf/*	LuinOS materializes LibreWolf policy/cfg in /etc/librewolf (Finix wraps inside package)
+etc	modprobe.d/y0usaf-desktop-hw.conf	LuinOS host-specific NVIDIA/gpu_unlock/zenpower/v4l2loopback modprobe options
+etc	modules-load.d/gaming.conf	LuinOS explicit gaming modules-load drop-in (ntsync/uhid/uinput)
+etc	nftables.conf	LuinOS materializes nftables rules in /etc/nftables.conf (verified exact in networking category)
+etc	pki/ca-trust/source/blacklist/emudhra-compromised-intermediates.pem	LuinOS eMudhra compromised CA distrust blacklist symlink
+etc	ssl/certs/emudhra-compromised-intermediates.pem	LuinOS eMudhra compromised CA distrust PEM bundle
+etc	polkit-1/rules.d/10-luinos.rules	LuinOS polkit admin/rtkit rules replacing 10-nixos.rules
+etc	polkit-1/rules.d/50-gamemode.rules	LuinOS GameMode polkit authorization rule
+etc	profile.d/50-nvidia-hw.sh	LuinOS NVIDIA hardware env exports (Finix merges into /etc/profile.d/session-vars.sh)
+etc	profile.d/agents-env.sh	LuinOS AI/agent environment exports
+etc	profile.d/defaults.sh	LuinOS TERMINAL/BROWSER/EDITOR exports
+etc	profile.d/dev-aliases.sh	LuinOS developer shell aliases
+etc	profile.d/gaming.sh	LuinOS Proton/Steam/DXVK environment exports
+etc	profile.d/luinos-path.sh	LuinOS PATH bootstrap for /var/lib/luin/bin
+etc	profile.d/mint-execd.sh	LuinOS mint-execd socket environment export
+etc	profile.d/nh-env.sh	LuinOS NH_FLAKE/compat environment export
+etc	resolv.conf	LuinOS declarative initial /etc/resolv.conf from (nameservers ...)
+etc	security/limits.d/90-gaming.conf	LuinOS gaming nofile/gamemode nice limits drop-in
+etc	sysctl.d/70-gaming.conf	LuinOS gaming vm.max_map_count drop-in
+etc	sysctl.d/99-luinos.conf	LuinOS aggregated sysctl config replacing 60-finix.conf
+etc	timezone	LuinOS explicit /etc/timezone file matching time.timeZone
+etc	udev/rules.d/*	LuinOS materializes custom udev rules individually under /etc/udev/rules.d (verified in udev category)
+etc	wireguard/*	LuinOS declarative WireGuard mesh/wg0 configs (Finix embeds in store script)
+etc	xdg/darkman/config.yaml	LuinOS system-wide darkman config fallback
+etc	xdg/themes/Adwaita-dark/gtk-3.0/gtk.css	LuinOS system GTK dark theme fallback
+etc	xdg/xdg-desktop-portal/portals/tomoe.portal	LuinOS explicit Tomoe portal definition
+etc	UPower/UPower.conf	LuinOS populates [UPower] section header (Finix emits empty file)
+etc	dbus-1/session.conf	LuinOS native dbus session config without /nix/store service dir paths
+etc	dbus-1/system.conf	LuinOS native dbus system config without /nix/store service dir paths
+etc	fstab	LuinOS root uses Btrfs @luinos + @luin subvols (verified in filesystems category)
+etc	hosts	LuinOS deduplicates host aliases per IP (verified exact in networking category)
+etc	issue	LuinOS login banner ('welcome to LuinOS' vs Finix banner)
+etc	modprobe.d/ubuntu.conf	LuinOS streamlined legacy blacklist preserving all active desktop blacklists
+etc	os-release	LuinOS OS identity (ID=luinos, ID_LIKE=finix)
+etc	pam.d/*	LuinOS clean PAM stacks referencing standard PAM modules instead of /nix/store PAM paths
+etc	profile.d/python-path.sh	LuinOS PATH/PYTHONPATH referencing /var/lib/luin instead of /nix/store
+etc	profile.d/session-vars.sh	LuinOS session env without /nix/store references (modularized with profile.d/*.sh)
+etc	profile.d/system-path.sh	LuinOS PATH prepending /var/lib/luin/bin ahead of /run/current-system/sw/bin
+etc	resolvconf.conf	LuinOS RESTARTCMD uses luinit-ctl instead of finit initctl
+etc	security/pam_env.conf	LuinOS PAM env pointing LOCALE_ARCHIVE/PATH/XDG to /var/lib/luin
+etc	shells	LuinOS /etc/shells lists /var/lib/luin/bin/{rush,ash,bash} alongside /run/current-system/sw/bin
+etc	ssh/sshd_config	LuinOS uses internal-sftp and checks both /etc/ssh and /persist/etc/ssh authorized_keys.d
+
+# --- home ---
+home	.config/tern/plugins/tern-lua.path	LuinOS deploys tern-lua plugin tree directly at .config/tern/plugins/tern-lua/ instead of Nix store .path indirection
+home	.local/share/Steam/steamapps/compatdata/2373990/pfx/user.reg	LuinOS emits non-clobbering Wine registry patch solo-leveling-arise.reg instead of Manzil JSON merge spec
+home	.local/share/Steam/steamapps/compatdata/2373990/pfx/solo-leveling-arise.reg	LuinOS Wine .reg patch replacing Manzil JSON merge for Solo Leveling: Arise (AppID 2373990)
+home	.bash_profile	LuinOS standard login bash profile
+home	.bashrc	LuinOS standard interactive bash rc
+home	.cache/theme/*	LuinOS pre-seeded darkman theme cache files (palette/foot/gtk/monstar)
+home	.config/Vencord/themes/palette.css	LuinOS pre-seeded Vencord theme stylesheet
+home	.config/vesktop/themes/palette.css	LuinOS pre-seeded Vesktop theme stylesheet
+home	.config/darkman/config.yaml	LuinOS explicit user darkman config
+home	.config/librewolf/userscripts/*	LuinOS materializes LibreWolf userscripts directly into home (Finix keeps inside Nix package)
+home	.config/luinos/p4g-settings.json	LuinOS declarative P4G settings JSON consumed by p4g-setup helper
+home	.config/mimeapps.list	LuinOS explicit user XDG MIME associations
+home	.config/omp-bot/looks.json	LuinOS materialized omp-bot look definitions
+home	.config/omp-bot/pokeballs/*	LuinOS materializes pokeball icon SVGs directly into home (Finix keeps inside Nix store)
+home	.config/tern/plugins/tern-lua/*	LuinOS materializes tern-lua plugin files directly instead of Nix store .path pointer
+home	.config/tomoe/conf.d/10-night-light.lisp	LuinOS modular night-light Lisp drop-in for Tomoe
+home	.config/tomoe/lisp/*	LuinOS materializes Tomoe Lisp libraries directly into home (zero /nix/store paths)
+home	.config/tomoe/shaders/*	LuinOS materializes Tomoe GLSL shaders directly into home (zero /nix/store paths)
+home	.local/bin/*	LuinOS user helper wrappers replacing Nix-store-wrapped binaries in PATH
+home	.local/share/luinos/p4g/setup.py	LuinOS standalone P4G setup script replacing Nix derivation p4g-setup
+home	.local/state/boar/*	LuinOS pre-seeded boar state config
+home	.local/state/boar-rs/*	LuinOS pre-seeded boar-rs state config
+home	.omp/agent/ext/ask-inbox.ts	LuinOS materialized OMP extension (Finix passes store path via config)
+home	.pi/agent/ext/crest-auth.ts	LuinOS materialized Pi extension (Finix passes store path via settings.json)
+home	.config/autostart/blueman.desktop	LuinOS minimal Hidden=true override (omits nixpkgs localized Name[xx] lines)
+home	.config/bolo/manifest.json	LuinOS references /var/lib/luin/share/bolo models and PATH dotool instead of /nix/store paths
+home	.config/fontconfig/fonts.conf	LuinOS omits XML comments and uses native fontconfig declarations
+home	.config/omp-bot/env	LuinOS references /etc/luinos/bin wrappers and /var/lib/luin/bin/omp instead of /nix/store paths
+home	.config/rush/config.rush	LuinOS uses PATH readlink/ekko instead of /nix/store binary paths
+home	.config/tomoe/init.lisp	LuinOS Tomoe init uses ~/.config/tomoe/{lisp,shaders} and /var/lib/luinos/icc with zero /nix/store paths
+home	.local/share/applications/baobot-chromium.desktop	LuinOS Exec=/etc/luinos/bin/baobot-chromium instead of /nix/store path
+home	.local/share/applications/gcp-console.desktop	LuinOS Exec=chromium via PATH instead of /nix/store chromium path
+home	.local/share/applications/google-meet.desktop	LuinOS Exec=chromium via PATH instead of /nix/store chromium path
+home	.local/share/applications/keybard.desktop	LuinOS Exec=chromium via PATH instead of /nix/store chromium path
+home	.local/share/applications/linear.desktop	LuinOS Exec=chromium via PATH instead of /nix/store chromium path
+home	.pi/agent/settings.json	LuinOS references ~/.pi/agent/ext/crest-auth.ts and /var/lib/luin packages instead of /nix/store paths
+home	AGENTS.md	LuinOS host section documents luinit and luinos/base/persistence.luin instead of finit/finix
+
+# --- kernel ---
+kernel	module:gpu_unlock	LuinOS loads gpu_unlock via explicit PID 1 cell before mod-nvidia (Finix uses modprobe softdep)
+kernel	module:nvidia_uvm	LuinOS loads nvidia_uvm via explicit PID 1 cell after mod-nvidia (Finix uses modprobe softdep)
+
+# --- filesystems ---
+filesystems	/	LuinOS boots persistent Btrfs @luinos root subvolume (Finix uses ephemeral tmpfs /)
+filesystems	/var/lib/luin	LuinOS native CAS package/generation store Btrfs subvolume @luin
+filesystems	/root	LuinOS persists /root via /persist/root bind mount
+
+# --- tmpfiles ---
+tmpfiles	/etc/finit.d/enabled	Finit-specific runtime directory retired in LuinOS (replaced by /etc/luinit)
+tmpfiles	/nix/var/nix/gcroots/tmp	Nix daemon temp GC root cleanup retired with nix-daemon in LuinOS
+tmpfiles	/nix/var/nix/temproots	Nix daemon temp roots cleanup retired with nix-daemon in LuinOS
+tmpfiles	/var/lib/chrony/chrony.drift	Created by LuinOS tmpfiles-files PID 1 task (luinos tmpfiles.list handles d/L/S)
+tmpfiles	/var/lib/chrony/chrony.keys	Created by LuinOS tmpfiles-files PID 1 task (luinos tmpfiles.list handles d/L/S)
+tmpfiles	/var/lib/nftables/deletions.nft	Created by LuinOS tmpfiles-files PID 1 task (luinos tmpfiles.list handles d/L/S)
+tmpfiles	/etc/luinit	LuinOS luinit runtime directory replacing /etc/finit.d/enabled
+tmpfiles	/run/sshd	LuinOS explicit sshd privilege-separation runtime directory
+tmpfiles	/run/user/1001	LuinOS pre-creates user XDG_RUNTIME_DIR in tmpfiles as well as xdg-runtime-dir task
+tmpfiles	/tmp/.ICE-unix	LuinOS pre-creates ICE socket directory in tmpfiles as well as x11-socket-dir task
+tmpfiles	/tmp/.X11-unix	LuinOS pre-creates X11 socket directory in tmpfiles as well as x11-socket-dir task
+tmpfiles	/var/lib/wireguard	LuinOS explicit WireGuard private key directory (0700 root:root)

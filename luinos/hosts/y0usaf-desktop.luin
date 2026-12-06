@@ -1,9 +1,11 @@
+; ARCH: x86_64
 ; LuinOS full host assembly for y0usaf-desktop.
 ; Compiles all 23 declarative modules under luinos/ into a single zero-libc ELF
 ; that deploys atomic /etc + /home generations (--apply-env / --apply-home)
 ; and serves as the complete PID 1 luinit world (--preflight / --plan / PID 1).
 
 (import "luinos.luin")
+(import "common.luin")
 
 ; Base OS, storage/boot, persistence, networking, and package catalog
 (import "../base/os.luin")
@@ -41,30 +43,31 @@
 (import "../gaming/titles.luin")
 
 (defmacro _emit-y0usaf-desktop ()
-  (defos-emit "y0usaf-desktop"
-    (list
-      (cons 'module (mod-base-os))
-      (cons 'module (mod-base-boot))
-      (cons 'module (mod-base-persistence))
-      (cons 'module (mod-base-network))
-      (cons 'module (mod-base-packages))
-      (cons 'module (mod-host-desktop-hw))
-      (cons 'module (mod-host-desktop-apps))
-      (cons 'module (mod-host-wireguard))
-      (cons 'module (mod-desktop-core))
-      (cons 'module (mod-desktop-session))
-      (cons 'module (mod-desktop-theme))
-      (cons 'module (mod-desktop-tomoe))
-      (cons 'module (mod-desktop-apps))
-      (cons 'module (mod-shell))
-      (cons 'module (mod-tools))
-      (cons 'module (mod-tern))
-      (cons 'module (mod-dev))
-      (cons 'module (mod-agents))
-      (cons 'module (mod-omp))
-      (cons 'module (mod-omp-bot))
-      (cons 'module (mod-omp-box))
-      (cons 'module (mod-gaming-core))
-      (cons 'module (mod-gaming-titles)))))
+  (let ((cfg (host-cfg-desktop)))
+    (host-emit cfg
+      (list
+        (cons 'module (mod-base-os-for cfg))
+        (cons 'module (mod-base-boot-for cfg))
+        (cons 'module (mod-base-persistence-for cfg))
+        (cons 'module (mod-base-network-for cfg))
+        (cons 'module (mod-base-packages))
+        (cons 'module (mod-host-desktop-hw))
+        (cons 'module (mod-host-desktop-apps))
+        (cons 'module (mod-host-wireguard-for cfg))
+        (cons 'module (mod-desktop-core))
+        (cons 'module (mod-desktop-session))
+        (cons 'module (mod-desktop-theme))
+        (cons 'module (mod-desktop-tomoe))
+        (cons 'module (mod-desktop-apps))
+        (cons 'module (mod-shell))
+        (cons 'module (mod-tools))
+        (cons 'module (mod-tern))
+        (cons 'module (mod-dev))
+        (cons 'module (mod-agents))
+        (cons 'module (mod-omp))
+        (cons 'module (mod-omp-bot))
+        (cons 'module (mod-omp-box))
+        (cons 'module (mod-gaming-core))
+        (cons 'module (mod-gaming-titles))))))
 
 (_emit-y0usaf-desktop)
