@@ -5,25 +5,7 @@
 
 (defmfn mod-base-persistence ()
   '(
-    ;; Btrfs subvolumes on UUID=32ad19b5-88df-4e63-92d2-d5a150ad65c5
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@luinos" "/" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@luin" "/var/lib/luin" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@persist" "/persist" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@home" "/home" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@dev" "/home/y0usaf/dev" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@steam" "/home/y0usaf/.local/share/Steam" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@pictures" "/home/y0usaf/Pictures" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@dcim" "/home/y0usaf/DCIM" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@music" "/home/y0usaf/Music" "compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "" "/btrfs" "subvolid=5,compress=zstd:3,noatime,ssd,space_cache=v2")
-    (btrfs-subvol "32ad19b5-88df-4e63-92d2-d5a150ad65c5" "@nix" "/nix" "ro,nofail,compress=zstd:3,noatime,ssd,space_cache=v2")
-
-    ;; EFI System Partition (/boot) and virtual/ephemeral mounts
-    (fstab "UUID=31F2-1AE7" "/boot" "vfat" "fmask=0077,dmask=0077,noatime")
-    (fstab "none" "/tmp" "tmpfs" "mode=1777,size=16G,nosuid,nodev,strictatime")
-    (fstab "tmpfs" "/run/wrappers" "tmpfs" "nodev,mode=755,size=50%,X-mount.mkdir")
-    (fstab "efivarfs" "/sys/firmware/efi/efivars" "efivarfs" "defaults,nofail")
-
+    ;; Btrfs subvolumes and fstab mounts are canonically owned by base/boot.luin
     ;; 12 system persistence bind mounts (/persist<dir> -> <dir>)
     (persist-dir "/root")
     (persist-dir "/var/lib/NetworkManager")
@@ -276,5 +258,5 @@
 
     ;; Hourly btrbk snapshots of @persist and @dev into /btrfs/_snapshots
     (etc-file "btrbk/btrbk.conf" 420 "timestamp_format long\nsnapshot_preserve_min 1d\nsnapshot_preserve 48h 14d 4w\n\nvolume /btrfs\n  snapshot_dir _snapshots\n  subvolume @persist\n  subvolume @dev\n")
-    (timer "btrbk-snapshots" 3600 "/var/lib/luin/bin/btrbk -q -c /etc/btrbk/btrbk.conf run")
+    (timer "btrbk-snapshots" 3600 "command -v btrbk >/dev/null 2>&1 && btrbk -q -c /etc/btrbk/btrbk.conf run || true")
     (after "btrbk-snapshots" "persist-binds")))

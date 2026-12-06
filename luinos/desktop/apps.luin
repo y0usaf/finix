@@ -388,9 +388,6 @@
             "exec discord --enable-features=WaylandWindowDecorations,WaylandLinuxDrmSyncobj --disable-smooth-scrolling \"$@\"\n"))
 
     ; --- Bolo speech-to-text (udev + manifest + bolod user-service) ---
-    (udev-rule "99-bolo-uinput"
-      "KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"")
-
     (home-file-gen ".config/bolo/manifest.json" 420
       (json out
         (obj
@@ -441,9 +438,9 @@
     (after "bolod" "xdg-runtime-dir" "persist-binds")
 
     ; --- Mado (Steam Frame hand-tracking toggle helper) ---
-    (home-file ".local/bin/frame-hands" 493
-      ,(str "#!/usr/bin/env bash\n"
-            "set -euo pipefail\n"
+    (etc-file "luinos/bin/frame-hands" 493
+      ,(str "#!/bin/sh\n"
+            "set -eu\n"
             "action=\"${1:-toggle}\"\n"
             "case \"$action\" in\n"
             "  on|off|toggle|status) ;;\n"

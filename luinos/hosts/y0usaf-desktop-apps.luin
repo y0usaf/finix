@@ -5,9 +5,7 @@
 
 (defmfn mod-host-desktop-apps ()
   `(
-    ;; Persistent directories for desktop host apps
-    (user-persist-dir "y0usaf" ".local/state/baobot-desktop")
-    (user-persist-dir "y0usaf" ".local/state/mint")
+    ;; Persistent directories are canonically owned by base/persistence.luin
 
     ;; baobot Chromium CDP config, desktop entry, scripts, and Tomoe window rule
     (home-file-gen ".local/state/omp-bot/bots/baobot/config.yml" 420

@@ -1,0 +1,70 @@
+; LuinOS full host assembly for y0usaf-desktop.
+; Compiles all 23 declarative modules under luinos/ into a single zero-libc ELF
+; that deploys atomic /etc + /home generations (--apply-env / --apply-home)
+; and serves as the complete PID 1 luinit world (--preflight / --plan / PID 1).
+
+(import "luinos.luin")
+
+; Base OS, storage/boot, persistence, networking, and package catalog
+(import "../base/os.luin")
+(import "../base/boot.luin")
+(import "../base/persistence.luin")
+(import "../base/network.luin")
+(import "../base/packages.luin")
+
+; Host-specific hardware, desktop host apps, and WireGuard mesh
+(import "y0usaf-desktop-hw.luin")
+(import "y0usaf-desktop-apps.luin")
+(import "wireguard.luin")
+
+; Desktop stack (core, session, theme, Tomoe compositor, desktop apps)
+(import "../desktop/core.luin")
+(import "../desktop/session.luin")
+(import "../desktop/theme.luin")
+(import "../desktop/tomoe.luin")
+(import "../desktop/apps.luin")
+
+; Shell, CLI tools, and Tern terminal
+(import "../shell-tools/shell.luin")
+(import "../shell-tools/tools.luin")
+(import "../shell-tools/tern.luin")
+
+; Development toolchains and AI/OMP stack
+(import "../dev-ai/dev.luin")
+(import "../dev-ai/agents.luin")
+(import "../dev-ai/omp.luin")
+(import "../dev-ai/omp-bot.luin")
+(import "../dev-ai/omp-box.luin")
+
+; Gaming runtime and title configurations
+(import "../gaming/core.luin")
+(import "../gaming/titles.luin")
+
+(defmacro _emit-y0usaf-desktop ()
+  (defos-emit "y0usaf-desktop"
+    (list
+      (cons 'module (mod-base-os))
+      (cons 'module (mod-base-boot))
+      (cons 'module (mod-base-persistence))
+      (cons 'module (mod-base-network))
+      (cons 'module (mod-base-packages))
+      (cons 'module (mod-host-desktop-hw))
+      (cons 'module (mod-host-desktop-apps))
+      (cons 'module (mod-host-wireguard))
+      (cons 'module (mod-desktop-core))
+      (cons 'module (mod-desktop-session))
+      (cons 'module (mod-desktop-theme))
+      (cons 'module (mod-desktop-tomoe))
+      (cons 'module (mod-desktop-apps))
+      (cons 'module (mod-shell))
+      (cons 'module (mod-tools))
+      (cons 'module (mod-tern))
+      (cons 'module (mod-dev))
+      (cons 'module (mod-agents))
+      (cons 'module (mod-omp))
+      (cons 'module (mod-omp-bot))
+      (cons 'module (mod-omp-box))
+      (cons 'module (mod-gaming-core))
+      (cons 'module (mod-gaming-titles)))))
+
+(_emit-y0usaf-desktop)

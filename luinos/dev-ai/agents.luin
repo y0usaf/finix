@@ -83,36 +83,7 @@
 (defmfn mod-agents ()
   (append
     `(
-      ;; Persistent directories across all agent harnesses & CLIs
-      (user-persist-dir "y0usaf" ".local/state/crest-auth")
-      (user-persist-dir "y0usaf" ".local/state/atop")
-      (user-persist-dir "y0usaf" ".paseo")
-      (user-persist-dir "y0usaf" ".config/pi/agent")
-      (user-persist-dir "y0usaf" ".config/pi-harness")
-      (user-persist-dir "y0usaf" ".local/share/pi")
-      (user-persist-dir "y0usaf" ".local/state/pi-harness")
-      (user-persist-dir "y0usaf" ".pi")
-      (user-persist-dir "y0usaf" ".local/state/boar")
-      (user-persist-dir "y0usaf" ".local/state/boar-rs")
-      (user-persist-dir "y0usaf" ".config/autolith")
-      (user-persist-dir "y0usaf" ".local/share/autolith")
-      (user-persist-dir "y0usaf" ".local/state/autolith")
-      (user-persist-dir "y0usaf" ".fx")
-      (user-persist-dir "y0usaf" ".omfx")
-      (user-persist-dir "y0usaf" ".config/claude")
-      (user-persist-dir "y0usaf" ".config/crush")
-      (user-persist-dir "y0usaf" ".crush")
-      (user-persist-dir "y0usaf" ".local/share/crush")
-      (user-persist-dir "y0usaf" ".config/phi")
-      (user-persist-dir "y0usaf" ".local/share/phi")
-      (user-persist-dir "y0usaf" ".phi")
-      (user-persist-dir "y0usaf" ".cache/donsetch")
-      (user-persist-dir "y0usaf" ".config/agent-slack")
-      (user-persist-dir "y0usaf" ".config/amp")
-      (user-persist-dir "y0usaf" ".local/share/amp")
-      (user-persist-dir "y0usaf" ".local/state/dsh")
-      (user-persist-dir "y0usaf" ".prime")
-      (user-persist-dir "y0usaf" ".local/share/rtk")
+      ;; Persistent directories are canonically owned by base/persistence.luin
 
       ;; System-wide Claude Code managed settings (/etc/claude-code/managed-settings.json)
       (etc-file-gen "claude-code/managed-settings.json" 420

@@ -5,6 +5,10 @@
 ; directly via home-tree and composes the 9 composite GLSL shaders at deploy time.
 ; Exports (mod-desktop-tomoe) returning declarative defos entries.
 
+(defn _tomoe-asset ((rel (ptr u8)) (abs (ptr u8))) (ptr u8)
+  (let ((st (stack-buf 256)))
+    (if (== (syscall 262 -100 rel st 0) 0) rel abs)))
+
 (defn _tomoe-concat-glsl ((out (mut-ptr u8)) (a (ptr u8)) (b (ptr u8))) i64
   (when (< (read-all-file-buf -100 a out) 0) (return 1))
   (buf-push-u8 out 10)
@@ -20,8 +24,8 @@
 
 (defn _tomoe-thread-bar-glsl ((out (mut-ptr u8))) i64
   (with-bufs ((kit 4096) (thr 4096))
-    (when (< (read-all-file-buf -100 "modules/desktop/session/tomoe/shaders/kit.glsl" kit) 0) (return 1))
-    (when (< (read-all-file-buf -100 "modules/desktop/session/tomoe/shaders/thread.glsl" thr) 0) (return 1))
+    (when (< (read-all-file-buf -100 (_tomoe-asset "modules/desktop/session/tomoe/shaders/kit.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/kit.glsl") kit) 0) (return 1))
+    (when (< (read-all-file-buf -100 (_tomoe-asset "modules/desktop/session/tomoe/shaders/thread.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/thread.glsl") thr) 0) (return 1))
     (let (p1 "const int THEME = 132;" r1 "const int THEME = 2;"
           p2 "const int T_MODE = THEME + 47, T_BR = THEME + 48, T_BN = THEME + 52;"
           r2 "const int T_MODE = THEME + 1, T_BR = THEME + 2, T_BN = THEME + 6;")
@@ -32,9 +36,9 @@
 
 (defn _tomoe-screenshot-glsl ((out (mut-ptr u8)) (marks_path (ptr u8))) i64
   (with-bufs ((base 8192) (marks 4096))
-    (when (< (read-all-file-buf -100 "modules/desktop/session/tomoe/shaders/thread-glass.glsl" base) 0) (return 1))
+    (when (< (read-all-file-buf -100 (_tomoe-asset "modules/desktop/session/tomoe/shaders/thread-glass.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/thread-glass.glsl") base) 0) (return 1))
     (buf-push-u8 base 10)
-    (when (< (read-all-file-buf -100 "modules/desktop/session/tomoe/shaders/screenshot-thread.glsl" base) 0) (return 1))
+    (when (< (read-all-file-buf -100 (_tomoe-asset "modules/desktop/session/tomoe/shaders/screenshot-thread.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/screenshot-thread.glsl") base) 0) (return 1))
     (when (!= (load marks_path 0) 0)
       (when (< (read-all-file-buf -100 marks_path marks) 0) (return 1)))
     (_tomoe-subst-buf out (buf-ptr (as-ptr base)) (Buf-len (as-ptr base)) "@MARKS@" 7 (buf-ptr (as-ptr marks)) (Buf-len (as-ptr marks)))
@@ -76,44 +80,36 @@
 (defmfn mod-desktop-tomoe ()
   `(
     ;; -------------------------------------------------------------------------
-    ;; Display hardware config & Samsung Odyssey Neo G9 EDID ICC XML
-    ;; -------------------------------------------------------------------------
-    (etc-file "luinos/displays.conf" 420
-      ,(str "output DP-4 mode=5120x1440@240 position=0,0 icc_xml=/etc/luinos/displays/ls49ag95.iccprofile.xml icc=/var/lib/luinos/icc/ls49ag95.icc\n"
-            "output HDMI-A-2 mode=1920x1080@60 position=5120,0\n"))
-
-    (etc-file-from "luinos/displays/ls49ag95.iccprofile.xml" 420
-      "modules/hosts/y0usaf-desktop/ls49ag95.iccprofile.xml")
-
-    ;; -------------------------------------------------------------------------
     ;; Tomoe static Lisp (13 files) & GLSL shader (31 files) assets via home-tree
     ;; Zero duplication: sourced directly from modules/desktop/session/tomoe/
     ;; -------------------------------------------------------------------------
-    (home-tree ".config/tomoe/lisp" "modules/desktop/session/tomoe/lisp")
-    (home-tree ".config/tomoe/shaders" "modules/desktop/session/tomoe/shaders")
+    (home-tree ".config/tomoe/lisp"
+      (_tomoe-asset "modules/desktop/session/tomoe/lisp" "/home/y0usaf/finix/modules/desktop/session/tomoe/lisp"))
+    (home-tree ".config/tomoe/shaders"
+      (_tomoe-asset "modules/desktop/session/tomoe/shaders" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders"))
 
     ;; -------------------------------------------------------------------------
     ;; 9 composite GLSL shaders assembled directly from modules/desktop/session/tomoe/shaders/
     ;; -------------------------------------------------------------------------
     (home-file-gen ".config/tomoe/shaders/compiled/spiral-v2-bg.glsl" 420
       (_tomoe-concat-glsl out
-        "modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl"
-        "modules/desktop/session/tomoe/shaders/spiral-v2-bg.glsl"))
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl")
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/spiral-v2-bg.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/spiral-v2-bg.glsl")))
 
     (home-file-gen ".config/tomoe/shaders/compiled/spiral-v2-flow.glsl" 420
       (_tomoe-concat-glsl out
-        "modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl"
-        "modules/desktop/session/tomoe/shaders/spiral-v2-flow.glsl"))
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl")
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/spiral-v2-flow.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/spiral-v2-flow.glsl")))
 
     (home-file-gen ".config/tomoe/shaders/compiled/spiral-v2-notify.glsl" 420
       (_tomoe-concat-glsl out
-        "modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl"
-        "modules/desktop/session/tomoe/shaders/spiral-v2-notify.glsl"))
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/spiral-v2-light.glsl")
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/spiral-v2-notify.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/spiral-v2-notify.glsl")))
 
     (home-file-gen ".config/tomoe/shaders/compiled/thread.glsl" 420
       (_tomoe-concat-glsl out
-        "modules/desktop/session/tomoe/shaders/kit.glsl"
-        "modules/desktop/session/tomoe/shaders/thread.glsl"))
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/kit.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/kit.glsl")
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/thread.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/thread.glsl")))
 
     (home-file-gen ".config/tomoe/shaders/compiled/thread-bar.glsl" 420
       (_tomoe-thread-bar-glsl out))
@@ -122,15 +118,15 @@
       (_tomoe-screenshot-glsl out ""))
 
     (home-file-gen ".config/tomoe/shaders/compiled/screenshot-thread-marks.glsl" 420
-      (_tomoe-screenshot-glsl out "modules/desktop/session/tomoe/shaders/screenshot-thread-marks.glsl"))
+      (_tomoe-screenshot-glsl out (_tomoe-asset "modules/desktop/session/tomoe/shaders/screenshot-thread-marks.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/screenshot-thread-marks.glsl")))
 
     (home-file-gen ".config/tomoe/shaders/compiled/screenshot-thread-colours.glsl" 420
-      (_tomoe-screenshot-glsl out "modules/desktop/session/tomoe/shaders/screenshot-thread-colours.glsl"))
+      (_tomoe-screenshot-glsl out (_tomoe-asset "modules/desktop/session/tomoe/shaders/screenshot-thread-colours.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/screenshot-thread-colours.glsl")))
 
     (home-file-gen ".config/tomoe/shaders/compiled/notification-thread.glsl" 420
       (_tomoe-concat-glsl out
-        "modules/desktop/session/tomoe/shaders/thread-glass.glsl"
-        "modules/desktop/session/tomoe/shaders/notification-thread.glsl"))
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/thread-glass.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/thread-glass.glsl")
+        (_tomoe-asset "modules/desktop/session/tomoe/shaders/notification-thread.glsl" "/home/y0usaf/finix/modules/desktop/session/tomoe/shaders/notification-thread.glsl")))
 
     ;; -------------------------------------------------------------------------
     ;; Main Tomoe compositor init.lisp (~/.config/tomoe/init.lisp)

@@ -2,7 +2,6 @@
 ; Private keys are NEVER hardcoded; loaded at runtime from /persist/secrets/wireguard/wg0.key (fallback /var/lib/wireguard/wg0.key).
 (defmfn mod-host-wireguard ()
   `((kernel-module "wireguard")
-    (persist-dir "/var/lib/wireguard")
     (tmpfile-dir "/var/lib/wireguard" 448 "root" "root")
 
     ; Declarative wg0 config (public parameters only; private key read from /persist/secrets/wireguard/wg0.key at runtime)

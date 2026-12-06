@@ -5,12 +5,7 @@
 
 (defmfn mod-omp ()
   `(
-    ;; Persistent directories (omp, secrets, optchat, ablit local models)
-    (user-persist-dir "y0usaf" ".omp")
-    (user-persist-dir "y0usaf" ".local/share/omp")
-    (user-persist-dir "y0usaf" ".local/state/omp-secrets")
-    (user-persist-dir "y0usaf" ".local/state/optchat")
-    (user-persist-dir "y0usaf" ".local/share/omp-ablit")
+    ;; Persistent directories are canonically owned by base/persistence.luin
 
     ;; Shared ~/AGENTS.md (modules/dev/ai/prompts/principles.nix + policy.nix)
     (home-file "AGENTS.md" 420

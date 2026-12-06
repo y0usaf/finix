@@ -4,10 +4,7 @@
 
 (defmfn mod-omp-bot ()
   `(
-    ;; Persistent directories for bot state & coordination board
-    (user-persist-dir "y0usaf" ".local/state/omp-bot")
-    (user-persist-dir "y0usaf" ".local/state/omp-board")
-    (user-persist-dir "y0usaf" ".config/omp-board")
+    ;; Persistent directories are canonically owned by base/persistence.luin
 
     ;; User environment & Tern plugin registration
     (home-file ".config/omp-bot/env" 420

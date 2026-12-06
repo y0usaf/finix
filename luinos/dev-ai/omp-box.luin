@@ -4,8 +4,7 @@
 
 (defmfn mod-omp-box ()
   `(
-    ;; Persistent microVM state directory
-    (user-persist-dir "y0usaf" ".local/state/omp-box")
+    ;; Persistent microVM state directory is canonically owned by base/persistence.luin
 
     ;; User box environment config (~/.config/omp-bot/box.env)
     (home-file ".config/omp-bot/box.env" 420

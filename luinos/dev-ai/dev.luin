@@ -6,25 +6,7 @@
 
 (defmfn mod-dev ()
   `(
-    ;; Persistent directories & files (android-tools, bun, docker, npm, nvim, rust, work CLIs)
-    (persist-dir "/var/lib/docker")
-    (user-persist-dir "y0usaf" ".local/share/android")
-    (user-persist-dir "y0usaf" ".local/share/android/.android")
-    (user-persist-file "y0usaf" ".local/share/android/adbkey")
-    (user-persist-file "y0usaf" ".local/share/android/adbkey.pub")
-    (user-persist-dir "y0usaf" ".local/share/bun")
-    (user-persist-file "y0usaf" ".npmrc")
-    (user-persist-dir "y0usaf" ".local/share/nvim")
-    (user-persist-dir "y0usaf" ".local/state/nvim")
-    (user-persist-dir "y0usaf" ".local/share/cargo")
-    (user-persist-dir "y0usaf" ".local/share/rustup")
-    (user-persist-dir "y0usaf" ".aws")
-    (user-persist-dir "y0usaf" ".config/aws")
-    (user-persist-dir "y0usaf" ".config/gws")
-    (user-persist-dir "y0usaf" ".config/gws-inscend")
-    (user-persist-dir "y0usaf" ".config/ramp")
-    (user-persist-dir "y0usaf" ".local/share/com.vercel.cli")
-    (user-persist-dir "y0usaf" ".local/share/com.vercel.token")
+    ;; Persistent directories & files are canonically owned by base/persistence.luin
 
     ;; Biome linter config (~/.config/biome/biome.json)
     (home-file-gen ".config/biome/biome.json" 420

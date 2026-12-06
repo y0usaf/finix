@@ -10,8 +10,7 @@
     ; ------------------------------------------------------------------
     ; Loopback & Kernel Tunneling
     ; ------------------------------------------------------------------
-    (list 'kernel-module "tun")
-    (list 'provides "mod-tun" "mod-tun")
+    ; (kernel-module "tun") is canonically owned by hosts/y0usaf-desktop-hw.luin
     (_net-path "mod-tun")
 
     (list 'task-cmd "net-lo" "ip link set lo up 2>/dev/null || true")
@@ -71,21 +70,6 @@ name_servers_append='1.1.1.1 8.8.8.8'
 resolv_conf='/etc/resolv.conf'
 resolv_conf_options='timeout:1'
 ")
-    (list 'etc-file "nsswitch.conf" 420 "passwd:         files
-group:          files
-shadow:         files
-gshadow:        files
-
-hosts:          files dns
-networks:       files
-
-protocols:      db files
-services:       db files
-ethers:         db files
-rpc:            db files
-
-netgroup:       nis
-")
     (list 'task-cmd "resolvconf" "command -v resolvconf >/dev/null 2>&1 && resolvconf -u || true")
     (list 'after "resolvconf" "net-lo")
     (list 'provides "resolvconf" "resolvconf")
@@ -144,7 +128,6 @@ rc-manager=resolvconf
     ; ------------------------------------------------------------------
     ; Tailscale Mesh VPN (tailscaled + tailscale-prefs)
     ; ------------------------------------------------------------------
-    (list 'tmpfile-dir "/run/tailscale" 493 0 0)
     (list 'service-cmd "tailscaled"
       "exec tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41641")
     (list 'after "tailscaled" "net-lo" "persist-binds" "tmpfiles-wrappers" "nftables" "mod-tun")
@@ -181,7 +164,6 @@ UsePAM yes
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK9Vm7VOl8yfl6Yk0PhItA6rXOq62te+K1P4GHFw4fjM y0usaf@y0usaf-framework
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINjN9qndKm1iN0ctrucDNRBkfcZqC7zbRKR8SCD9E7KW y0usaf@y0usaf-server
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIInIo3JhZHnt9L/JFYBy6R8Ig059z/ueGUMuR9/HUefI y0usaf@android-phone")
-    (list 'tmpfile-dir "/var/lib/sshd" 493 0 0)
     (list 'tmpfile-dir "/run/sshd" 493 0 0)
     (list 'task-cmd "ssh-keygen"
       "mkdir -p /persist/etc/ssh /var/empty /run/sshd && chmod 0755 /var/empty /run/sshd && if [ ! -s /persist/etc/ssh/ssh_host_ed25519_key ]; then ssh-keygen -t ed25519 -N '' -f /persist/etc/ssh/ssh_host_ed25519_key; fi")
@@ -206,7 +188,6 @@ makestep 1.0 3
 rtcsync
 driftfile /var/lib/chrony/drift
 ")
-    (list 'tmpfile-dir "/var/lib/chrony" 493 61 61)
     (list 'service-s6 "chronyd" 3 "/bin/sh" "-c" "exec chronyd -n -u chrony -f /etc/chrony.conf -N 3")
     (list 'after "chronyd" "syslogd" "tmpfiles-wrappers" "network-manager")
     (list 'provides "chronyd" "chronyd" "time-sync")

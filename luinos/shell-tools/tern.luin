@@ -416,8 +416,6 @@
     (home-copy-from ".config/tern/plugins/cmus.path" 420
       (_tern-asset "modules/tools/tern/config/plugins/cmus.path"
                    "/home/y0usaf/finix/modules/tools/tern/config/plugins/cmus.path"))
-    (home-file ".config/tern/plugins/omp-bot.path" 420
-      "/var/lib/luin/share/omp-bot/tern\n")
     (home-file ".local/bin/cmus-tsp" 493
       ,(str "#!/bin/sh\n"
             "exec python3 /home/y0usaf/dev/developing/tern-cmus/cmus-tsp \"$@\"\n"))
