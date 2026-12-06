@@ -3,23 +3,26 @@
 ; modules/finix/persistence.nix, modules/finix/desktop/home-reset.nix,
 ; and the full evaluated persistence allowlist + btrbk snapshot timer.
 
-(defmfn mod-base-persistence ()
-  '(
-    ;; Btrfs subvolumes and fstab mounts are canonically owned by base/boot.luin
-    ;; 12 system persistence bind mounts (/persist<dir> -> <dir>)
-    (persist-dir "/root")
-    (persist-dir "/var/lib/NetworkManager")
-    (persist-dir "/var/lib/bluetooth")
-    (persist-dir "/var/lib/btrbk")
-    (persist-dir "/var/lib/docker")
-    (persist-dir "/var/lib/manzil")
-    (persist-dir "/var/lib/nixos")
-    (persist-dir "/var/lib/sbctl")
-    (persist-dir "/var/lib/systemd/coredump")
-    (persist-dir "/var/lib/tailscale")
-    (persist-dir "/var/lib/wireguard")
-    (persist-dir "/var/log")
+(defmfn _persist-dir-entries (xs)
+  (if (== (len xs) 0) '()
+    (cons `(persist-dir ,(car xs)) (_persist-dir-entries (cdr xs)))))
 
+(defmfn _persist-default-dirs ()
+  '("/root"
+    "/var/lib/NetworkManager"
+    "/var/lib/bluetooth"
+    "/var/lib/btrbk"
+    "/var/lib/docker"
+    "/var/lib/manzil"
+    "/var/lib/nixos"
+    "/var/lib/sbctl"
+    "/var/lib/systemd/coredump"
+    "/var/lib/tailscale"
+    "/var/lib/wireguard"
+    "/var/log"))
+
+(defmfn _persist-desktop-user-entries ()
+  '(
     ;; 213 user persistence directory binds (/persist/home/y0usaf/<rel>)
     (user-persist-dir "y0usaf" ".SteamCloud")
     (user-persist-dir "y0usaf" ".aws")
@@ -247,16 +250,41 @@
     (user-persist-file "y0usaf" ".local/share/android/adbkey.pub")
     (user-persist-file "y0usaf" ".npmrc")
 
-    ;; Template builder for ephemeral @home-blank subvolume
-    (etc-file "luinos/prep-home-blank" 493 "#!/bin/sh\nset -eu\nmountpoint -q /btrfs || { echo \"prep-home-blank: /btrfs is not a mountpoint\" >&2; exit 1; }\nif btrfs subvolume show /btrfs/@home-blank >/dev/null 2>&1; then\n  [ \"${1:-}\" = \"--force\" ] || { echo \"prep-home-blank: /btrfs/@home-blank exists; pass --force\" >&2; exit 1; }\n  btrfs subvolume delete /btrfs/@home-blank\nfi\nbtrfs subvolume create /btrfs/@home-blank\ninstall -d -m 0700 -o 1001 -g 100 /btrfs/@home-blank/y0usaf\nfor d in .local/share/Steam dev Pictures DCIM Music; do\n  install -d -m 0755 -o 1001 -g 100 \"/btrfs/@home-blank/y0usaf/$d\"\ndone\nif [ -r /etc/luinos/user-persist.list ]; then\n  while IFS='\t' read -r kind usr rel; do\n    [ \"$usr\" = \"y0usaf\" ] && [ -n \"$rel\" ] || continue\n    parent=\"${rel%/*}\"\n    [ \"$parent\" != \"$rel\" ] && install -d -m 0755 -o 1001 -g 100 \"/btrfs/@home-blank/y0usaf/$parent\"\n  done < /etc/luinos/user-persist.list\nfi\nchown -R 1001:100 /btrfs/@home-blank/y0usaf\necho \"prep-home-blank: /btrfs/@home-blank ready\"\n")
+  ))
 
-    ;; Persisted machine-id and dynamic omp-bot roster persist paths
-    (task-cmd "persistent-machine-id" "if [ -s /persist/etc/machine-id ]; then rm -f /etc/machine-id && install -m 0444 /persist/etc/machine-id /etc/machine-id; fi")
-    (after "persistent-machine-id" "tmpfiles-wrappers" "persist-binds")
-    (task-cmd "omp-bot-persist-binds" "roster=\"/persist/home/y0usaf/.local/state/omp-bot/bots.json\"; [ -r \"$roster\" ] && command -v jq >/dev/null 2>&1 || exit 0; jq -r \".[] | objects | .persist | arrays | .[] | strings\" \"$roster\" | while IFS= read -r p; do case \"$p\" in \"~/\"?*) rel=\"${p#~/}\" ;; /home/y0usaf/?*) rel=\"${p#/home/y0usaf/}\" ;; *) continue ;; esac; case \"/$rel/\" in */../*|*/./*|*//*) continue ;; esac; s=\"/persist/home/y0usaf/$rel\"; d=\"/home/y0usaf/$rel\"; mkdir -p \"$s\" \"$d\" && chown 1001:100 \"$s\" \"$d\" 2>/dev/null || true; mountpoint -q \"$d\" 2>/dev/null || mount --bind \"$s\" \"$d\" || true; done")
-    (after "omp-bot-persist-binds" "persist-binds")
+(defmfn mod-base-persistence-for (cfg)
+  (let ((dirs (host-get cfg 'persist-dirs (_persist-default-dirs)))
+        (usr (host-get cfg 'user "y0usaf"))
+        (uid (host-get cfg 'uid 1001))
+        (gid (host-get cfg 'gid 100))
+        (with-user-persist (host-get cfg 'with-user-persist true))
+        (with-home-blank (host-get cfg 'with-home-blank true))
+        (home-blank-dirs (host-get cfg 'home-blank-dirs ".local/share/Steam dev Pictures DCIM Music"))
+        (with-omp-bot (host-get cfg 'with-omp-bot-persist true))
+        (with-btrbk (host-get cfg 'with-btrbk true))
+        (btrbk-conf (host-get cfg 'btrbk-conf "timestamp_format long\nsnapshot_preserve_min 1d\nsnapshot_preserve 48h 14d 4w\n\nvolume /btrfs\n  snapshot_dir _snapshots\n  subvolume @persist\n  subvolume @dev\n"))
+        (btrbk-interval (host-get cfg 'btrbk-interval 3600))
+        (with-machine-id (host-get cfg 'with-dbus true)))
+    (append
+      (_persist-dir-entries dirs)
+      (if with-user-persist (_persist-desktop-user-entries) '())
+      (if with-home-blank
+        `((etc-file "luinos/prep-home-blank" 493
+            ,(str "#!/bin/sh\nset -eu\nmountpoint -q /btrfs || { echo \"prep-home-blank: /btrfs is not a mountpoint\" >&2; exit 1; }\nif btrfs subvolume show /btrfs/@home-blank >/dev/null 2>&1; then\n  [ \"${1:-}\" = \"--force\" ] || { echo \"prep-home-blank: /btrfs/@home-blank exists; pass --force\" >&2; exit 1; }\n  btrfs subvolume delete /btrfs/@home-blank\nfi\nbtrfs subvolume create /btrfs/@home-blank\ninstall -d -m 0700 -o " uid " -g " gid " /btrfs/@home-blank/" usr "\nfor d in " home-blank-dirs "; do\n  install -d -m 0755 -o " uid " -g " gid " \"/btrfs/@home-blank/" usr "/$d\"\ndone\nif [ -r /etc/luinos/user-persist.list ]; then\n  while IFS='\t' read -r kind usr rel; do\n    [ \"$usr\" = \"" usr "\" ] && [ -n \"$rel\" ] || continue\n    parent=\"${rel%/*}\"\n    [ \"$parent\" != \"$rel\" ] && install -d -m 0755 -o " uid " -g " gid " \"/btrfs/@home-blank/" usr "/$parent\"\n  done < /etc/luinos/user-persist.list\nfi\nchown -R " uid ":" gid " /btrfs/@home-blank/" usr "\necho \"prep-home-blank: /btrfs/@home-blank ready\"\n")))
+        '())
+      (if with-machine-id
+        '((task-cmd "persistent-machine-id" "if [ -s /persist/etc/machine-id ]; then rm -f /etc/machine-id && install -m 0444 /persist/etc/machine-id /etc/machine-id; fi")
+          (after "persistent-machine-id" "tmpfiles-wrappers" "persist-binds"))
+        '())
+      (if with-omp-bot
+        `((task-cmd "omp-bot-persist-binds" ,(str "roster=\"/persist/home/" usr "/.local/state/omp-bot/bots.json\"; [ -r \"$roster\" ] && command -v jq >/dev/null 2>&1 || exit 0; jq -r \".[] | objects | .persist | arrays | .[] | strings\" \"$roster\" | while IFS= read -r p; do case \"$p\" in \"~/\"?*) rel=\"${p#~/}\" ;; /home/" usr "/?*) rel=\"${p#/home/" usr "/}\" ;; *) continue ;; esac; case \"/$rel/\" in */../*|*/./*|*//*) continue ;; esac; s=\"/persist/home/" usr "/$rel\"; d=\"/home/" usr "/$rel\"; mkdir -p \"$s\" \"$d\" && chown " uid ":" gid " \"$s\" \"$d\" 2>/dev/null || true; mountpoint -q \"$d\" 2>/dev/null || mount --bind \"$s\" \"$d\" || true; done"))
+          (after "omp-bot-persist-binds" "persist-binds"))
+        '())
+      (if with-btrbk
+        `((etc-file "btrbk/btrbk.conf" 420 ,btrbk-conf)
+          (timer "btrbk-snapshots" ,btrbk-interval "command -v btrbk >/dev/null 2>&1 && btrbk -q -c /etc/btrbk/btrbk.conf run || true")
+          (after "btrbk-snapshots" "persist-binds"))
+        '()))))
 
-    ;; Hourly btrbk snapshots of @persist and @dev into /btrfs/_snapshots
-    (etc-file "btrbk/btrbk.conf" 420 "timestamp_format long\nsnapshot_preserve_min 1d\nsnapshot_preserve 48h 14d 4w\n\nvolume /btrfs\n  snapshot_dir _snapshots\n  subvolume @persist\n  subvolume @dev\n")
-    (timer "btrbk-snapshots" 3600 "command -v btrbk >/dev/null 2>&1 && btrbk -q -c /etc/btrbk/btrbk.conf run || true")
-    (after "btrbk-snapshots" "persist-binds")))
+(defmfn mod-base-persistence ()
+  (mod-base-persistence-for (host-cfg-desktop)))

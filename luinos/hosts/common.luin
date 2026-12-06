@@ -1,0 +1,107 @@
+; LuinOS Multi-Host Assembly & Parameter Helpers
+; Provides host configuration lookup, architecture metadata, filtering helpers,
+; and canonical host parameter alists shared across x86_64 and aarch64 hosts.
+
+(defmfn host-get (cfg key default)
+  (if (== (len cfg) 0) default
+    (if (= (car (car cfg)) key) (nth (car cfg) 1) (host-get (cdr cfg) key default))))
+
+(defmfn host-has (xs val)
+  (if (== (len xs) 0) false
+    (if (= (car xs) val) true (host-has (cdr xs) val))))
+
+(defmfn host-join (sep xs)
+  (if (== (len xs) 0) ""
+    (if (== (len xs) 1) (str (car xs))
+      (str (car xs) sep (host-join sep (cdr xs))))))
+
+(defmfn host-lines (xs)
+  (if (== (len xs) 0) ""
+    (str (car xs) "\n" (host-lines (cdr xs)))))
+
+; Filter out entries matching a (tag key) pair from a module entry list
+; (e.g. overriding an etc-file, home-file, service-cmd, task-cmd, udev-rule).
+(defmfn _entry-match-any (ent drops)
+  (if (== (len drops) 0) false
+    (let ((d (car drops)))
+      (if (and (list? ent) (>= (len ent) 2)
+               (= (car ent) (car d))
+               (= (nth ent 1) (nth d 1)))
+        true
+        (_entry-match-any ent (cdr drops))))))
+
+(defmfn host-filter (entries drops)
+  (flatmap (fn (e) (if (_entry-match-any e drops) (list) (list e))) entries))
+
+(defmfn host-drop-tags (entries tags)
+  (flatmap (fn (e) (if (and (list? e) (> (len e) 0) (host-has tags (car e))) (list) (list e))) entries))
+
+(defmfn host-keep-tags (entries tags)
+  (flatmap (fn (e) (if (and (list? e) (> (len e) 0) (host-has tags (car e))) (list e) (list))) entries))
+
+; Standard /etc/os-release generator for any host
+(defmfn mod-host-os-release (hostname)
+  `((etc-file "os-release" 420
+      ,(str "NAME=LuinOS\n"
+            "PRETTY_NAME=\"LuinOS (" hostname ")\"\n"
+            "ID=luinos\n"
+            "ID_LIKE=finix\n"
+            "VERSION=\"rolling\"\n"
+            "VERSION_ID=\"rolling\"\n"
+            "DEFAULT_HOSTNAME=" hostname "\n"
+            "ANSI_COLOR=\"0;38;2;231;56;71\"\n"
+            "HOME_URL=\"https://github.com/y0usaf/finix\"\n"))))
+
+; Canonical y0usaf-desktop host configuration alist (preserves byte-identical output)
+(defmfn host-cfg-desktop ()
+  '(
+    (arch "x86_64")
+    (hostname "y0usaf-desktop")
+    (profile "desktop")
+    (user "y0usaf")
+    (uid 1001)
+    (gid 100)
+    (home "/home/y0usaf")
+    (shell "/var/lib/luin/bin/rush")
+    (timezone "America/Toronto")
+    (locale "en_US.UTF-8")
+    (device-manager "udevd")
+    (net-manager "network-manager")
+    (with-desktop-daemons true)
+    (with-polkit true)
+    (with-dbus true)
+    (with-rtkit true)
+    (with-seatd true)
+    (with-zram true)
+    (with-nvidia true)
+    (with-v4l2 true)
+    (with-cron false)
+    (with-btrbk true)
+    (with-home-blank true)
+    (with-omp-bot-persist true)
+    (with-user-persist true)
+    (disk-uuid "32ad19b5-88df-4e63-92d2-d5a150ad65c5")
+    (esp-uuid "31F2-1AE7")
+    (btrfs-opts "compress=zstd:3,noatime,ssd,space_cache=v2")
+    (boot-opts "fmask=0077,dmask=0077,noatime")
+    (tmpfs-size "16G")
+    (kernel-version "7.3.4")
+    (microcode "amd")
+    (oot-mods "nvidia gpu_unlock zenpower v4l2loopback")
+    (initrd-mods ("nvme" "thunderbolt" "xhci_pci" "ahci" "usbhid" "usb_storage" "sd_mod" "btrfs" "vfat" "nls_cp437" "nls_iso8859-1" "dm_mod"))
+    (firmware "linux-firmware")
+    (limine-timeout 5)
+    (limine-max-gens 20)
+    (ssh-port 2222)
+    (unmanaged-iface "wlp96s0")
+    (static-fallback "192.168.2.28/24")
+    (kmsg-devs "/dev/disk/by-uuid/32ad19b5-88df-4e63-92d2-d5a150ad65c5 /dev/nvme0n1p5")
+    (diag-log-dir "finix-boot")
+    (remote-syslog "*.* @192.168.2.66:514\nrotate_size 256M\nrotate_count 10\n")
+    (wireguard-role "peer")
+    (ttys ("tty1" "tty2"))
+  ))
+
+; Emit a complete LuinOS host world from a host config alist and module list.
+(defmfn host-emit (cfg modules)
+  (defos-emit (host-get cfg 'hostname "luinos") modules))

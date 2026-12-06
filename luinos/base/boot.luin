@@ -1,203 +1,231 @@
-; LuinOS base boot module for y0usaf-desktop (stage-1, kernel params, zram, modprobe, udev, storage).
+; LuinOS base boot module (parameterized for multi-host: stage-1, kernel params, zram, modprobe, udev, storage).
 (defmfn _boot-btrfs-opts () "compress=zstd:3,noatime,ssd,space_cache=v2")
 (defmfn _boot-disk-uuid () "32ad19b5-88df-4e63-92d2-d5a150ad65c5")
 (defmfn _boot-esp-uuid () "31F2-1AE7")
 
+(defmfn _boot-default-kparams ()
+  (str "nvidia-drm.modeset=1\n"
+       "nvidia-drm.fbdev=1\n"
+       "amd_pstate=active\n"
+       "mitigations=off\n"
+       "console=tty0\n"
+       "usbcore.autosuspend=-1\n"
+       "panic=30\n"
+       "oops=panic\n"
+       "softlockup_panic=1\n"
+       "hung_task_panic=1\n"
+       "nvidia.NVreg_UsePageAttributeTable=1\n"
+       "nvidia.NVreg_EnableResizableBar=1\n"
+       "nvidia.NVreg_RegistryDwords=RmEnableAggressiveVblank=1\n"
+       "nvidia_modeset.disable_vrr_memclk_switch=1\n"
+       "nvidia.NVreg_TemporaryFilePath=/var/tmp\n"
+       "gpu_unlock.targets=all\n"
+       "quiet\n"
+       "finit.status=off\n"))
+
+(defmfn _boot-default-limine-extra ()
+  (str "/Finix golden\n"
+       "  protocol: linux\n"
+       "  comment: pinned fallback from the running system\n"
+       "  kernel_path: boot():/EFI/finix/kernels/golden/kernel\n"
+       "  cmdline: init=/nix/store/ralz7prz3545kixkfwag61ky42z1j8b9-finix-system/init nvidia-drm.modeset=1 nvidia-drm.fbdev=1 nvidia.NVreg_UsePageAttributeTable=1 nvidia.NVreg_EnableResizableBar=1 nvidia.NVreg_RegistryDwords=RmEnableAggressiveVblank=1 nvidia_modeset.disable_vrr_memclk_switch=1 nvidia.NVreg_TemporaryFilePath=/var/tmp amd_pstate=active mitigations=off console=tty0 panic=30 oops=panic softlockup_panic=1 hung_task_panic=1\n"
+       "  module_path: boot():/EFI/finix/kernels/golden/initrd\n"))
+
+(defmfn _boot-subvol-s1 (du bo subvol mnt)
+  (str "mount-blk\tUUID=" du "\t/sysroot" mnt "\tbtrfs\tsubvol=" subvol (if (= bo "") "" (str "," bo)) "\n"))
+
+(defmfn _boot-s1-list (du bo xs)
+  (if (== (len xs) 0) ""
+    (let ((e (car xs)))
+      (str "mount-blk\tUUID=" du "\t/sysroot" (nth e 1) "\tbtrfs\tsubvol=" (nth e 0) (if (= (nth e 2) "") "" (str "," (nth e 2))) "\n"
+           (_boot-s1-list du bo (cdr xs))))))
+
+(defmfn _boot-btrfs-entries (du xs)
+  (if (== (len xs) 0) '()
+    (let ((e (car xs)))
+      (cons `(btrfs-subvol ,du ,(nth e 0) ,(nth e 1) ,(nth e 2))
+            (_boot-btrfs-entries du (cdr xs))))))
+
+(defmfn mod-base-boot-for (cfg)
+  (let ((du (host-get cfg 'disk-uuid (_boot-disk-uuid)))
+        (eu (host-get cfg 'esp-uuid (_boot-esp-uuid)))
+        (bo (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))
+        (boot-opts (host-get cfg 'boot-opts "fmask=0077,dmask=0077,noatime"))
+        (tmpfs-size (host-get cfg 'tmpfs-size "16G"))
+        (with-zram (host-get cfg 'with-zram true))
+        (kver (host-get cfg 'kernel-version "7.3.4"))
+        (ucode (host-get cfg 'microcode "amd"))
+        (oot (host-get cfg 'oot-mods "nvidia gpu_unlock zenpower v4l2loopback"))
+        (initrd-mods (host-get cfg 'initrd-mods '("nvme" "thunderbolt" "xhci_pci" "ahci" "usbhid" "usb_storage" "sd_mod" "btrfs" "vfat" "nls_cp437" "nls_iso8859-1" "dm_mod")))
+        (fw (host-get cfg 'firmware "linux-firmware"))
+        (kparams (host-get cfg 'kernel-params (_boot-default-kparams)))
+        (lim-to (host-get cfg 'limine-timeout 5))
+        (lim-max (host-get cfg 'limine-max-gens 20))
+        (lim-extra (host-get cfg 'limine-extra (_boot-default-limine-extra)))
+        (rot-home (host-get cfg 'with-home-blank true))
+        (with-nvidia (host-get cfg 'with-nvidia true))
+        (with-v4l2 (host-get cfg 'with-v4l2 true))
+        (with-udevd (= (host-get cfg 'device-manager "udevd") "udevd"))
+        (with-wol (host-get cfg 'with-wol true))
+        (subvols (host-get cfg 'extra-subvols
+          (list
+            (list "@dev" "/home/y0usaf/dev" (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))
+            (list "@steam" "/home/y0usaf/.local/share/Steam" (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))
+            (list "@pictures" "/home/y0usaf/Pictures" (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))
+            (list "@dcim" "/home/y0usaf/DCIM" (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))
+            (list "@music" "/home/y0usaf/Music" (host-get cfg 'btrfs-opts (_boot-btrfs-opts))))))
+        (nix-opts (host-get cfg 'nix-subvol-opts (str "ro,subvol=@nix," (host-get cfg 'btrfs-opts (_boot-btrfs-opts)) ",nofail")))
+        (btrfs-top-opts (host-get cfg 'btrfs-top-opts (str "subvolid=5," (host-get cfg 'btrfs-opts (_boot-btrfs-opts)))))
+        (persist-opts (host-get cfg 'persist-subvol-opts (host-get cfg 'btrfs-opts (_boot-btrfs-opts))))
+        (home-opts (host-get cfg 'home-subvol-opts (host-get cfg 'btrfs-opts (_boot-btrfs-opts))))
+        (arch (host-get cfg 'arch "x86_64")))
+    (append
+      (if with-zram '((zram-swap 50 "zstd")) '())
+      `((etc-file "luinos/kernel.params" 420 ,kparams)
+
+        (etc-file "luinos/stage1.conf" 420
+          ,(str "timeout\t15\n"
+                "emergency\t0\n"
+                "mods\t" (host-join "\t" initrd-mods) "\n"
+                "btrfs-scan\n"
+                "mount-blk\tUUID=" du "\t/sysroot\tbtrfs\tsubvol=@luinos," bo "\n"
+                "mount-blk\tUUID=" du "\t/sysroot/btrfs\tbtrfs\t" btrfs-top-opts "\n"
+                (if rot-home "btrfs-rotate-home\t/sysroot/btrfs\t@home\t@home-blank\t@home-new\t@home-lastboot\n" "")
+                "mount-blk\tUUID=" du "\t/sysroot/var/lib/luin\tbtrfs\tsubvol=@luin," bo "\n"
+                "mount-blk\tUUID=" du "\t/sysroot/persist\tbtrfs\tsubvol=@persist" (if (= persist-opts "") "" (str "," persist-opts)) "\n"
+                "mount-blk\tUUID=" du "\t/sysroot/home\tbtrfs\tsubvol=@home" (if (= home-opts "") "" (str "," home-opts)) "\n"
+                (_boot-s1-list du bo subvols)
+                "mount-blk-opt\tUUID=" du "\t/sysroot/nix\tbtrfs\tro,subvol=@nix," bo "\n"
+                "mount-blk\tUUID=" eu "\t/sysroot/boot\tvfat\t" boot-opts "\n"
+                (if (= tmpfs-size "") "" (str "mount-virt\tnone\t/sysroot/tmp\ttmpfs\tmode=1777,size=" tmpfs-size ",nosuid,nodev,strictatime\n"))
+                "stage2\t/init\n"))
+
+        (etc-file "luinos/boot.conf" 420
+          ,(str "kernel_version=" kver "\n"
+                (if (= arch "x86_64") "" (str "arch=" arch "\n"))
+                "microcode=" ucode "\n"
+                "oot_modules=" oot "\n"
+                "initrd_modules=" (host-join " " initrd-mods) "\n"
+                "firmware=" fw "\n"
+                "disk_uuid=" du "\n"
+                "esp_uuid=" eu "\n"
+                "limine_timeout=" lim-to "\n"
+                "limine_max_generations=" lim-max "\n"
+                "limine_hash_mismatch_panic=yes\n"
+                "limine_editor_enabled=no\n"
+                "limine_efi_fallback=EFI/BOOT/BOOTX64.EFI\n")))
+
+      (if (= lim-extra "") '()
+        `((etc-file "luinos/limine-extra.conf" 420 ,lim-extra)))
+
+      `((fstab ,(str "UUID=" eu) "/boot" "vfat" ,boot-opts))
+      (if (= tmpfs-size "") '()
+        `((fstab "none" "/tmp" "tmpfs" ,(str "mode=1777,size=" tmpfs-size ",nosuid,nodev,strictatime"))))
+      `((fstab "tmpfs" "/run/wrappers" "tmpfs" "nodev,mode=755,size=50%,X-mount.mkdir")
+        (fstab "efivarfs" "/sys/firmware/efi/efivars" "efivarfs" "defaults,nofail")
+        (fstab ,(str "UUID=" du) "/nix" "btrfs" ,nix-opts)
+        (btrfs-subvol ,du "@luinos" "/" ,bo)
+        (btrfs-subvol ,du "@luin" "/var/lib/luin" ,bo)
+        (btrfs-subvol ,du "" "/btrfs" ,btrfs-top-opts)
+        (btrfs-subvol ,du "@persist" "/persist" ,persist-opts)
+        (btrfs-subvol ,du "@home" "/home" ,home-opts))
+      (_boot-btrfs-entries du subvols)
+
+      `((modprobe-conf "00-nixos" "# Base LuinOS/Finix modprobe baseline")
+        (modprobe-conf "debian"
+          ,(str "# Standard module aliases and dependencies\n"
+                "options snd-pcsp index=-2\n"
+                "options cx88_alsa index=-2\n"
+                "options snd-atiixp-modem index=-2\n"
+                "options snd-intel8x0m index=-2\n"
+                "options snd-via82xx-modem index=-2\n"
+                "softdep uhci-hcd pre: ehci-hcd\n"
+                "softdep ohci-hcd pre: ehci-hcd")))
+      (if with-nvidia
+        `((modprobe-conf "finix-desktop-blacklist" "blacklist nouveau")
+          (modprobe-conf "nvidia-blacklists"
+            ,(str "blacklist nouveau\n"
+                  "options nouveau modeset=0\n"
+                  "blacklist nvidiafb\n"
+                  "blacklist nova_core"))
+          (modprobe-conf "nvidia-uvm" "softdep nvidia pre: gpu_unlock post: nvidia_uvm"))
+        '())
+      `((modprobe-conf "ubuntu"
+          ,(str "# Legacy wifi, firewire, framebuffer, rare network & misc blacklists\n"
+                "blacklist ath_pci\n"
+                "blacklist ohci1394\n"
+                "blacklist sbp2\n"
+                "blacklist dv1394\n"
+                "blacklist raw1394\n"
+                "blacklist video1394\n"
+                "blacklist aty128fb\n"
+                "blacklist atyfb\n"
+                "blacklist radeonfb\n"
+                "blacklist cirrusfb\n"
+                "blacklist cyber2000fb\n"
+                "blacklist cyblafb\n"
+                "blacklist gx1fb\n"
+                "blacklist hgafb\n"
+                "blacklist i810fb\n"
+                "blacklist intelfb\n"
+                "blacklist kyrofb\n"
+                "blacklist lxfb\n"
+                "blacklist matroxfb_base\n"
+                "blacklist neofb\n"
+                "blacklist nvidiafb\n"
+                "blacklist pm2fb\n"
+                "blacklist rivafb\n"
+                "blacklist s1d13xxxfb\n"
+                "blacklist savagefb\n"
+                "blacklist sisfb\n"
+                "blacklist sstfb\n"
+                "blacklist tdfxfb\n"
+                "blacklist tridentfb\n"
+                "blacklist vfb\n"
+                "blacklist viafb\n"
+                "blacklist vt8623fb\n"
+                "blacklist udlfb\n"
+                "alias net-pf-3 off\n"
+                "alias net-pf-6 off\n"
+                "alias net-pf-9 off\n"
+                "alias net-pf-11 off\n"
+                "alias net-pf-12 off\n"
+                "alias net-pf-19 off\n"
+                "alias net-pf-21 off\n"
+                "alias net-pf-36 off\n"
+                "blacklist evbug\n"
+                "blacklist usbmouse\n"
+                "blacklist usbkbd\n"
+                "blacklist eepro100\n"
+                "blacklist de4x5\n"
+                "blacklist eth1394\n"
+                "blacklist snd_intel8x0m\n"
+                "blacklist snd_aw2\n"
+                "blacklist prism54\n"
+                "blacklist bcm43xx\n"
+                "blacklist garmin_gps\n"
+                "blacklist asus_acpi\n"
+                "blacklist snd_pcsp\n"
+                "blacklist pcspkr\n"
+                "blacklist amd76x_edac\n"
+                "remove iwlwifi (lsmod | grep -o -e ^iwlmvm -e ^iwldvm -e ^iwlwifi | xargs rmmod) && modprobe -r mac80211")))
+      (if with-v4l2
+        `((modprobe-conf "v4l2loopback" "options v4l2loopback exclusive_caps=1"))
+        '())
+      (if with-udevd
+        (append
+          `((udev-rule "70-ntsync" "KERNEL==\"ntsync\", MODE=\"0644\"")
+            (udev-rule "70-i2c" "# allow group i2c and users with a seat use of i2c devices\nACTION==\"add\", KERNEL==\"i2c-[0-9]*\", TAG+=\"uaccess\", GROUP=\"i2c\", MODE=\"660\"")
+            (udev-rule "99-bolo-uinput" "KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\""))
+          (if with-wol
+            `((udev-rule "99-eno1-wol" "ACTION==\"add\", SUBSYSTEM==\"net\", ATTR{address}==\"58:11:22:b7:f0:29\", RUN+=\"/bin/sh -c 'PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/sbin:/usr/bin:/sbin:/bin ethtool -s $name wol g'\""))
+            '())
+          `((udev-rule "99-vial"
+              ,(str "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{serial}==\"*vial:f64c2b3c*\", MODE=\"0660\", GROUP=\"users\"\n"
+                    "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{serial}==\"*vial:f64c2b3c*\", TAG+=\"uaccess\""))))
+        '())
+      `((task-cmd "efi-pstore-drain"
+          "vars=/sys/firmware/efi/efivars; i=0; while [ $i -lt 30 ] && ! mountpoint -q \"$vars\" 2>/dev/null; do sleep 1; i=$((i + 1)); done; mountpoint -q \"$vars\" 2>/dev/null || exit 0; n=0; for f in \"$vars\"/dump-*; do [ -e \"$f\" ] || continue; chattr -i \"$f\" 2>/dev/null || true; rm -f \"$f\" && n=$((n + 1)); done; [ \"$n\" -eq 0 ] || echo \"efi-pstore-drain: removed $n stale crash dumps\"")))))
+
 (defmfn mod-base-boot ()
-  (let ((du (_boot-disk-uuid))
-        (eu (_boot-esp-uuid))
-        (bo (_boot-btrfs-opts)))
-    `((zram-swap 50 "zstd")
-
-      ; All 18 y0usaf-desktop kernelParams (parity with live boot.json / hardware-config.nix)
-      (etc-file "luinos/kernel.params" 420
-        ,(str "nvidia-drm.modeset=1\n"
-              "nvidia-drm.fbdev=1\n"
-              "amd_pstate=active\n"
-              "mitigations=off\n"
-              "console=tty0\n"
-              "usbcore.autosuspend=-1\n"
-              "panic=30\n"
-              "oops=panic\n"
-              "softlockup_panic=1\n"
-              "hung_task_panic=1\n"
-              "nvidia.NVreg_UsePageAttributeTable=1\n"
-              "nvidia.NVreg_EnableResizableBar=1\n"
-              "nvidia.NVreg_RegistryDwords=RmEnableAggressiveVblank=1\n"
-              "nvidia_modeset.disable_vrr_memclk_switch=1\n"
-              "nvidia.NVreg_TemporaryFilePath=/var/tmp\n"
-              "gpu_unlock.targets=all\n"
-              "quiet\n"
-              "finit.status=off\n"))
-
-      ; Stage-1 initrd configuration consumed by luinit_stage1.luin (tab-delimited)
-      (etc-file "luinos/stage1.conf" 420
-        ,(str "timeout\t15\n"
-              "emergency\t0\n"
-              "mods\tnvme\tthunderbolt\txhci_pci\tahci\tusbhid\tusb_storage\tsd_mod\tbtrfs\tvfat\tnls_cp437\tnls_iso8859-1\tdm_mod\n"
-              "btrfs-scan\n"
-              "mount-blk\tUUID=" du "\t/sysroot\tbtrfs\tsubvol=@luinos," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/btrfs\tbtrfs\tsubvolid=5," bo "\n"
-              "btrfs-rotate-home\t/sysroot/btrfs\t@home\t@home-blank\t@home-new\t@home-lastboot\n"
-              "mount-blk\tUUID=" du "\t/sysroot/var/lib/luin\tbtrfs\tsubvol=@luin," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/persist\tbtrfs\tsubvol=@persist," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/home\tbtrfs\tsubvol=@home," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/home/y0usaf/dev\tbtrfs\tsubvol=@dev," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/home/y0usaf/.local/share/Steam\tbtrfs\tsubvol=@steam," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/home/y0usaf/Pictures\tbtrfs\tsubvol=@pictures," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/home/y0usaf/DCIM\tbtrfs\tsubvol=@dcim," bo "\n"
-              "mount-blk\tUUID=" du "\t/sysroot/home/y0usaf/Music\tbtrfs\tsubvol=@music," bo "\n"
-              "mount-blk-opt\tUUID=" du "\t/sysroot/nix\tbtrfs\tro,subvol=@nix," bo "\n"
-              "mount-blk\tUUID=" eu "\t/sysroot/boot\tvfat\tfmask=0077,dmask=0077,noatime\n"
-              "mount-virt\tnone\t/sysroot/tmp\ttmpfs\tmode=1777,size=16G,nosuid,nodev,strictatime\n"
-              "stage2\t/init\n"))
-
-      ; Bootloader & kernel metadata for luinos-boot / Limine staging
-      (etc-file "luinos/boot.conf" 420
-        ,(str "kernel_version=7.3.4\n"
-              "microcode=amd\n"
-              "oot_modules=nvidia gpu_unlock zenpower v4l2loopback\n"
-              "initrd_modules=nvme thunderbolt xhci_pci ahci usbhid usb_storage sd_mod btrfs vfat nls_cp437 nls_iso8859-1 dm_mod\n"
-              "firmware=linux-firmware\n"
-              "disk_uuid=" du "\n"
-              "esp_uuid=" eu "\n"
-              "limine_timeout=5\n"
-              "limine_max_generations=20\n"
-              "limine_hash_mismatch_panic=yes\n"
-              "limine_editor_enabled=no\n"
-              "limine_efi_fallback=EFI/BOOT/BOOTX64.EFI\n"))
-
-      ; Pinned Finix golden fallback Limine stanza (preserved untouched as safety fallback)
-      (etc-file "luinos/limine-extra.conf" 420
-        ,(str "/Finix golden\n"
-              "  protocol: linux\n"
-              "  comment: pinned fallback from the running system\n"
-              "  kernel_path: boot():/EFI/finix/kernels/golden/kernel\n"
-              "  cmdline: init=/nix/store/ralz7prz3545kixkfwag61ky42z1j8b9-finix-system/init nvidia-drm.modeset=1 nvidia-drm.fbdev=1 nvidia.NVreg_UsePageAttributeTable=1 nvidia.NVreg_EnableResizableBar=1 nvidia.NVreg_RegistryDwords=RmEnableAggressiveVblank=1 nvidia_modeset.disable_vrr_memclk_switch=1 nvidia.NVreg_TemporaryFilePath=/var/tmp amd_pstate=active mitigations=off console=tty0 panic=30 oops=panic softlockup_panic=1 hung_task_panic=1\n"
-              "  module_path: boot():/EFI/finix/kernels/golden/initrd\n"))
-
-      ; Declarative storage layout (/etc/fstab + /etc/luinos/stage1-mounts.list)
-      (fstab ,(str "UUID=" eu) "/boot" "vfat" "fmask=0077,dmask=0077,noatime")
-      (fstab "none" "/tmp" "tmpfs" "mode=1777,size=16G,nosuid,nodev,strictatime")
-      (fstab "tmpfs" "/run/wrappers" "tmpfs" "nodev,mode=755,size=50%,X-mount.mkdir")
-      (fstab "efivarfs" "/sys/firmware/efi/efivars" "efivarfs" "defaults,nofail")
-      (fstab ,(str "UUID=" du) "/nix" "btrfs" ,(str "ro,subvol=@nix," bo ",nofail"))
-      (btrfs-subvol ,du "@luinos" "/" ,bo)
-      (btrfs-subvol ,du "@luin" "/var/lib/luin" ,bo)
-      (btrfs-subvol ,du "" "/btrfs" ,(str "subvolid=5," bo))
-      (btrfs-subvol ,du "@persist" "/persist" ,bo)
-      (btrfs-subvol ,du "@home" "/home" ,bo)
-      (btrfs-subvol ,du "@dev" "/home/y0usaf/dev" ,bo)
-      (btrfs-subvol ,du "@steam" "/home/y0usaf/.local/share/Steam" ,bo)
-      (btrfs-subvol ,du "@pictures" "/home/y0usaf/Pictures" ,bo)
-      (btrfs-subvol ,du "@dcim" "/home/y0usaf/DCIM" ,bo)
-      (btrfs-subvol ,du "@music" "/home/y0usaf/Music" ,bo)
-
-      ; All 7 modprobe.d configs matching live /etc/modprobe.d/*
-      (modprobe-conf "00-nixos" "# Base LuinOS/Finix modprobe baseline")
-
-      (modprobe-conf "debian"
-        ,(str "# Standard module aliases and dependencies\n"
-              "options snd-pcsp index=-2\n"
-              "options cx88_alsa index=-2\n"
-              "options snd-atiixp-modem index=-2\n"
-              "options snd-intel8x0m index=-2\n"
-              "options snd-via82xx-modem index=-2\n"
-              "softdep uhci-hcd pre: ehci-hcd\n"
-              "softdep ohci-hcd pre: ehci-hcd"))
-
-      (modprobe-conf "finix-desktop-blacklist"
-        "blacklist nouveau")
-
-      (modprobe-conf "nvidia-blacklists"
-        ,(str "blacklist nouveau\n"
-              "options nouveau modeset=0\n"
-              "blacklist nvidiafb\n"
-              "blacklist nova_core"))
-
-      (modprobe-conf "nvidia-uvm"
-        "softdep nvidia pre: gpu_unlock post: nvidia_uvm")
-
-      (modprobe-conf "ubuntu"
-        ,(str "# Legacy wifi, firewire, framebuffer, rare network & misc blacklists\n"
-              "blacklist ath_pci\n"
-              "blacklist ohci1394\n"
-              "blacklist sbp2\n"
-              "blacklist dv1394\n"
-              "blacklist raw1394\n"
-              "blacklist video1394\n"
-              "blacklist aty128fb\n"
-              "blacklist atyfb\n"
-              "blacklist radeonfb\n"
-              "blacklist cirrusfb\n"
-              "blacklist cyber2000fb\n"
-              "blacklist cyblafb\n"
-              "blacklist gx1fb\n"
-              "blacklist hgafb\n"
-              "blacklist i810fb\n"
-              "blacklist intelfb\n"
-              "blacklist kyrofb\n"
-              "blacklist lxfb\n"
-              "blacklist matroxfb_base\n"
-              "blacklist neofb\n"
-              "blacklist nvidiafb\n"
-              "blacklist pm2fb\n"
-              "blacklist rivafb\n"
-              "blacklist s1d13xxxfb\n"
-              "blacklist savagefb\n"
-              "blacklist sisfb\n"
-              "blacklist sstfb\n"
-              "blacklist tdfxfb\n"
-              "blacklist tridentfb\n"
-              "blacklist vfb\n"
-              "blacklist viafb\n"
-              "blacklist vt8623fb\n"
-              "blacklist udlfb\n"
-              "alias net-pf-3 off\n"
-              "alias net-pf-6 off\n"
-              "alias net-pf-9 off\n"
-              "alias net-pf-11 off\n"
-              "alias net-pf-12 off\n"
-              "alias net-pf-19 off\n"
-              "alias net-pf-21 off\n"
-              "alias net-pf-36 off\n"
-              "blacklist evbug\n"
-              "blacklist usbmouse\n"
-              "blacklist usbkbd\n"
-              "blacklist eepro100\n"
-              "blacklist de4x5\n"
-              "blacklist eth1394\n"
-              "blacklist snd_intel8x0m\n"
-              "blacklist snd_aw2\n"
-              "blacklist prism54\n"
-              "blacklist bcm43xx\n"
-              "blacklist garmin_gps\n"
-              "blacklist asus_acpi\n"
-              "blacklist snd_pcsp\n"
-              "blacklist pcspkr\n"
-              "blacklist amd76x_edac\n"
-              "remove iwlwifi (lsmod | grep -o -e ^iwlmvm -e ^iwldvm -e ^iwlwifi | xargs rmmod) && modprobe -r mac80211"))
-
-      (modprobe-conf "v4l2loopback"
-        "options v4l2loopback exclusive_caps=1")
-
-      ; All 4 Finix-authored custom udev rules from repo
-      (udev-rule "70-ntsync"
-        "KERNEL==\"ntsync\", MODE=\"0644\"")
-
-      (udev-rule "70-i2c"
-        "# allow group i2c and users with a seat use of i2c devices\nACTION==\"add\", KERNEL==\"i2c-[0-9]*\", TAG+=\"uaccess\", GROUP=\"i2c\", MODE=\"660\"")
-
-      (udev-rule "99-bolo-uinput"
-        "KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"")
-
-      (udev-rule "99-eno1-wol"
-        "ACTION==\"add\", SUBSYSTEM==\"net\", ATTR{address}==\"58:11:22:b7:f0:29\", RUN+=\"/bin/sh -c 'PATH=/var/lib/luin/bin:/run/current-system/sw/bin:/usr/sbin:/usr/bin:/sbin:/bin ethtool -s $name wol g'\"")
-
-      (udev-rule "99-vial"
-        ,(str "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{serial}==\"*vial:f64c2b3c*\", MODE=\"0660\", GROUP=\"users\"\n"
-              "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{serial}==\"*vial:f64c2b3c*\", TAG+=\"uaccess\""))
-
-      ; Drain stale EFI pstore crash dumps so NVRAM stays writable
-      (task-cmd "efi-pstore-drain"
-        "vars=/sys/firmware/efi/efivars; i=0; while [ $i -lt 30 ] && ! mountpoint -q \"$vars\" 2>/dev/null; do sleep 1; i=$((i + 1)); done; mountpoint -q \"$vars\" 2>/dev/null || exit 0; n=0; for f in \"$vars\"/dump-*; do [ -e \"$f\" ] || continue; chattr -i \"$f\" 2>/dev/null || true; rm -f \"$f\" && n=$((n + 1)); done; [ \"$n\" -eq 0 ] || echo \"efi-pstore-drain: removed $n stale crash dumps\""))))
+  (mod-base-boot-for (host-cfg-desktop)))
