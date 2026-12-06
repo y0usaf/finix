@@ -15,6 +15,7 @@ const ALLOW: Record<string, true> = {
 	web_search: true,
 	web_fetch: true,
 	web_crawl: true,
+	agy_task: true,
 };
 
 const GOLDFISH_ALLOW: Record<string, true> = {

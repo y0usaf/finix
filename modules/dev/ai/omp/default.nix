@@ -547,7 +547,10 @@
     OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="''${PATH:+$PATH:}${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
   '';
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
+  inherit (config.user.dev.omp) agyTask;
 in {
+  imports = [./agy-task.nix];
+
   user.persist.directories = [
     ".omp"
     ".local/share/omp"
@@ -564,7 +567,7 @@ in {
   ];
 
   user.files =
-    lib.mapAttrs' (name: source: lib.nameValuePair ".omp/agent/ext/${name}" {source = "${source}";}) extLinks
+    lib.mapAttrs' (name: source: lib.nameValuePair ".omp/agent/ext/${name}" {source = "${source}";}) (extLinks // lib.optionalAttrs agyTask.enable {agy-task = agyTask.extension;})
     // {
       ".omp/agent/config.yml" = {
         generator = lib.generators.toYAML {};
@@ -629,22 +632,24 @@ in {
           retry.fallbackChains = catalog.fallbackChains;
           retry.fallbackOn = "usage-limit";
           tier.subagent = "none";
-          extensions = map (path: "${extDir}/${path}") [
-            "pi-chronobreak"
-            "pi-donsetch"
-            "msg-timestamps.ts"
-            "message-interrupts.ts"
-            "box-commands.ts"
-            "cwd.ts"
-            "secrets/secrets.ts"
-            "crest-auth.ts"
-            "crest-reroute.ts"
-            "subq.ts"
-            "optchat/extension.ts"
-            "board.ts"
-            "ablit-system.ts"
-            "tools.ts"
-          ];
+          extensions =
+            map (path: "${extDir}/${path}") [
+              "pi-chronobreak"
+              "pi-donsetch"
+              "msg-timestamps.ts"
+              "message-interrupts.ts"
+              "box-commands.ts"
+              "cwd.ts"
+              "secrets/secrets.ts"
+              "crest-auth.ts"
+              "crest-reroute.ts"
+              "subq.ts"
+              "optchat/extension.ts"
+              "board.ts"
+              "ablit-system.ts"
+              "tools.ts"
+            ]
+            ++ lib.optional agyTask.enable "${extDir}/agy-task/extension.ts";
         };
       };
       ".omp/agent/SYSTEM_TEMPLATE.md".text = "{% if mountedCommands %}{{toolCommandDocs}}{% endif %}\n";

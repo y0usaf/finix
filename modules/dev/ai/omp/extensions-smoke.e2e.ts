@@ -100,7 +100,9 @@ describe("finix omp extensions smoke", () => {
 		});
 		expect(initErrors).toEqual([]);
 
-		for (const name of ["zoom", "secret", "ask"]) {
+		const tools = ["zoom", "secret", "ask"];
+		if (paths.some(entry => entry.endsWith("/agy-task/extension.ts"))) tools.push("agy_task");
+		for (const name of tools) {
 			const tool = session.getToolByName(name);
 			expect(tool).toBeDefined();
 			const wire = toolWireSchema(tool!);
@@ -109,4 +111,80 @@ describe("finix omp extensions smoke", () => {
 		console.log(`omp-extensions-smoke: loaded and initialized ${extensionsResult.extensions.length} extensions cleanly`);
 	}, 30000);
 
+	it("runs agy_task through omp's tool wrapper against a fake Antigravity agent", async () => {
+		const cfg = process.env.FINIX_OMP_CONFIG_YML;
+		const fake = process.env.FINIX_OMP_FAKE_AGY;
+		expect(cfg).toBeTruthy();
+		expect(fake).toBeTruthy();
+		const extension = configuredExtensions(cfg!, process.env.FINIX_OMP_ASK_INBOX!).find(entry => entry.endsWith("/agy-task/extension.ts"));
+		expect(extension).toBeTruthy();
+		const config = JSON.parse(fs.readFileSync(path.join(path.dirname(fs.realpathSync(extension!)), "config.json"), "utf8"));
+		expect(config.account).toBe("smoke@example.com");
+		expect(config.permissions).toBe("reject");
+		expect(config.binary).toMatch(/-agy-[^/]+\/bin\/agy$/);
+		expect(config.geminiDir).toBe("/home/smoke/.local/share/omp/antigravity-cli/gemini/smoke");
+
+		const agy = path.join(tempDir, "agy");
+		fs.writeFileSync(agy, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fake)} "$@"\n`, { mode: 0o755 });
+		const log = path.join(tempDir, "agy-log");
+		fs.mkdirSync(log);
+		for (const key of ["AGY_TASK_BIN", "FAKE_AGY_LOG", "XDG_RUNTIME_DIR"]) savedEnv[key] = process.env[key];
+		process.env.AGY_TASK_BIN = agy;
+		process.env.FAKE_AGY_LOG = log;
+		process.env.XDG_RUNTIME_DIR = path.join(tempDir, "run");
+
+		const authStorage = createInMemoryAuthStorage();
+		authStorages.push(authStorage);
+		const { session, extensionsResult } = await createAgentSession({
+			cwd: tempDir,
+			agentDir: tempDir,
+			authStorage,
+			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
+			settings: Settings.isolated(),
+			sessionManager: SessionManager.inMemory(),
+			disableExtensionDiscovery: true,
+			additionalExtensionPaths: [extension!],
+			skills: [],
+			contextFiles: [],
+			promptTemplates: [],
+			slashCommands: [],
+			enableMCP: false,
+			enableLsp: false,
+			skipPythonPreflight: true,
+			rules: [],
+			preloadedCustomToolPaths: [],
+			toolNames: ["read"],
+			hasUI: false,
+		});
+		sessions.push(session);
+		expect(extensionsResult.errors).toEqual([]);
+		const tool = session.getToolByName("agy_task");
+		expect(tool).toBeDefined();
+		expect(validateToolArguments(tool!, { type: "toolCall", id: "v", name: "agy_task", arguments: { prompt: "x", attachments: ["a"] } })).toBeTruthy();
+
+		const updates: string[] = [];
+		const result = await tool!.execute("agy-1", { prompt: "scenario:stream smoke" }, new AbortController().signal, update => {
+			for (const part of update.content) if (part.type === "text") updates.push(part.text);
+		});
+		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
+		expect(result.isError).toBeFalsy();
+		expect(text).toStartWith("Fixed the failing test. All tests pass now.");
+		expect(text).toContain("Files changed (1): /work/src/app.ts");
+		expect(text).toContain("- ✓ npm test");
+		expect(updates.some(update => update.includes("Plan:"))).toBe(true);
+
+		const denied = await tool!.execute("agy-2", { prompt: "scenario:permission" }, new AbortController().signal);
+		expect(denied.content.map(part => (part.type === "text" ? part.text : "")).join("\n")).toContain("permission outcome: reject-once");
+
+		const runs = fs.readdirSync(log).map(file => JSON.parse(fs.readFileSync(path.join(log, file), "utf8")));
+		expect(runs.length).toBe(2);
+		for (const run of runs) {
+			expect(run.argv).toEqual(["acp", "--gemini-dir", config.geminiDir]);
+			expect(run.argv).not.toContain("--agent");
+			expect(run.argv).not.toContain("--dangerously-skip-permissions");
+			const model = run.calls.find((entry: { method: string }) => entry.method === "session/set_config_option");
+			expect(model?.params).toMatchObject({ configId: "model", value: "gemini-4-carbon" });
+		}
+		console.log(`omp-extensions-smoke: agy_task ran ${runs.length} fake Antigravity tasks through omp`);
+	}, 30000);
 });

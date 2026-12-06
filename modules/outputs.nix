@@ -20,10 +20,29 @@ inputs: let
       cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_omp_bot_auto.py
       touch $out
     '';
+  agyTaskE2e = pkgs.runCommand "omp-agy-task-e2e" {nativeBuildInputs = [pkgs.bun];} ''
+    HOME="$TMPDIR" bun ${./dev/ai/omp/agy-task.e2e.ts} ${./dev/ai/omp/agy-task}
+    touch $out
+  '';
   ompExtensionsSmoke = let
     marker = ''echo "Compiling OMP"'';
     parts = lib.splitString marker ompBuild.buildPhase;
-    userFiles = hosts.y0usaf-desktop.config.manzil.users.y0usaf.files;
+    smokeHost = hosts.y0usaf-desktop.extendModules {
+      modules = [
+        {
+          user.dev.omp.agyTask = {
+            enable = true;
+            account = "smoke@example.com";
+            geminiDir = "/home/smoke/.local/share/omp/antigravity-cli/gemini/smoke";
+            model = "gemini-4-carbon";
+            timeout = 120;
+            maxConcurrency = 1;
+            permissions = "reject";
+          };
+        }
+      ];
+    };
+    userFiles = smokeHost.config.manzil.users.y0usaf.files;
     extEntries = lib.filterAttrs (k: _: lib.hasPrefix ".omp/agent/ext/" k) userFiles;
     configYml = userFiles.".omp/agent/config.yml".source;
     crestStub = pkgs.writeShellScriptBin "crest-auth" ''
@@ -48,6 +67,7 @@ inputs: let
             ${stageExtCmds}
             export FINIX_OMP_CONFIG_YML=${configYml}
             export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
+            export FINIX_OMP_FAKE_AGY=${./dev/ai/omp/agy-task/fake-agy.ts}
             export OMP_BOT_NAME=SmokeTest
             export OMP_BOT_STATE="$TMPDIR/omp-bot-state"
             bun --cwd=packages/collab-web run gen:export-viewer
@@ -399,6 +419,7 @@ in {
       optchat-zoom-e2e = optchatZoomE2e;
       omp-bot-auto-e2e = ompBotAutoE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
+      omp-agy-task-e2e = agyTaskE2e;
     };
 
   formatter.${system} = inputPackages.alejandra.default;
