@@ -1,0 +1,368 @@
+; LuinOS Desktop Theme Module (y0usaf-desktop)
+; Ports modules/desktop/session/theme/theme.nix & templates/{foot-colors.ini,monstar-theme}.
+; Generates both dark and light schemes cleanly via fmt_css/fmt_ini/fmt_kv/fmt_json,
+; seeds default dark theme files in $HOME, and installs the /etc/luinos/bin/theme CLI.
+; Exports (mod-desktop-theme) returning declarative defos entries.
+
+(import "fmt_css.luin")
+(import "fmt_ini.luin")
+(import "fmt_kv.luin")
+(import "fmt_json.luin")
+
+;; Palette index layout (bare 6-hex without '#'):
+;;  0..15 = color0..color15, 16 = background, 17 = foreground, 18 = cursor
+(defmfn _th-dark ()
+  (list "1F1F1E" "E5482A" "7DB343" "F5A833" "5B8FC7" "B57BA6" "2BB0A8" "ECE7DC"
+        "6E6A62" "FF6B3D" "9CCB5E" "FFC75F" "82AEDD" "CF9AC2" "5CD3CA" "F4F1EA"
+        "1F1F1E" "ECE7DC" "ED5C1C"))
+
+(defmfn _th-light ()
+  (list "F4F1EA" "C8401A" "4E7A3A" "A86B0C" "2F5D8A" "8A4F7D" "218C87" "292928"
+        "9A958A" "ED5C1C" "5E8F2E" "F5A833" "2F5D8A" "8A4F7D" "2BB0A8" "1F1F1E"
+        "F4F1EA" "292928" "ED5C1C"))
+
+(defmfn _th-raw (p idx) (nth p idx))
+(defmfn _th-hex (p idx) (str "#" (nth p idx)))
+
+(defmfn _th-emit-palette-json (mode p)
+  `(json out
+     (obj
+       ("mode" ,mode)
+       ("colors"
+         (obj
+           ("color0" ,(_th-hex p 0))   ("color1" ,(_th-hex p 1))
+           ("color2" ,(_th-hex p 2))   ("color3" ,(_th-hex p 3))
+           ("color4" ,(_th-hex p 4))   ("color5" ,(_th-hex p 5))
+           ("color6" ,(_th-hex p 6))   ("color7" ,(_th-hex p 7))
+           ("color8" ,(_th-hex p 8))   ("color9" ,(_th-hex p 9))
+           ("color10" ,(_th-hex p 10)) ("color11" ,(_th-hex p 11))
+           ("color12" ,(_th-hex p 12)) ("color13" ,(_th-hex p 13))
+           ("color14" ,(_th-hex p 14)) ("color15" ,(_th-hex p 15))))
+       ("special"
+         (obj
+           ("background" ,(_th-hex p 16))
+           ("foreground" ,(_th-hex p 17))
+           ("cursor" ,(_th-hex p 18)))))))
+
+(defmfn _th-emit-gtk-css (p)
+  `(css out
+     (define-color "color0" ,(_th-hex p 0))
+     (define-color "color1" ,(_th-hex p 1))
+     (define-color "color2" ,(_th-hex p 2))
+     (define-color "color3" ,(_th-hex p 3))
+     (define-color "color4" ,(_th-hex p 4))
+     (define-color "color5" ,(_th-hex p 5))
+     (define-color "color6" ,(_th-hex p 6))
+     (define-color "color7" ,(_th-hex p 7))
+     (define-color "color8" ,(_th-hex p 8))
+     (define-color "color9" ,(_th-hex p 9))
+     (define-color "color10" ,(_th-hex p 10))
+     (define-color "color11" ,(_th-hex p 11))
+     (define-color "color12" ,(_th-hex p 12))
+     (define-color "color13" ,(_th-hex p 13))
+     (define-color "color14" ,(_th-hex p 14))
+     (define-color "color15" ,(_th-hex p 15))
+     (define-color "background" ,(_th-hex p 16))
+     (define-color "foreground" ,(_th-hex p 17))
+     (define-color "cursor" ,(_th-hex p 18))
+     (define-color "accent" ,(_th-hex p 18))
+     (define-color "bg" ,(_th-hex p 16))
+     (define-color "fg" ,(_th-hex p 17))
+     (define-color "black" ,(_th-hex p 0))
+     (define-color "red" ,(_th-hex p 1))
+     (define-color "green" ,(_th-hex p 2))
+     (define-color "yellow" ,(_th-hex p 3))
+     (define-color "blue" ,(_th-hex p 4))
+     (define-color "magenta" ,(_th-hex p 5))
+     (define-color "cyan" ,(_th-hex p 6))
+     (define-color "white" ,(_th-hex p 7))
+     (define-color "bright_black" ,(_th-hex p 8))
+     (define-color "bright_red" ,(_th-hex p 9))
+     (define-color "bright_green" ,(_th-hex p 10))
+     (define-color "bright_yellow" ,(_th-hex p 11))
+     (define-color "bright_blue" ,(_th-hex p 12))
+     (define-color "bright_magenta" ,(_th-hex p 13))
+     (define-color "bright_cyan" ,(_th-hex p 14))
+     (define-color "bright_white" ,(_th-hex p 15))))
+
+(defmfn _th-emit-discord-css (p)
+  (let ((c1 (_th-hex p 1)) (c2 (_th-hex p 2)) (c3 (_th-hex p 3)) (c4 (_th-hex p 4))
+        (c5 (_th-hex p 5)) (c7 (_th-hex p 7)) (c8 (_th-hex p 8)) (c9 (_th-hex p 9))
+        (c10 (_th-hex p 10)) (c11 (_th-hex p 11)) (c12 (_th-hex p 12)) (c13 (_th-hex p 13))
+        (c15 (_th-hex p 15)) (bg (_th-hex p 16)) (fg (_th-hex p 17)))
+    `(css out
+       (rule ":root"
+         ("--base-red" (imp ,c1))
+         ("--base-green" (imp ,c2))
+         ("--base-blue" (imp ,c4))
+         ("--base-yellow" (imp ,c3))
+         ("--base-purple" (imp ,c5))
+         ("--text-0" (imp ,fg))
+         ("--text-1" (imp ,c15))
+         ("--text-2" (imp ,c7))
+         ("--text-3" (imp ,(str "color-mix(in srgb, " c7 " 85%, " bg ")")))
+         ("--text-4" (imp ,(str "color-mix(in srgb, " c7 " 60%, " bg ")")))
+         ("--text-5" (imp ,(str "color-mix(in srgb, " c7 " 40%, " bg ")")))
+         ("--bg-1" (imp ,(str "color-mix(in srgb, " c8 " 20%, " bg ")")))
+         ("--bg-2" (imp ,(str "color-mix(in srgb, " c8 " 14%, " bg ")")))
+         ("--bg-3" (imp ,(str "color-mix(in srgb, " c8 " 8%, " bg ")")))
+         ("--bg-4" (imp ,bg))
+         ("--hover" (imp ,(str "color-mix(in srgb, " c8 " 10%, transparent)")))
+         ("--active" (imp ,(str "color-mix(in srgb, " c8 " 20%, transparent)")))
+         ("--active-2" (imp ,(str "color-mix(in srgb, " c8 " 30%, transparent)")))
+         ("--message-hover" (imp "var(--hover)"))
+         ("--red-1" (imp ,c9))
+         ("--red-2" (imp ,c1))
+         ("--red-3" (imp ,c1))
+         ("--red-4" (imp ,c1))
+         ("--red-5" (imp ,c1))
+         ("--green-1" (imp ,c10))
+         ("--green-2" (imp ,c2))
+         ("--green-3" (imp ,c2))
+         ("--green-4" (imp ,c2))
+         ("--green-5" (imp ,c2))
+         ("--blue-1" (imp ,c12))
+         ("--blue-2" (imp ,c4))
+         ("--blue-3" (imp ,c4))
+         ("--blue-4" (imp ,c4))
+         ("--blue-5" (imp ,c4))
+         ("--yellow-1" (imp ,c11))
+         ("--yellow-2" (imp ,c3))
+         ("--yellow-3" (imp ,c3))
+         ("--yellow-4" (imp ,c3))
+         ("--yellow-5" (imp ,c3))
+         ("--purple-1" (imp ,c13))
+         ("--purple-2" (imp ,c5))
+         ("--purple-3" (imp ,c5))
+         ("--purple-4" (imp ,c5))
+         ("--purple-5" (imp ,c5))
+         ("--accent-1" (imp "var(--purple-1)"))
+         ("--accent-2" (imp "var(--purple-2)"))
+         ("--accent-3" (imp "var(--purple-3)"))
+         ("--accent-4" (imp "var(--purple-4)"))
+         ("--accent-5" (imp "var(--purple-5)"))
+         ("--accent-new" (imp "var(--red-2)"))
+         ("--online" (imp "var(--green-2)"))
+         ("--dnd" (imp "var(--red-2)"))
+         ("--idle" (imp "var(--yellow-2)"))
+         ("--streaming" (imp "var(--purple-2)"))
+         ("--offline" (imp "var(--text-4)"))
+         ("--border-light" (imp "var(--text-5)"))
+         ("--border" (imp "var(--text-5)"))
+         ("--border-hover" (imp "var(--purple-2)"))
+         ("--button-border" (imp ,(str "color-mix(in srgb, " fg " 10%, transparent)")))
+         ("--mention" (imp "linear-gradient(to right, color-mix(in srgb, var(--accent-2) 10%, transparent) 40%, transparent)"))
+         ("--mention-hover" (imp "linear-gradient(to right, color-mix(in srgb, var(--accent-2) 5%, transparent) 40%, transparent)"))
+         ("--reply" (imp "linear-gradient(to right, color-mix(in srgb, var(--text-3) 10%, transparent) 40%, transparent)"))
+         ("--reply-hover" (imp "linear-gradient(to right, color-mix(in srgb, var(--text-3) 5%, transparent) 40%, transparent)")))
+       (rule "body, .theme-dark:not(.custom-user-profile-theme), .theme-light:not(.custom-user-profile-theme)"
+         ("--activity-card-background" (imp "var(--bg-3)"))
+         ("--background-accent" (imp "var(--bg-2)"))
+         ("--background-floating" (imp "var(--bg-3)"))
+         ("--background-nested-floating" (imp "var(--bg-4)"))
+         ("--background-mentioned" (imp "var(--mention)"))
+         ("--background-mentioned-hover" (imp "var(--mention-hover)"))
+         ("--background-message-highlight" (imp "var(--reply)"))
+         ("--background-message-highlight-hover" (imp "var(--reply-hover)"))
+         ("--background-message-hover" (imp "var(--message-hover)"))
+         ("--background-primary" (imp "var(--bg-4)"))
+         ("--background-secondary" (imp "var(--bg-3)"))
+         ("--background-secondary-alt" (imp "var(--bg-3)"))
+         ("--background-tertiary" (imp "var(--bg-4)"))
+         ("--bg-base-primary" (imp "var(--bg-4)"))
+         ("--bg-base-secondary" (imp "var(--bg-4)"))
+         ("--bg-base-tertiary" (imp "var(--bg-3)"))
+         ("--background-base-low" (imp "var(--bg-4)"))
+         ("--background-base-lower" (imp "var(--bg-4)"))
+         ("--background-base-lowest" (imp "var(--bg-4)"))
+         ("--background-mod-subtle" (imp "var(--hover)"))
+         ("--background-mod-normal" (imp "var(--active)"))
+         ("--background-mod-strong" (imp "var(--active-2)"))
+         ("--background-modifier-accent" (imp "var(--hover)"))
+         ("--background-modifier-active" (imp "var(--active)"))
+         ("--background-modifier-hover" (imp "var(--hover)"))
+         ("--background-modifier-selected" (imp "var(--active)"))
+         ("--background-surface-high" (imp "var(--bg-3)"))
+         ("--background-surface-higher" (imp "var(--bg-3)"))
+         ("--background-surface-highest" (imp "var(--bg-3)"))
+         ("--bg-surface-overlay" (imp "var(--bg-4)"))
+         ("--bg-surface-raised" (imp "var(--bg-3)"))
+         ("--text-brand" (imp "var(--accent-1)"))
+         ("--text-danger" (imp "var(--red-1)"))
+         ("--text-link" (imp "var(--accent-1)"))
+         ("--text-low-contrast" (imp "var(--text-4)"))
+         ("--text-muted" (imp "var(--text-5)"))
+         ("--text-muted-on-default" (imp "var(--text-4)"))
+         ("--text-normal" (imp "var(--text-3)"))
+         ("--text-positive" (imp "var(--green-1)"))
+         ("--text-primary" (imp "var(--text-3)"))
+         ("--text-secondary" (imp "var(--text-4)"))
+         ("--text-tertiary" (imp "var(--text-4)"))
+         ("--text-warning" (imp "var(--yellow-1)"))
+         ("--text-default" (imp "var(--text-3)"))
+         ("--border-faint" (imp "var(--border-light)"))
+         ("--border-subtle" (imp "var(--border)"))
+         ("--border-normal" (imp "var(--border)"))
+         ("--border-strong" (imp "var(--border)"))
+         ("--input-border" (imp "var(--border)"))
+         ("--status-danger" (imp "var(--red-2)"))
+         ("--status-dnd" (imp "var(--dnd)"))
+         ("--status-idle" (imp "var(--idle)"))
+         ("--status-offline" (imp "var(--offline)"))
+         ("--status-online" (imp "var(--online)"))
+         ("--status-positive" (imp "var(--green-2)"))
+         ("--status-speaking" (imp "var(--green-2)"))
+         ("--status-warning" (imp "var(--yellow-2)"))
+         ("--interactive-normal" (imp "var(--text-4)"))
+         ("--interactive-hover" (imp "var(--text-3)"))
+         ("--interactive-active" (imp "var(--text-3)"))
+         ("--interactive-muted" (imp "var(--text-5)"))
+         ("--bg-brand" (imp "var(--accent-2)"))
+         ("--brand-360" (imp "var(--accent-2)"))
+         ("--brand-500" (imp "var(--accent-2)"))
+         ("--blurple-50" (imp "var(--accent-2)"))
+         ("--mention-foreground" (imp "var(--accent-1)"))
+         ("--mention-background" (imp "color-mix(in srgb, var(--accent-2) 10%, transparent)"))
+         ("--input-background" (imp "var(--bg-3)"))
+         ("--channel-text-area-placeholder" (imp "var(--text-5)"))
+         ("--deprecated-text-input-bg" (imp "var(--bg-3)"))
+         ("--deprecated-text-input-border" (imp "var(--border-light)"))
+         ("--modal-background" (imp "var(--bg-4)"))
+         ("--modal-footer-background" (imp "var(--bg-4)"))
+         ("--scrollbar-auto-thumb" (imp "var(--bg-3)"))
+         ("--scrollbar-auto-track" (imp "transparent"))
+         ("--scrollbar-thin-thumb" (imp "var(--bg-3)"))
+         ("--scrollbar-thin-track" (imp "transparent"))
+         ("--chat-background-default" (imp "var(--bg-3)"))
+         ("--chat-text-muted" (imp "var(--text-5)"))
+         ("--white" (imp "var(--text-0)"))
+         ("--white-500" (imp "var(--text-0)"))
+         ("--background-code" (imp "var(--bg-3)"))
+         ("--card-primary-bg" (imp "var(--bg-3)"))
+         ("--card-secondary-bg" (imp "var(--bg-2)"))))))
+
+(defmfn _th-emit-foot-ini (p)
+  `(ini out
+     (section "colors-dark"
+       ("foreground" ,(_th-raw p 17))
+       ("background" ,(_th-raw p 16))
+       ("selection-foreground" ,(_th-raw p 16))
+       ("selection-background" ,(_th-raw p 17))
+       ("urls" ,(_th-raw p 6))
+       ("regular0" ,(_th-raw p 0))  ("regular1" ,(_th-raw p 1))
+       ("regular2" ,(_th-raw p 2))  ("regular3" ,(_th-raw p 3))
+       ("regular4" ,(_th-raw p 4))  ("regular5" ,(_th-raw p 5))
+       ("regular6" ,(_th-raw p 6))  ("regular7" ,(_th-raw p 7))
+       ("bright0" ,(_th-raw p 8))   ("bright1" ,(_th-raw p 9))
+       ("bright2" ,(_th-raw p 10))  ("bright3" ,(_th-raw p 11))
+       ("bright4" ,(_th-raw p 12))  ("bright5" ,(_th-raw p 13))
+       ("bright6" ,(_th-raw p 14))  ("bright7" ,(_th-raw p 15)))))
+
+(defmfn _th-emit-monstar (p)
+  `(kv out KV_EQ
+     ("foreground" ,(_th-raw p 17))
+     ("background" ,(_th-raw p 16))
+     ("cursor-color" ,(_th-raw p 17))
+     ("cursor-text" ,(_th-raw p 16))
+     ("selection-foreground" ,(_th-raw p 16))
+     ("selection-background" ,(_th-raw p 17))
+     (blank)
+     ("palette" ,(str "0=" (_th-raw p 0)))
+     ("palette" ,(str "1=" (_th-raw p 1)))
+     ("palette" ,(str "2=" (_th-raw p 2)))
+     ("palette" ,(str "3=" (_th-raw p 3)))
+     ("palette" ,(str "4=" (_th-raw p 4)))
+     ("palette" ,(str "5=" (_th-raw p 5)))
+     ("palette" ,(str "6=" (_th-raw p 6)))
+     ("palette" ,(str "7=" (_th-raw p 7)))
+     ("palette" ,(str "8=" (_th-raw p 8)))
+     ("palette" ,(str "9=" (_th-raw p 9)))
+     ("palette" ,(str "10=" (_th-raw p 10)))
+     ("palette" ,(str "11=" (_th-raw p 11)))
+     ("palette" ,(str "12=" (_th-raw p 12)))
+     ("palette" ,(str "13=" (_th-raw p 13)))
+     ("palette" ,(str "14=" (_th-raw p 14)))
+     ("palette" ,(str "15=" (_th-raw p 15)))))
+
+(defmfn _th-osc-sh (p)
+  (str "printf '\\033]10;" (_th-hex p 17) "\\007'\n"
+       "printf '\\033]11;" (_th-hex p 16) "\\007'\n"
+       "printf '\\033]12;" (_th-hex p 18) "\\007'\n"
+       "printf '\\033]4;0;" (_th-hex p 0) "\\007'\n"
+       "printf '\\033]4;1;" (_th-hex p 1) "\\007'\n"
+       "printf '\\033]4;2;" (_th-hex p 2) "\\007'\n"
+       "printf '\\033]4;3;" (_th-hex p 3) "\\007'\n"
+       "printf '\\033]4;4;" (_th-hex p 4) "\\007'\n"
+       "printf '\\033]4;5;" (_th-hex p 5) "\\007'\n"
+       "printf '\\033]4;6;" (_th-hex p 6) "\\007'\n"
+       "printf '\\033]4;7;" (_th-hex p 7) "\\007'\n"
+       "printf '\\033]4;8;" (_th-hex p 8) "\\007'\n"
+       "printf '\\033]4;9;" (_th-hex p 9) "\\007'\n"
+       "printf '\\033]4;10;" (_th-hex p 10) "\\007'\n"
+       "printf '\\033]4;11;" (_th-hex p 11) "\\007'\n"
+       "printf '\\033]4;12;" (_th-hex p 12) "\\007'\n"
+       "printf '\\033]4;13;" (_th-hex p 13) "\\007'\n"
+       "printf '\\033]4;14;" (_th-hex p 14) "\\007'\n"
+       "printf '\\033]4;15;" (_th-hex p 15) "\\007'\n"))
+
+(defmfn _th-scheme-entries (mode p)
+  `((etc-file-gen ,(str "luinos/themes/" mode "/palette.json") 420 ,(_th-emit-palette-json mode p))
+    (etc-file-gen ,(str "luinos/themes/" mode "/gtk-colors.css") 420 ,(_th-emit-gtk-css p))
+    (etc-file-gen ,(str "luinos/themes/" mode "/discord-colors.css") 420 ,(_th-emit-discord-css p))
+    (etc-file-gen ,(str "luinos/themes/" mode "/foot-colors.ini") 420 ,(_th-emit-foot-ini p))
+    (etc-file-gen ,(str "luinos/themes/" mode "/monstar-theme") 420 ,(_th-emit-monstar p))
+    (etc-file ,(str "luinos/themes/" mode "/osc.sh") 420 ,(_th-osc-sh p))))
+
+(defmfn mod-desktop-theme ()
+  (let ((dark (_th-dark))
+        (light (_th-light)))
+    (append
+      (_th-scheme-entries "dark" dark)
+      (_th-scheme-entries "light" light)
+      `(
+        ;; Seed default dark theme into $HOME (writable copies so `theme` CLI swaps atomically)
+        (home-copy-gen ".cache/theme/palette.json" 420 ,(_th-emit-palette-json "dark" dark))
+        (home-copy-gen ".cache/theme/gtk.css" 420 ,(_th-emit-gtk-css dark))
+        (home-copy-gen ".cache/theme/foot.ini" 420 ,(_th-emit-foot-ini dark))
+        (home-copy-gen ".cache/theme/monstar" 420 ,(_th-emit-monstar dark))
+        (home-copy-gen ".config/Vencord/themes/palette.css" 420 ,(_th-emit-discord-css dark))
+        (home-copy-gen ".config/vesktop/themes/palette.css" 420 ,(_th-emit-discord-css dark))
+
+        ;; Live theme switcher CLI (/etc/luinos/bin/theme <dark|light>)
+        (etc-file "luinos/bin/theme" 493
+          ,(str "#!/bin/sh\n"
+                "set -eu\n"
+                "case \"${1:-}\" in\n"
+                "  dark)  gtk=Adwaita-dark ;;\n"
+                "  light) gtk=Adwaita ;;\n"
+                "  *) echo \"usage: theme <dark|light>\" >&2; exit 1 ;;\n"
+                "esac\n"
+                "dir=\"/etc/luinos/themes/$1\"\n"
+                "place() {\n"
+                "  mkdir -p \"$(dirname \"$2\")\"\n"
+                "  install -m 644 \"$1\" \"$2.new\"\n"
+                "  mv -f \"$2.new\" \"$2\"\n"
+                "}\n"
+                "place \"$dir/discord-colors.css\" \"$HOME/.config/Vencord/themes/palette.css\"\n"
+                "place \"$dir/discord-colors.css\" \"$HOME/.config/vesktop/themes/palette.css\"\n"
+                "place \"$dir/foot-colors.ini\" \"$HOME/.cache/theme/foot.ini\"\n"
+                "place \"$dir/gtk-colors.css\" \"$HOME/.cache/theme/gtk.css\"\n"
+                "place \"$dir/monstar-theme\" \"$HOME/.cache/theme/monstar\"\n"
+                "place \"$dir/palette.json\" \"$HOME/.cache/theme/palette.json\"\n"
+                "osc=$(/bin/sh \"$dir/osc.sh\")\n"
+                "for tty in /dev/pts/[0-9]*; do\n"
+                "  if [ -O \"$tty\" ] && [ -w \"$tty\" ]; then\n"
+                "    printf '%s' \"$osc\" 2>/dev/null >\"$tty\" || :\n"
+                "  fi\n"
+                "done\n"
+                "if [ -z \"${DBUS_SESSION_BUS_ADDRESS:-}\" ]; then\n"
+                "  bus=\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/tomoe.tomoe-0.bus\"\n"
+                "  if [ -S \"$bus\" ]; then\n"
+                "    export DBUS_SESSION_BUS_ADDRESS=\"unix:path=$bus\"\n"
+                "  fi\n"
+                "fi\n"
+                "if command -v dconf >/dev/null 2>&1; then\n"
+                "  dconf write /org/gnome/desktop/interface/color-scheme \"'prefer-$1'\"\n"
+                "  dconf write /org/gnome/desktop/interface/gtk-theme \"'$gtk'\"\n"
+                "fi\n"
+                "exec /etc/luinos/bin/cursor-apply \"$1\"\n"))))))
