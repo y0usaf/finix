@@ -105,3 +105,22 @@
 ; Emit a complete LuinOS host world from a host config alist and module list.
 (defmfn host-emit (cfg modules)
   (defos-emit (host-get cfg 'hostname "luinos") modules))
+
+; Keep only entries whose (car e) is in tags and (nth e 1) is in keys
+(defmfn host-pick-by-key (entries tags keys)
+  (flatmap (fn (e)
+    (if (and (list? e) (>= (len e) 2) (host-has tags (car e)) (host-has keys (nth e 1)))
+      (list e)
+      (list))) entries))
+
+; Rewrite UID in user-service and cell-user entries when target host uid != 1001
+(defmfn _rewrite-uid-ent (e uid)
+  (if (and (list? e) (>= (len e) 5) (= (car e) 'user-service) (= (nth e 2) 1001))
+    (cons 'user-service (cons (nth e 1) (cons uid (cdr (cdr (cdr e))))))
+    (if (and (list? e) (>= (len e) 4) (= (car e) 'cell-user) (= (nth e 2) 1001))
+      (cons 'cell-user (cons (nth e 1) (cons uid (cdr (cdr (cdr e))))))
+      e)))
+
+(defmfn host-rewrite-uid (entries uid)
+  (if (== uid 1001) entries
+    (map (fn (e) (_rewrite-uid-ent e uid)) entries)))

@@ -677,7 +677,7 @@ def compare_host(
         r.record_diff("mismatch", "zram-swap", f"finix={f_has_zram} luinos={l_has_zram}", allowlist, used_rules)
 
     r = results["sysctl"]
-    f_sc = {k: str(v) for k, v in finix.get("sysctl", {}).items() if v is not None}
+    f_sc = {k: ("1" if v is True else "0" if v is False else str(v)) for k, v in finix.get("sysctl", {}).items() if v is not None}
     l_sc = luinos.get("sysctl", {})
     for k in sorted(set(f_sc) | set(l_sc)):
         if k not in l_sc:
@@ -693,7 +693,7 @@ def compare_host(
     f_udev = finix.get("udev", {})
     l_udev = luinos.get("udev", {})
     if f_udev.get("enable", False):
-        stock_prefixes = ("upower-", "udisks-", "bluez-", "networkmanager-", "wpa_supplicant-", "eudev-", "systemd-", "lvm2-", "btrfs-progs-", "mdadm-", "fwupd-", "power-profiles-daemon-", "libinput-", "pipewire-", "alsa-")
+        stock_prefixes = ("upower-", "udisks-", "bluez-", "networkmanager-", "wpa_supplicant-", "eudev-", "systemd-", "lvm2-", "btrfs-progs-", "mdadm-", "fwupd-", "power-profiles-daemon-", "libinput-", "pipewire-", "alsa-", "elogind-", "brightnessctl-")
         f_custom_rules: dict[str, str] = {}
         for pname, rfiles in f_udev.get("package_rules", {}).items():
             if any(pname.startswith(sp) for sp in stock_prefixes):

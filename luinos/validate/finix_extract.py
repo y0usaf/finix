@@ -322,10 +322,18 @@ def _collect_udev_rules(udev: dict[str, Any]) -> dict[str, Any]:
             found.append(p.name)
         else:
             nm = pkg["name"]
+            known = {
+                "eno1-wol-rules": ["99-eno1-wol.rules"],
+                "ntsync-udev": ["70-ntsync.rules"],
+                "i2c-udev-rules": ["70-i2c.rules"],
+                "bolo-uinput-rules": ["99-bolo-uinput.rules"],
+                "vial": ["99-vial.rules"],
+                "steam-devices-udev-rules-definit": ["60-steam-input.rules", "60-steam-vr.rules"],
+            }
             if nm.endswith(".rules"):
                 found.append(nm)
-            elif nm == "eno1-wol-rules":
-                found.append("99-eno1-wol.rules")
+            elif nm in known:
+                found.extend(known[nm])
         pkg_rules[pkg["name"]] = found
     out["rules_dir_files"] = all_rules
     out["package_rules"] = pkg_rules

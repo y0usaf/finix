@@ -1,0 +1,90 @@
+# Allowlist of intentional/architectural differences between LuinOS y0usaf-server and Finix NixOS.
+# Format: category<TAB>item<TAB>reason
+
+# --- services ---
+services	cron	Replaced on LuinOS by direct btrbk-snapshots PID 1 timer cell
+services	ctrl-alt-del	Handled directly by luinit PID 1 signal handler instead of separate finit task
+services	loadkmap	Default US console keymap does not require finit loadkmap task
+services	nix-daemon	LuinOS uses native /var/lib/luin CAS store with optional read-only @nix mount; nix-daemon retired
+services	setvesablank	Console blanking unnecessary on headless server
+services	stage2-diag	Replaced by LuinOS kmsg-recorder + boot-breadcrumb cells
+services	btrbk-snapshots	LuinOS native daily snapshot timer replacing Finix cron btrbk job
+services	ca-distrust-emudhra	LuinOS PID 1 task appending eMudhra compromised CA distrust PEM to CA bundles
+services	cgroup-limits	LuinOS PID 1 cgroup v2 hierarchy setup replacing finit.cgroups config
+services	luin-home-y0usaf	LuinOS native home generation deploy task (replaces manzil on server)
+services	net-lo	LuinOS explicit loopback bring-up task (finit brings up lo internally)
+services	persist-binds	LuinOS PID 1 task mounting persistent /persist/<dir> bind mounts
+services	set-hostname	LuinOS PID 1 task setting kernel hostname from /etc/hostname
+services	shadow-passwords	LuinOS PID 1 task injecting runtime hashed passwords from /etc/luinos/password-files.list
+
+# --- etc ---
+etc	finit.conf	LuinOS uses compiled luinit binary instead of /etc/finit.conf
+etc	finit.d/*	LuinOS compiles all service/task/tty cells into the luinit binary instead of /etc/finit.d/*.conf
+etc	luinos/*	LuinOS declarative metadata, stage-1 configs, catalogs, server service configs, and helper wrappers under /etc/luinos/
+etc	crontab	Cron replaced by direct PID 1 btrbk-snapshots timer in LuinOS
+etc	nix/nix.conf	Nix daemon retired in LuinOS (@nix mounted read-only if present)
+etc	pki/tls/certs/ca-bundle.crt	Provided by nss-cacert staging; LuinOS adds emudhra distrust blacklist
+etc	profile.d/session-vars.sh	Headless server sets environment via profile.d/system-path.sh and service cell-env
+etc	protocols	Provided by iana-etc package staging
+etc	rpc	Provided by glibc/iana-etc package staging
+etc	services	Provided by iana-etc package staging
+etc	ssl/certs/ca-bundle.crt	Provided by nss-cacert staging; eMudhra distrust appended by ca-distrust-emudhra task
+etc	ssl/certs/ca-certificates.crt	Provided by nss-cacert staging; eMudhra distrust appended by ca-distrust-emudhra task
+etc	ssl/trust-source	Provided by nss-cacert p11-kit staging
+etc	sysctl.d/60-finix.conf	Replaced by /etc/sysctl.d/99-luinos.conf (same 4 sysctl values verified in sysctl category)
+etc	tmpfiles.d/finix.conf	Replaced by /etc/luinos/tmpfiles.list + tmpfiles-wrappers/tmpfiles-files tasks
+etc	zoneinfo	Provided via /var/lib/luin/share/zoneinfo in package staging
+etc	btrbk/btrbk.conf	LuinOS materializes btrbk config in /etc/btrbk/btrbk.conf (Finix embeds in store script)
+etc	chrony.conf	LuinOS materializes chrony config in /etc/chrony.conf (Finix passes store path via -f)
+etc	group	LuinOS generates /etc/group declaratively from (group ...) entries (verified in groups category)
+etc	passwd	LuinOS generates /etc/passwd declaratively from (user ...) entries (verified in users category)
+etc	shadow	LuinOS generates copy-mode /etc/shadow with runtime password injection
+etc	nftables.conf	LuinOS materializes nftables rules in /etc/nftables.conf (verified exact in networking category)
+etc	pki/ca-trust/source/blacklist/emudhra-compromised-intermediates.pem	LuinOS eMudhra compromised CA distrust blacklist symlink
+etc	ssl/certs/emudhra-compromised-intermediates.pem	LuinOS eMudhra compromised CA distrust PEM bundle
+etc	profile.d/xdg-runtime-dir.sh	LuinOS sets XDG_RUNTIME_DIR in interactive shells for user services (tern/auth-router)
+etc	resolv.conf	LuinOS declarative initial /etc/resolv.conf from (nameservers ...)
+etc	subgid	LuinOS rootless subgid allocation for y0usaf
+etc	subuid	LuinOS rootless subuid allocation for y0usaf
+etc	sysctl.d/99-luinos.conf	LuinOS aggregated sysctl config replacing 60-finix.conf
+etc	timezone	LuinOS explicit /etc/timezone file matching time.timeZone
+etc	wireguard/*	LuinOS declarative WireGuard hub/mesh configs (Finix embeds in store script)
+etc	fstab	LuinOS root uses Btrfs @luinos + @luin subvols (verified in filesystems category)
+etc	hosts	LuinOS deduplicates host aliases per IP (verified exact in networking category)
+etc	issue	LuinOS login banner ('welcome to LuinOS' vs Finix banner)
+etc	mdev.conf	LuinOS mdev.conf uses PATH modprobe instead of /nix/store kmod path
+etc	modprobe.d/ubuntu.conf	LuinOS streamlined legacy blacklist preserving all active blacklists
+etc	os-release	LuinOS OS identity (ID=luinos, ID_LIKE=finix)
+etc	pam.d/*	LuinOS clean PAM stacks referencing standard PAM modules instead of /nix/store PAM paths
+etc	profile.d/system-path.sh	LuinOS PATH prepending /var/lib/luin/bin ahead of /run/current-system/sw/bin
+etc	security/limits.conf	LuinOS explicit nofile 524288 limit for y0usaf (Finix leaves limits.conf empty)
+etc	security/pam_env.conf	LuinOS PAM env pointing LOCALE_ARCHIVE/PATH/XDG to /var/lib/luin
+etc	shells	LuinOS /etc/shells lists /var/lib/luin/bin/{rush,ash,bash} alongside /run/current-system/sw/bin
+
+# --- home ---
+home	.omp/agent/ext/ask-inbox.ts	LuinOS materialized OMP extension (Finix passes store path via config)
+home	.pi/agent/ext/crest-auth.ts	LuinOS materialized Pi extension (Finix passes store path via settings.json)
+home	.config/omp-bot/env	LuinOS references /etc/luinos/bin wrappers and /var/lib/luin/bin/omp instead of /nix/store paths
+home	.omp/agent/config.yml	LuinOS shared OMP config (omits Finix-specific store extension paths)
+home	.omp/agent/models.yml	LuinOS shared OMP models catalog
+home	.pi/agent/settings.json	LuinOS references ~/.pi/agent/ext/crest-auth.ts and /var/lib/luin packages instead of /nix/store paths
+home	AGENTS.md	LuinOS host section documents luinit and luinos/base/persistence.luin instead of finit/finix
+
+# --- filesystems ---
+filesystems	/	LuinOS boots persistent Btrfs @luinos root subvolume (Finix uses ephemeral tmpfs /)
+filesystems	/var/lib/luin	LuinOS native CAS package/generation store Btrfs subvolume @luin
+filesystems	/sys/firmware/efi/efivars	LuinOS explicit efivarfs mount for efibootmgr/pstore drain
+
+# --- tmpfiles ---
+tmpfiles	/etc/finit.d/enabled	Finit-specific runtime directory retired in LuinOS (replaced by /etc/luinit)
+tmpfiles	/nix/var/nix/gcroots/tmp	Nix daemon temp GC root cleanup retired with nix-daemon in LuinOS
+tmpfiles	/nix/var/nix/temproots	Nix daemon temp roots cleanup retired with nix-daemon in LuinOS
+tmpfiles	/var/lib/chrony/chrony.drift	Created by LuinOS tmpfiles-files PID 1 task (luinos tmpfiles.list handles d/L/S)
+tmpfiles	/var/lib/chrony/chrony.keys	Created by LuinOS tmpfiles-files PID 1 task (luinos tmpfiles.list handles d/L/S)
+tmpfiles	/var/lib/nftables/deletions.nft	Created by LuinOS tmpfiles-files PID 1 task (luinos tmpfiles.list handles d/L/S)
+tmpfiles	/btrfs/_snapshots	LuinOS btrbk snapshot target directory
+tmpfiles	/etc/luinit	LuinOS luinit runtime directory replacing /etc/finit.d/enabled
+tmpfiles	/run/postgresql	LuinOS explicit PostgreSQL runtime socket directory (0755 postgres:postgres)
+tmpfiles	/run/sshd	LuinOS explicit sshd privilege-separation runtime directory
+tmpfiles	/run/user/1000	LuinOS pre-creates user XDG_RUNTIME_DIR in tmpfiles as well as xdg-runtime-dir task
+tmpfiles	/var/lib/wireguard	LuinOS explicit WireGuard private key directory (0700 root:root)

@@ -1,0 +1,252 @@
+; ARCH: x86_64
+; LuinOS full host assembly for y0usaf-server (headless x86_64 server).
+; Composes parameterized base OS/boot/persistence/network/wireguard modules with
+; server services (PostgreSQL, Forgejo, Attic, MediaMTX, Syncthing, Nginx, Lloyd)
+; and the headless AI/OMP/Tern/Git tool subset.
+
+(import "luinos.luin")
+(import "common.luin")
+(import "fmt_json.luin")
+
+(import "../base/os.luin")
+(import "../base/boot.luin")
+(import "../base/persistence.luin")
+(import "../base/network.luin")
+(import "wireguard.luin")
+(import "y0usaf-server-hw.luin")
+
+(import "../shell-tools/shell.luin")
+(import "../shell-tools/tools.luin")
+(import "../shell-tools/tern.luin")
+(import "../dev-ai/agents.luin")
+(import "../dev-ai/omp.luin")
+(import "../dev-ai/omp-bot.luin")
+
+(defmfn _server-nftables ()
+  "table inet filter
+flush table inet filter
+
+table inet filter {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    iifname \"lo\" accept
+    iifname \"tailscale0\" accept comment \"tailnet peers are authenticated\"
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+
+    udp sport 67 udp dport 68 accept comment \"dhcpcd lease traffic\"
+
+    iifname \"eth0\" tcp dport 2200 accept comment \"sshd LAN fallback: this box has no console and no IPMI, so the tailnet must not be its only way in\"
+
+    tcp dport { 80, 443, 2222, 3000, 22000, 4200, 8787 } accept comment \"2222 = forgejo ssh, NOT sshd (that is the eth0 rule); 8787 attic cache (LAN builds, tailnet too slow)\"
+    udp dport { 21027, 22000, 4200, 41641 } accept
+    udp dport 8376 accept comment \"tern remote sessions: desktop and phone peers dial in here\"
+
+    udp dport 51820 accept comment \"wireguard mesh: desktop and phone peers dial in here\"
+    iifname \"wg0\" accept comment \"wireguard mesh: traffic from mesh peers that ends here\"
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    iifname \"wg0\" accept comment \"wireguard mesh: this hub forwards between mesh peers\"
+    oifname \"wg0\" accept
+  }
+}")
+
+(defmfn host-cfg-server ()
+  `((arch "x86_64")
+    (hostname "y0usaf-server")
+    (profile "server")
+    (user "y0usaf")
+    (uid 1000)
+    (gid 100)
+    (home "/home/y0usaf")
+    (shell "/var/lib/luin/bin/bash")
+    (timezone "America/Toronto")
+    (locale "en_US.UTF-8")
+    (device-manager "mdevd")
+    (net-manager "dhcpcd")
+    (with-desktop-daemons false)
+    (with-polkit false)
+    (with-dbus false)
+    (with-rtkit false)
+    (with-seatd false)
+    (with-cron-wrap true)
+    (with-docker-group false)
+    (with-zram false)
+    (with-nvidia false)
+    (with-v4l2 false)
+    (with-wol false)
+    (with-btrbk true)
+    (btrbk-conf "timestamp_format long\nsnapshot_preserve_min 2d\nsnapshot_preserve 7d 4w\n\nvolume /btrfs\n  snapshot_dir _snapshots\n  subvolume @dcim\n  subvolume @music\n")
+    (btrbk-interval 86400)
+    (with-home-blank false)
+    (with-user-persist false)
+    (with-omp-bot-persist false)
+    (persist-dirs ("/var/lib/atticd" "/var/lib/btrbk" "/var/lib/forgejo" "/var/lib/postgresql" "/var/lib/tailscale" "/var/lib/wireguard" "/var/log"))
+    (extra-users
+      ((user "postgres" 71 71 "/var/lib/postgresql/16" "/var/lib/luin/bin/nologin")
+       (user "forgejo" 993 989 "/var/lib/forgejo" "/var/lib/luin/bin/nologin")
+       (user "dhcpcd" 990 990 "/var/empty" "/var/lib/luin/bin/nologin")
+       (user "mediamtx" 991 991 "/var/empty" "/var/lib/luin/bin/nologin")
+       (user "nginx" 988 988 "/var/empty" "/var/lib/luin/bin/nologin")))
+    (extra-tmpfiles
+      ((tmpfile-dir "/var/db/dhcpcd" "0755" 0 0)
+       (tmpfile-dir "/var/lib/dhcpcd" "0755" 0 0)))
+    (extra-groups
+      ((group "postgres" 71)
+       (group "forgejo" 989)
+       (group "dhcpcd" 990)
+       (group "mediamtx" 991)
+       (group "nginx" 988)))
+    (disk-uuid "9dfc38c4-5c75-471d-9106-80ff9175ab92")
+    (esp-uuid "41B0-E342")
+    (btrfs-opts "compress=zstd,noatime")
+    (btrfs-top-opts "subvolid=5")
+    (persist-subvol-opts "compress=zstd,noatime")
+    (home-subvol-opts "compress=zstd,noatime")
+    (nix-subvol-opts "ro,subvol=@nix,noatime,nofail")
+    (boot-opts "umask=0077,noatime")
+    (tmpfs-size "")
+    (extra-subvols
+      (("@music" "/home/y0usaf/Music" "")
+       ("@dcim" "/home/y0usaf/DCIM" "")
+       ("@pictures" "/home/y0usaf/Pictures" "")))
+    (kernel-version "7.3.4")
+    (microcode "intel")
+    (oot-mods "")
+    (initrd-mods ("xhci_pci" "ahci" "sd_mod" "nvme" "r8169" "igc" "e1000e" "vfat" "nls_cp437" "nls_iso8859-1" "btrfs" "dm_mod"))
+    (firmware "linux-firmware")
+    (kernel-params "console=tty0\npanic=30\noops=panic\nsoftlockup_panic=1\nhung_task_panic=1\n")
+    (limine-timeout 3)
+    (limine-max-gens 5)
+    (limine-extra "")
+    (ssh-port 2200)
+    (unmanaged-iface "")
+    (static-fallback "192.168.2.66/24")
+    (nftables ,(_server-nftables))
+    (kmsg-devs "/dev/disk/by-uuid/9dfc38c4-5c75-471d-9106-80ff9175ab92 /dev/sda2 /dev/nvme0n1p2")
+    (diag-log-dir "finix-boot")
+    (remote-syslog "rotate_size 256M\nrotate_count 10\n")
+    (wireguard-role "hub")
+    (ttys ("tty1" "ttyS0"))))
+
+; Headless server slices of shared modules (reuses exact configs with zero duplication)
+(defmfn _server-shell ()
+  (host-pick-by-key (mod-shell) '(etc-file) '("bashrc" "profile" "profile.d/bash.sh")))
+
+(defmfn _server-tools ()
+  (host-pick-by-key (mod-tools) '(home-file home-file-gen) '(".config/git/config")))
+
+(defmfn _server-tern ()
+  (host-rewrite-uid
+    (host-filter (mod-tern)
+      '((home-tree ".config/tern/plugins/agent-tabs")
+        (home-copy-from ".config/tern/plugins/block-menu/plugin.toml")
+        (home-copy ".config/tern/plugins/block-menu/window.luau")
+        (home-tree ".config/tern/plugins/chat-bubbles")
+        (home-tree ".config/tern/plugins/dock-capsule")
+        (home-copy-from ".config/tern/plugins/lockdown/plugin.toml")
+        (home-copy-from ".config/tern/plugins/lockdown/lockdown.css")
+        (home-copy-gen ".config/tern/plugins/lockdown/window.luau")
+        (home-copy-from ".config/tern/plugins/tab-order/plugin.toml")
+        (home-copy ".config/tern/plugins/tab-order/window.luau")
+        (home-tree ".config/tern/plugins/tern-lua")
+        (home-file ".config/tern/plugins/tern-lua/bin/tern-lua-bridge")
+        (home-file ".local/bin/cmus-tsp")
+        (home-file ".config/tern/plugins/omp-bot.path")))
+    1000))
+
+(defmfn _server-agents ()
+  (append
+    (host-filter
+      (host-pick-by-key (mod-agents)
+        '(etc-file etc-file-gen home-file home-file-gen home-copy home-copy-gen)
+        '("claude-code/managed-settings.json"
+          "luinos/bin/claude-wrapped"
+          "luinos/bin/goldfish-audit"
+          "luinos/bin/paseo-server-start"
+          ".paseo/config.json"
+          ".pi/agent/models.json"
+          ".pi/agent/settings.json"
+          ".pi/agent/ext/crest-auth.ts"
+          ".pi/workflows/goal-loop.json"
+          "AGENTS.md"))
+      '())
+    `((user-service "auth-router" "y0usaf" 1000 100 "/home/y0usaf"
+        "/var/lib/luin/bin/auth-router" "daemon"
+        "--socket" "/run/user/1000/auth-router.sock"
+        "--restricted-socket" "/run/user/1000/auth-router-restricted.sock")
+      (after "auth-router" "persist-binds" "xdg-runtime-dir")
+      (cell-env "auth-router" "AUTH_ROUTER_STATE_DIR=/home/y0usaf/.local/state/crest-auth")
+      (user-service "paseo" "y0usaf" 1000 100 "/home/y0usaf"
+        "/etc/luinos/bin/paseo-server-start")
+      (after "paseo" "persist-binds" "net-lo" "tailscaled")
+      (cell-env "paseo" "PASEO_HOME=/home/y0usaf/.paseo")
+      (cell-env "paseo" "PASEO_LISTEN=100.105.204.116:6767"))))
+
+(defmfn _server-omp ()
+  (host-filter (mod-omp)
+    '((user-service "optchat")
+      (after "optchat")
+      (cell-env "optchat")
+      (etc-file "luinos/bin/optchat-service")
+      (etc-file "luinos/bin/optchat-spend")
+      (etc-file "luinos/bin/omp-ablit")
+      (etc-file "luinos/bin/omp-ablit-gemma")
+      (etc-file "luinos/bin/omp-ablit-inkling")
+      (etc-file "luinos/bin/omp-ablit-qwen")
+      (etc-file "luinos/bin/omp-local")
+      (etc-file "luinos/bin/omp-local-qwen4")
+      (home-file ".nv/nvidia-application-profiles-rc.d/50-ingine")
+      (home-file-gen ".nv/nvidia-application-profiles-rc.d/50-ingine")
+      (home-file ".config/omp-bot/looks.json")
+      (home-file-gen ".config/omp-bot/looks.json")
+      (home-file ".config/tern/plugins/omp-bot.path"))))
+
+(defmfn _server-omp-bot ()
+  (append
+    (host-filter (mod-omp-bot)
+      '((cell-user "omp-board-tokens")
+        (user-service "omp-boardd")
+        (after "omp-boardd")
+        (user-service "omp-bot-auto")
+        (after "omp-bot-auto")
+        (cell-env "omp-bot-auto")
+        (home-tree ".config/omp-bot/pokeballs")
+        (home-file-from ".config/omp-bot/looks.json")
+        (home-file ".config/tern/plugins/omp-bot.path")))
+    '((cell-user "omp-board-tokens" 1000 100 "y0usaf" "")
+      (user-service "omp-boardd" "y0usaf" 1000 100 "/home/y0usaf"
+        "/var/lib/luin/bin/omp-boardd"
+        "--dir" "/home/y0usaf/.local/state/omp-board"
+        "--sock" "/run/user/1000/omp-board/board.sock"
+        "--tcp" "127.0.0.1:9410"
+        "--config" "/home/y0usaf/.local/state/omp-board/tokens.json")
+      (after "omp-boardd" "persist-binds" "xdg-runtime-dir" "omp-board-tokens")
+      (user-service "omp-bot-auto" "y0usaf" 1000 100 "/home/y0usaf"
+        "/var/lib/luin/bin/omp-bot-auto" "daemon")
+      (after "omp-bot-auto" "persist-binds" "net-lo" "xdg-runtime-dir" "omp-board-tokens")
+      (cell-env "omp-bot-auto" "OMP_BOT_STATE=/home/y0usaf/.local/state/omp-bot")
+      (cell-env "omp-bot-auto" "OMP_BOARD_TOKEN_FILE=/home/y0usaf/.local/state/omp-board/tokens/omp-bot-auto"))))
+
+(defmacro _emit-y0usaf-server ()
+  (let ((cfg (host-cfg-server)))
+    (host-emit cfg
+      (list
+        (cons 'module (mod-base-os-for cfg))
+        (cons 'module (mod-base-boot-for cfg))
+        (cons 'module (mod-base-persistence-for cfg))
+        (cons 'module (mod-base-network-for cfg))
+        (cons 'module (mod-host-wireguard-for cfg))
+        (cons 'module (mod-host-server-hw))
+        (cons 'module (_server-shell))
+        (cons 'module (_server-tools))
+        (cons 'module (_server-tern))
+        (cons 'module (_server-agents))
+        (cons 'module (_server-omp))
+        (cons 'module (_server-omp-bot))))))
+
+(_emit-y0usaf-server)
