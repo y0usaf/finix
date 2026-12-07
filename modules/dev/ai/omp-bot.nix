@@ -183,6 +183,7 @@
     PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${pkgs.python3}/bin/python3 ${src}/bin/omp-bot-auto "$@"
   '';
   ompBotBoxExec = command "omp-bot-box-exec";
+  ompBotKeep = command "omp-bot-keep";
   ompBoard = command "omp-board";
   ompBoardd = command "omp-boardd";
 in {
@@ -223,7 +224,7 @@ in {
       ];
       directorySources = [persistPaths];
     };
-    finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd"];
+    finix.persistence.homeServices = ["omp-bot-auto" "omp-bot-keep" "omp-boardd"];
     finit = {
       tasks.omp-board-tokens = {
         description = "generate omp board tokens, ACLs, and per-bot token files";
@@ -251,6 +252,25 @@ in {
             XDG_RUNTIME_DIR = config.user.runtimeDir;
           };
           command = "${ompBoardd}/bin/omp-boardd --dir ${lib.escapeShellArg board.stateDir} --sock ${lib.escapeShellArg board.socket} --tcp 127.0.0.1:${toString board.port} --config ${lib.escapeShellArg "${board.stateDir}/tokens.json"}";
+        };
+        omp-bot-keep = {
+          description = "keep the bots marked keep in the omp-bot roster running in Tern sessions";
+          user = userName;
+          group = "users";
+          reload-signal = "none";
+          respawn = true;
+          log = true;
+          conditions = [
+            config.user.runtimeDirReady
+            "task/omp-board-tokens/success"
+          ];
+          environment = {
+            HOME = home;
+            XDG_RUNTIME_DIR = config.user.runtimeDir;
+            OMP_BOT_STATE = "${home}/.local/state/omp-bot";
+            PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
+          };
+          command = "${ompBotKeep}/bin/omp-bot-keep";
         };
         omp-bot-auto = {
           description = "omp-bot-auto scheduler daemon";
