@@ -1,0 +1,34 @@
+; LuinOS first-boot safety net (boot-health + rescue root shell).
+; rescue-shell: on `luinit.rescue=1` (Limine "LuinOS Rescue" entry) it opens a root
+; shell on the rescue VT immediately. Otherwise it sleeps through boot, then checks
+; that tty1 getty and sshd are running and the wired NIC has IPv4; if any is
+; missing it logs to /dev/kmsg + /persist/<diag-log-dir>/rescue-<ts>.log and opens
+; an unauthenticated root shell on the rescue VT (physical console only; sshd stays
+; keys-only). A healthy boot parks the cell in `sleep`. The cell is already a session
+; leader, so opening the VT makes it the controlling tty (no setsid(1) fork, which
+; would exit 0 and get the shell killed with the cell's cgroup).
+
+(defmfn _rescue-script (vt delay log-dir)
+  (str "set -u; export PATH=/luin/profiles/system/bin:/usr/bin:/sbin:/bin; t=/dev/tty" vt "; "
+       "rescue=0; case \" $(cat /proc/cmdline) \" in *' luinit.rescue=1 '*) rescue=1 ;; esac; "
+       "if [ \"$rescue\" = 0 ]; then "
+         "sleep " delay "; st=$(luinit-ctl status 2>&1 || true); bad=''; "
+         "for c in tty-tty1 sshd; do printf '%s\\n' \"$st\" | awk -v c=\"$c\" '$1==c && $2==\"running\" {f=1} END {exit !f}' || bad=\"$bad $c\"; done; "
+         "ip -4 -o addr show scope global 2>/dev/null | grep -Eq ': (en|eth)[^ ]* +inet ' || bad=\"$bad wired-ipv4\"; "
+         "if [ -z \"$bad\" ]; then exec sleep 2147483647; fi; "
+         "msg=\"luinos boot-health: unhealthy:$bad -> root shell on tty" vt " (Ctrl+Alt+F" vt ")\"; "
+         "echo \"$msg\" > /dev/kmsg 2>/dev/null || true; echo \"$msg\" > /dev/tty1 2>/dev/null || true; "
+         "d=/persist/" log-dir "; mkdir -p \"$d\" 2>/dev/null && { date -u; echo \"$msg\"; printf '%s\\n' \"$st\"; ip -br addr 2>&1; } > \"$d/rescue-$(date -u +%Y%m%dT%H%M%SZ).log\" 2>&1; sync; "
+       "fi; "
+       "chvt " vt " 2>/dev/null || true; "
+       "printf '\\n*** LuinOS rescue root shell (%s). Logs: /persist/" log-dir "/  luinit-ctl status  reboot: luinit-ctl reboot ***\\n\\n' \"$(cat /proc/cmdline)\" <>\"$t\" >&0 2>&1; "
+       "exec /luin/profiles/system/bin/bash -l <>\"$t\" >&0 2>&1"))
+
+(defmfn mod-base-rescue-for (cfg)
+  (let ((vt (host-get cfg 'rescue-vt 9))
+        (delay (host-get cfg 'rescue-health-delay 150))
+        (log-dir (host-get cfg 'diag-log-dir "luinos")))
+    `((service-cmd "rescue-shell" ,(_rescue-script vt delay log-dir))
+      (cell-backoff "rescue-shell" 2000)
+      (cell-env "rescue-shell" "HOME=/root")
+      (cell-env "rescue-shell" "TERM=linux"))))

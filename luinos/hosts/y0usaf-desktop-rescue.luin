@@ -1,0 +1,52 @@
+; ARCH: x86_64
+; LuinOS RESCUE world for y0usaf-desktop (Limine "LuinOS Rescue" entry:
+;   luinit.world=/etc/luinit/world-rescue luinit.rescue=1).
+; PID 1 world ONLY (never --apply-env it): it reuses the /etc generation deployed by
+; the full y0usaf-desktop world. Cells: udev coldplug, igc, loopback + firewall,
+; static wired IPv4 (no DHCP/D-Bus/NM dependency), sshd (keys only), tty1/tty2
+; getty, shadow password + SUID wrapper tasks, kmsg/boot logs to /persist, and an
+; immediate root shell on tty9. No NVIDIA, no persistence binds, no desktop.
+
+(import "luinos.luin")
+(import "common.luin")
+(import "../base/os.luin")
+(import "../base/network.luin")
+(import "../base/rescue.luin")
+
+(defmfn _rescue-os-cells (cfg)
+  (append
+    (host-pick-by-key (mod-base-os-for cfg)
+      '(service-s6 task task-cmd tty after cell-cgroup cell-backoff)
+      '("udevd" "udevadm-1" "udevadm-2" "udevadm-3" "udevadm-4" "udevadm-5" "tty-tty1" "tty-tty2"))
+    (host-keep-tags (mod-base-os-for cfg) '(user group tmpfile-dir tmpfile-link suid-wrapper user-password-file))))
+
+(defmfn _rescue-net-cells (cfg)
+  (append
+    (host-keep-tags (mod-base-network-for cfg) '(nftables))
+    (host-pick-by-key (mod-base-network-for cfg)
+      '(task-cmd service-cmd service-s6 after provides cell-env cell-keep cell-cgroup cell-backoff cell-nofile)
+      '("net-lo" "nftables" "ssh-keygen" "sshd" "kmsg-recorder" "boot-breadcrumb"))))
+
+(defmfn _rescue-static-net (cfg)
+  (let ((ip (host-get cfg 'static-fallback "192.168.2.28/24"))
+        (gw (host-get cfg 'static-gateway "192.168.2.1")))
+    `((kernel-module "igc")
+      (task-cmd "rescue-net"
+        ,(str "set -u; export PATH=/luin/profiles/system/bin:/usr/bin:/sbin:/bin; iface=''; "
+              "for _ in $(seq 1 30); do for dev in /sys/class/net/en* /sys/class/net/eth*; do [ -e \"$dev\" ] || continue; iface=${dev##*/}; break 2; done; sleep 1; done; "
+              "[ -n \"$iface\" ] || { echo 'rescue-net: no wired interface' > /dev/kmsg; exit 0; }; "
+              "ip link set \"$iface\" up || true; ip addr replace " ip " dev \"$iface\" || true; ip route replace default via " gw " dev \"$iface\" || true; "
+              "echo \"rescue-net: $iface = " ip " via " gw "\" > /dev/kmsg; exit 0"))
+      (after "rescue-net" "net-lo"))))
+
+(defmacro _emit-y0usaf-desktop-rescue ()
+  (let ((cfg (host-cfg-desktop)))
+    (host-emit cfg
+      (list
+        (cons 'module (list (list 'hostname (host-get cfg 'hostname "y0usaf-desktop"))))
+        (cons 'module (_rescue-os-cells cfg))
+        (cons 'module (_rescue-net-cells cfg))
+        (cons 'module (_rescue-static-net cfg))
+        (cons 'module (mod-base-rescue-for cfg))))))
+
+(_emit-y0usaf-desktop-rescue)

@@ -96,7 +96,7 @@
     (unmanaged-iface "wlp96s0")
     (static-fallback "192.168.2.28/24")
     (kmsg-devs "/dev/disk/by-uuid/32ad19b5-88df-4e63-92d2-d5a150ad65c5 /dev/nvme0n1p5")
-    (diag-log-dir "finix-boot")
+    (diag-log-dir "luinos")
     (remote-syslog "*.* @192.168.2.66:514\nrotate_size 256M\nrotate_count 10\n")
     (wireguard-role "peer")
     (ttys ("tty1" "tty2"))

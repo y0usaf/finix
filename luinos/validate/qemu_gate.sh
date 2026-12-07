@@ -256,7 +256,7 @@ timeout 60 "$QEMU" $KVM_ARGS \
   -virtfs "local,path=$LUIN_STORE_ROOT/pkgs,mount_tag=luin-pkgs,security_model=none,readonly=on" \
   -virtfs "local,path=$PROF_REAL,mount_tag=luin-sysprof,security_model=none,readonly=on" \
   -append "console=ttyS0 panic=1 quiet luinit.world=/etc/luinit/world" \
-  -m 512M -nographic -no-reboot > "$TMP/boot.log" 2>&1 || true
+  -m "${GATE_MEM:-2048M}" -nographic -no-reboot > "$TMP/boot.log" 2>&1 || true
 
 tr -d '\r' < "$TMP/boot.log" > "$TMP/boot.clean.log"
 if grep -q "LUINOS_QEMU_GATE_OK host=$HOST " "$TMP/boot.clean.log"; then

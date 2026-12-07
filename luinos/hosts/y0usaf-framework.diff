@@ -198,3 +198,6 @@ filesystems	/var/lib/nixos	NixOS state directory retired on Nix-free LuinOS
 nix-deps	home:.ssh/config	RemoteCommand targets remote Android phone nix-on-droid/Termux host, not local LuinOS
 packages	sysklogd	System syslog daemon in /luin/profiles/system (Finix references direct /nix/store service path)
 packages	eudev	Device manager udevd/udevadm in /luin/profiles/system (Finix references direct /nix/store service path)
+
+# --- LuinOS first-boot preflight (opus/luinos-preflight) ---
+services	home-parents	Returns root-created parents of persisted home paths (fresh @home from empty @home-blank) to the user before luin-home deploys

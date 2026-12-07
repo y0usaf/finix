@@ -271,6 +271,22 @@
         `((etc-file "luinos/prep-home-blank" 493
             ,(str "#!/bin/sh\nset -eu\nmountpoint -q /btrfs || { echo \"prep-home-blank: /btrfs is not a mountpoint\" >&2; exit 1; }\nif btrfs subvolume show /btrfs/@home-blank >/dev/null 2>&1; then\n  [ \"${1:-}\" = \"--force\" ] || { echo \"prep-home-blank: /btrfs/@home-blank exists; pass --force\" >&2; exit 1; }\n  btrfs subvolume delete /btrfs/@home-blank\nfi\nbtrfs subvolume create /btrfs/@home-blank\ninstall -d -m 0700 -o " uid " -g " gid " /btrfs/@home-blank/" usr "\nfor d in " home-blank-dirs "; do\n  install -d -m 0755 -o " uid " -g " gid " \"/btrfs/@home-blank/" usr "/$d\"\ndone\nif [ -r /etc/luinos/user-persist.list ]; then\n  while IFS='\t' read -r kind usr rel; do\n    [ \"$usr\" = \"" usr "\" ] && [ -n \"$rel\" ] || continue\n    parent=\"${rel%/*}\"\n    [ \"$parent\" != \"$rel\" ] && install -d -m 0755 -o " uid " -g " gid " \"/btrfs/@home-blank/" usr "/$parent\"\n  done < /etc/luinos/user-persist.list\nfi\nchown -R " uid ":" gid " /btrfs/@home-blank/" usr "\necho \"prep-home-blank: /btrfs/@home-blank ready\"\n")))
         '())
+      ; Fresh @home (from an empty @home-blank) gets ~/.config, ~/.local/share, ... created
+      ; by root (stage-1 subvol mountpoints, persist-binds mkdir -p). Hand the intermediate
+      ; parents of every persisted path back to the user before the home generation
+      ; deploys; otherwise luin-home-<user> fails with EACCES and strands Tomoe & co.
+      (if with-user-persist
+        `((task-cmd "home-parents"
+            ,(str "set -u; list=/etc/luinos/user-persist.list; [ -r \"$list\" ] || exit 0; "
+                  "while IFS='\t' read -r k u r; do [ -n \"$u\" ] && [ -n \"$r\" ] || continue; g=$(id -g \"$u\" 2>/dev/null) || continue; "
+                  "cur=/home/$u; [ -d \"$cur\" ] || continue; rest=${r%/*}; [ \"$rest\" = \"$r\" ] && continue; "
+                  "while [ -n \"$rest\" ]; do comp=${rest%%/*}; cur=\"$cur/$comp\"; "
+                  "if [ -d \"$cur\" ] && [ \"$(stat -c %u \"$cur\")\" = 0 ]; then chown \"$u:$g\" \"$cur\" || true; fi; "
+                  "[ \"$rest\" = \"$comp\" ] && break; rest=${rest#*/}; done; "
+                  "done < \"$list\"; exit 0"))
+          (after "home-parents" "persist-binds")
+          (after ,(str "luin-home-" usr) "home-parents"))
+        '())
       (if with-machine-id
         '((task-cmd "persistent-machine-id" "if [ -s /persist/etc/machine-id ]; then rm -f /etc/machine-id && install -m 0444 /persist/etc/machine-id /etc/machine-id; fi")
           (after "persistent-machine-id" "tmpfiles-wrappers" "persist-binds"))

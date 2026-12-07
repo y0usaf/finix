@@ -18,7 +18,9 @@
             "HOME_URL=\"https://github.com/y0usaf/finix\"\n"))
 
     ; Stage-2 kernel modules (NVIDIA + gpu_unlock + AMD telemetry + desktop/gaming + net)
-    (kernel-module "gpu_unlock")
+    ; gpu_unlock is best-effort: a failed load must not strand the NVIDIA chain
+    ; (luinit never starts dependents of a failed task).
+    (task-cmd "mod-gpu_unlock" "modprobe gpu_unlock || { echo 'mod-gpu_unlock: load failed; continuing without it' > /dev/kmsg; true; }")
     (kernel-module "nvidia")
     (kernel-module "nvidia_modeset")
     (kernel-module "nvidia_uvm")
@@ -45,6 +47,20 @@
     (after "mod-nvidia_modeset" "mod-nvidia")
     (after "mod-nvidia_uvm" "mod-nvidia")
     (after "mod-nvidia_drm" "mod-nvidia_modeset")
+
+    ; Tomoe waits (bounded) for NVIDIA KMS so it does not grab the headless amdgpu
+    ; iGPU or the boot framebuffer; it still starts after 45s if NVIDIA never loads.
+    (task-cmd "gpu-ready" "for _ in $(seq 1 45); do [ -e /sys/module/nvidia_drm ] && ls /dev/dri/card* >/dev/null 2>&1 && exit 0; sleep 1; done; echo 'gpu-ready: nvidia_drm not loaded after 45s; starting tomoe anyway' > /dev/kmsg; exit 0")
+    ; Tomoe gets its own VT (seatd binds the session to the active VT): tty1/tty2
+    ; gettys stay clean text consoles even if Tomoe crash-loops on tty7.
+    (task-cmd "tomoe-vt" "printf '\\033[2J\\033[H\\nLuinOS: starting Tomoe on tty7 (Ctrl+Alt+F1 = text login, Ctrl+Alt+F9 = rescue shell when unhealthy)\\n' > /dev/tty7 2>/dev/null || true; chvt 7 2>/dev/null || true; exit 0")
+    (after "tomoe-vt" "gpu-ready")
+    (after "tomoe" "gpu-ready" "tomoe-vt")
+
+    ; Vulkan/EGL/GBM driver root: base/os.luin links /run/opengl-driver to
+    ; /luin/profiles/system/pkgs/graphics-drivers; for this host that is the NVIDIA
+    ; userspace (share/vulkan/icd.d/nvidia_icd.json, lib/gbm, glvnd vendor json).
+    (store-profile "system" "graphics-drivers=0cf8pz1kfhcnsc4017yjj410dhzkjd34-nvidia-x11-595.112.07")
 
     ; Host-specific modprobe options for NVIDIA, gpu_unlock, zenpower, and v4l2loopback
     (modprobe-conf "y0usaf-desktop-hw"

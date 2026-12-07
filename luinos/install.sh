@@ -12,6 +12,8 @@ LUIN_STORE_SRC="${LUIN_STORE_SRC:-/luin}"
 WORLD_BIN=""
 KERNEL_PATH=""
 INITRD_PATH=""
+FIRMWARE_PATH=""
+STAGE1_REQUIRED_MODS="${STAGE1_REQUIRED_MODS:-nvme btrfs}"
 LUIN_LIB="${LUIN_LIB:-/run/user/1001/agent/luin-overnight/lib}"
 FINIX_LIMINE_FILE="/home/y0usaf/finix/modules/hosts/y0usaf-desktop/hardware-config.nix"
 
@@ -28,7 +30,55 @@ usage: luinos/install.sh [OPTIONS]
   --world-bin PATH     prebuilt world ELF (default: compiled via luinos/build.sh)
   --kernel PATH        kernel bzImage (default: <luin-store>/gcroots/kernel/bzImage)
   --initrd PATH        prebuilt stage-1 initrd (default: built with luinos-initrd)
+  --firmware PATH      firmware package root (default: <luin-store>/gcroots/firmware)
+  --first-boot-notes   print the first-boot checklist (boot entries, recovery, logs) and exit
   -h, --help           show this help
+
+The plan also prints two Limine entries: "LuinOS Native" (full world) and
+"LuinOS Rescue" (getty + static IPv4 + sshd + root shell on tty9, NVIDIA blacklisted).
+EOF
+}
+
+first_boot_notes() {
+  cat <<'EOF'
+LuinOS first boot on real hardware -- checklist
+===============================================
+Before rebooting (on Finix):
+  1. sudo luinos/install.sh --dry-run            # review plan; refuses if modules/firmware missing
+  2. sudo luinos/install.sh --apply              # writes @luinos, @luin profile, /boot/luinos/*
+  3. Paste BOTH printed Limine entries (Native + Rescue) into
+     modules/hosts/y0usaf-desktop/hardware-config.nix programs.limine.extraEntries,
+     switch Finix so the enrolled limine.conf contains them. Finix stays default_entry.
+  4. Optional rehearsal: luinos/validate/first_boot_rehearsal.sh (QEMU, scratch disk only).
+
+At the Limine menu pick "LuinOS Native (@luinos)". Expect, in order:
+  - stage-1 lines "luinos stage-1: ..." (printed to the console even with `quiet`):
+    btrfs-rotate-home: ok, "native switch_root -> /init"
+  - getty on tty1/tty2 (login: root or y0usaf, Finix password hashes from
+    /persist/secrets/password-hashes)
+  - network: NetworkManager DHCP on eno1; if no lease after ~45s net-fallback sets
+    192.168.2.28/24 via 192.168.2.1
+  - sshd on :2222 (keys only):  ssh -p 2222 y0usaf@192.168.2.201  (or .28 fallback)
+  - Tomoe starts on its own once nvidia_drm is up (gpu-ready waits <=45s).
+    Ctrl+Alt+F2 / F1 return to a getty.
+
+If something fails:
+  - stage-1 failure: luinos.emergency=1 drops to a busybox shell on the console
+    (btrfs/blkid/mount/modprobe/dmesg available). `echo b > /proc/sysrq-trigger` reboots.
+  - PID-1 world crash-loop (3x in 10s): luinit-floor opens /bin/sh on the console.
+  - getty/sshd/wired IPv4 missing ~150s after boot: rescue-shell opens a root shell
+    on tty9 (Ctrl+Alt+F9) and writes /persist/luinos/rescue-<ts>.log.
+  - Limine "LuinOS Rescue": minimal world (udev, igc, static 192.168.2.28, sshd,
+    gettys, root shell on tty9), NVIDIA blacklisted, same @luinos /etc.
+  - Kernel oops/panic: panic=30 reboots; Limine defaults back to Finix.
+  - Power off: `luinit-ctl poweroff` / `luinit-ctl reboot` (root).
+
+Reading the boot afterwards (from Finix or LuinOS):
+  /persist/luinos/kmsg-<ts>.log     full kernel log incl. stage-1 + luinit cell exits
+  /persist/luinos/boot-<ts>.log     cmdline, ip, routes, luinit-ctl status, mounts,
+                                    lsmod, /dev/dri, dmesg at ~0s, +60s, +240s
+  /persist/luinos/rescue-<ts>.log   only when boot-health tripped
+  sudo ls -t /persist/luinos/ | head
 EOF
 }
 
@@ -149,6 +199,45 @@ copy_bin_into() {
   fi
 }
 
+try_copy_bin_into() {
+  tc_root=$1
+  tc_name=$2
+  tc_path=""
+  if [ -x "$LUIN_STORE_SRC/profiles/system/bin/$tc_name" ]; then
+    tc_path="$LUIN_STORE_SRC/profiles/system/bin/$tc_name"
+  else
+    tc_path=$(command -v "$tc_name" 2>/dev/null || true)
+  fi
+  [ -n "$tc_path" ] && [ -r "$tc_path" ] || return 0
+  ( copy_bin_into "$tc_root" "$tc_name" ) || printf 'install.sh: warning: emergency tool %s not copied\n' "$tc_name" >&2
+}
+
+find_static_busybox() {
+  for cand in "$LUIN_STORE_SRC"/pkgs/*-busybox-*/bin/busybox; do
+    [ -x "$cand" ] || continue
+    if command -v readelf >/dev/null 2>&1 && readelf -lW "$cand" 2>/dev/null | grep -q 'Requesting program interpreter'; then
+      continue
+    fi
+    printf '%s\n' "$cand"
+    return 0
+  done
+  printf ''
+}
+
+write_stage1_modprobe() {
+  iroot=$1
+  rm -f "$iroot/bin/modprobe"
+  mkdir -p "$iroot/lib/kmod"
+  ln -sfn ../../bin/kmod "$iroot/lib/kmod/modprobe"
+  cat > "$iroot/bin/modprobe" <<'EOF'
+#!/bin/sh
+MODULE_DIR=/lib/modules
+export MODULE_DIR
+exec /lib/kmod/modprobe "$@"
+EOF
+  chmod 0755 "$iroot/bin/modprobe"
+}
+
 build_stage1_initrd() {
   s1_conf=$1
   out_initrd=$2
@@ -159,13 +248,32 @@ build_stage1_initrd() {
   cp -fL "$LUINIT_STAGE1_BIN" "$iroot/init"
   chmod 0755 "$iroot/init"
   cp -fL "$s1_conf" "$iroot/etc/luinos/stage1.conf"
+  printf 'mount-bind\t/luin/pkgs/%s\t/run/booted-system/kernel-modules\tbind\tro\n' "$KMOD_PKG" >> "$iroot/etc/luinos/stage1.conf"
+  printf 'mount-bind\t/luin/pkgs/%s/lib/firmware\t/run/booted-system/firmware\tbind\tro\n' "$FW_PKG" >> "$iroot/etc/luinos/stage1.conf"
   chmod 0644 "$iroot/etc/luinos/stage1.conf"
   for util in btrfs blkid mount kmod; do
     copy_bin_into "$iroot" "$util"
   done
-  for kapp in modprobe insmod rmmod lsmod; do
+  for kapp in insmod rmmod lsmod; do
     ln -sfn kmod "$iroot/bin/$kapp"
   done
+  write_stage1_modprobe "$iroot"
+  if [ -n "$BUSYBOX_BIN" ]; then
+    cp -fL "$BUSYBOX_BIN" "$iroot/bin/busybox"
+    chmod 0755 "$iroot/bin/busybox"
+    ln -sfn busybox "$iroot/bin/sh"
+  else
+    copy_bin_into "$iroot" bash
+    ln -sfn bash "$iroot/bin/sh"
+  fi
+  try_copy_bin_into "$iroot" dmesg
+  try_copy_bin_into "$iroot" grep
+  try_copy_bin_into "$iroot" coreutils
+  if [ -x "$iroot/bin/coreutils" ]; then
+    for tool in ls cat cp mv rm ln mkdir chroot head tail sleep sync stat uname echo; do
+      [ -e "$iroot/bin/$tool" ] || ln -sfn coreutils "$iroot/bin/$tool"
+    done
+  fi
   if [ -d "$KERNEL_MODULES_DIR/lib/modules" ]; then
     kver=""
     for kd in "$KERNEL_MODULES_DIR/lib/modules"/*; do
@@ -185,14 +293,27 @@ build_stage1_initrd() {
       for m in $mod_line; do
         pat=$(printf '%s' "$m" | sed 's/[_-]/[_-]/g')
         dep_line=$(grep -E "^[^:]*[/]${pat}\\.ko(\\.[^:]*)?:" "$kmod_src/modules.dep" | head -n 1 || true)
-        [ -n "$dep_line" ] || continue
+        if [ -z "$dep_line" ]; then
+          if grep -Eq "[/]${pat}\\.ko\$" "$kmod_src/modules.builtin" 2>/dev/null; then
+            continue
+          fi
+          case " $STAGE1_REQUIRED_MODS " in
+            *" $m "*) die "stage-1 module '$m' is neither built in nor in $kmod_src (root disk would never appear)" 1 ;;
+          esac
+          printf 'install.sh: warning: stage-1 module %s not found in %s (skipped)\n' "$m" "$kmod_src" >&2
+          continue
+        fi
         for rel_ko in $(printf '%s' "$dep_line" | tr ':' ' '); do
           [ -f "$kmod_src/$rel_ko" ] || continue
           mkdir -p "$kmod_dst/$(dirname -- "$rel_ko")"
           cp -fL "$kmod_src/$rel_ko" "$kmod_dst/$rel_ko"
         done
       done
+    else
+      die "kernel module tree has no modules.dep: $KERNEL_MODULES_DIR" 1
     fi
+  else
+    die "kernel module tree missing lib/modules: $KERNEL_MODULES_DIR" 1
   fi
   "$LUINOS_INITRD_BIN" "$iroot" "$out_initrd"
 }
@@ -264,6 +385,8 @@ while [ $# -gt 0 ]; do
     --world-bin) [ $# -ge 2 ] || die "--world-bin requires a path"; WORLD_BIN=$2; shift 2 ;;
     --kernel) [ $# -ge 2 ] || die "--kernel requires a path"; KERNEL_PATH=$2; shift 2 ;;
     --initrd) [ $# -ge 2 ] || die "--initrd requires a path"; INITRD_PATH=$2; shift 2 ;;
+    --firmware) [ $# -ge 2 ] || die "--firmware requires a path"; FIRMWARE_PATH=${2%/}; shift 2 ;;
+    --first-boot-notes) first_boot_notes; exit 0 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -304,6 +427,22 @@ for req_bin in "$LUINC_BIN" "$LUIN_STORE_BIN" "$LUINIT_BIN" "$LUINIT_FLOOR_BIN" 
   [ -n "$req_bin" ] && [ -x "$req_bin" ] || die "missing required binary in $LUIN_STORE_SRC: $req_bin" 1
 done
 
+KMOD_REAL=$(readlink -f "$KERNEL_MODULES_DIR")
+KMOD_PKG=$(basename -- "$KMOD_REAL")
+[ -d "$LUIN_STORE_SRC/pkgs/$KMOD_PKG/lib/modules" ] || die "kernel module tree $KMOD_REAL is not a $LUIN_STORE_SRC/pkgs entry (pass KERNEL_MODULES_DIR=<luin-store>/pkgs/<linux>-modules)" 1
+KVER=""
+for kd in "$LUIN_STORE_SRC/pkgs/$KMOD_PKG/lib/modules"/*; do
+  [ -d "$kd" ] && KVER=$(basename -- "$kd") && break
+done
+[ -n "$KVER" ] || die "no kernel version directory under $LUIN_STORE_SRC/pkgs/$KMOD_PKG/lib/modules" 1
+if [ -z "$FIRMWARE_PATH" ]; then
+  FIRMWARE_PATH="$LUIN_STORE_SRC/gcroots/firmware"
+fi
+FW_REAL=$(readlink -f "$FIRMWARE_PATH")
+FW_PKG=$(basename -- "$FW_REAL")
+[ -d "$LUIN_STORE_SRC/pkgs/$FW_PKG/lib/firmware" ] || die "firmware $FW_REAL is not a $LUIN_STORE_SRC/pkgs entry with lib/firmware (pass --firmware)" 1
+BUSYBOX_BIN="${BUSYBOX_BIN:-$(find_static_busybox)}"
+
 if [ -z "$KERNEL_PATH" ]; then
   if [ -r "$LUIN_STORE_SRC/gcroots/kernel/bzImage" ]; then
     KERNEL_PATH=$(readlink -f "$LUIN_STORE_SRC/gcroots/kernel/bzImage")
@@ -314,6 +453,9 @@ if [ -z "$KERNEL_PATH" ]; then
   fi
 fi
 [ -f "$KERNEL_PATH" ] || die "kernel file not found: $KERNEL_PATH" 1
+if ! head -c 131072 "$KERNEL_PATH" | grep -a -q -F "$KVER ("; then
+  die "kernel $KERNEL_PATH does not look like Linux $KVER (module tree $KMOD_PKG); refusing a mismatched pair" 1
+fi
 
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/luinos-install.XXXXXX")
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -323,6 +465,14 @@ if [ -z "$WORLD_BIN" ]; then
   LUINC_BIN="$LUINC_BIN" LUIN_LIB="$LUIN_LIB" "$SCRIPT_DIR/build.sh" "$HOST" "$WORLD_BIN"
 fi
 [ -x "$WORLD_BIN" ] || die "world binary not executable: $WORLD_BIN" 1
+"$WORLD_BIN" --preflight >/dev/null || die "world preflight failed: $WORLD_BIN" 1
+
+RESCUE_WORLD_BIN=""
+if [ -f "$SCRIPT_DIR/hosts/$HOST-rescue.luin" ]; then
+  RESCUE_WORLD_BIN="$WORK_DIR/$HOST-rescue.world"
+  LUINC_BIN="$LUINC_BIN" LUIN_LIB="$LUIN_LIB" "$SCRIPT_DIR/build.sh" "$HOST-rescue" "$RESCUE_WORLD_BIN"
+  "$RESCUE_WORLD_BIN" --preflight >/dev/null || die "rescue world preflight failed: $RESCUE_WORLD_BIN" 1
+fi
 
 PLAN_STORE="$WORK_DIR/plan-store"
 PLAN_HOME="$WORK_DIR/plan-home"
@@ -338,7 +488,7 @@ STORE_PROFILES_LIST="$PLAN_ETC/luinos/store-profiles.list"
 [ -f "$STORE_PROFILES_LIST" ] || die "world did not emit /etc/luinos/store-profiles.list" 1
 
 ROOTS_FILE="$WORK_DIR/profile-roots.txt"
-awk -F '\t' '{s=$2; sub(/^[^=]*=/,"",s); print s}' "$STORE_PROFILES_LIST" | sort -u > "$ROOTS_FILE"
+{ awk -F '\t' '{s=$2; sub(/^[^=]*=/,"",s); print s}' "$STORE_PROFILES_LIST"; printf '%s\n%s\n' "$KMOD_PKG" "$FW_PKG"; } | sort -u > "$ROOTS_FILE"
 MISSING_ROOTS=0
 while IFS= read -r bn; do
   [ -n "$bn" ] || continue
@@ -386,6 +536,8 @@ else
 fi
 
 SZ_WORLD=$(file_bytes "$WORLD_BIN")
+SZ_RESCUE=0
+[ -n "$RESCUE_WORLD_BIN" ] && SZ_RESCUE=$(file_bytes "$RESCUE_WORLD_BIN")
 SZ_LUINIT=$(file_bytes "$LUINIT_BIN")
 SZ_FLOOR=$(file_bytes "$LUINIT_FLOOR_BIN")
 SZ_STAGE1=$(file_bytes "$LUINIT_STAGE1_BIN")
@@ -398,7 +550,7 @@ SZ_ETC_GEN=$(dir_bytes "$PLAN_STORE")
 ETC_ENTRIES=$(find "$PLAN_ETC" -mindepth 1 | wc -l | tr -d '[:space:]')
 SZ_KERNEL=$(file_bytes "$KERNEL_PATH")
 SZ_INITRD=$(file_bytes "$INITRD_PATH")
-TOTAL_BYTES=$((SZ_WORLD + SZ_LUINIT + SZ_FLOOR + SZ_STAGE1 + SZ_CTL + SZ_INITCTL + SZ_LUINCTL + SZ_ETC_GEN + SZ_KERNEL + SZ_INITRD))
+TOTAL_BYTES=$((SZ_WORLD + SZ_RESCUE + SZ_LUINIT + SZ_FLOOR + SZ_STAGE1 + SZ_CTL + SZ_INITCTL + SZ_LUINCTL + SZ_ETC_GEN + SZ_KERNEL + SZ_INITRD))
 
 KERNEL_B2="unavailable"
 INITRD_B2="unavailable"
@@ -408,6 +560,32 @@ if command -v b2sum >/dev/null 2>&1; then
 fi
 
 KPARAMS=$(tr '\n' ' ' < "$KERNEL_PARAMS_FILE" | sed 's/[[:space:]]*$//')
+NATIVE_PARAMS=$KPARAMS
+NATIVE_CMDLINE="init=/init luinit.world=/etc/luinit/world firmware_class.path=/run/booted-system/firmware luinos.emergency=1 $NATIVE_PARAMS"
+RESCUE_CMDLINE=""
+if [ -n "$RESCUE_WORLD_BIN" ]; then
+  RESCUE_PARAMS=$(printf '%s\n' $NATIVE_PARAMS | grep -v -e '^nvidia' -e '^gpu_unlock' -e '^oops=' -e '^softlockup_panic=' -e '^hung_task_panic=' | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+  RESCUE_CMDLINE="init=/init luinit.world=/etc/luinit/world-rescue luinit.rescue=1 firmware_class.path=/run/booted-system/firmware luinos.emergency=1 module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm,nouveau,gpu_unlock $RESCUE_PARAMS"
+fi
+
+print_limine_entries() {
+  pfx=$1
+  printf '%s/LuinOS Native (@luinos)\n' "$pfx"
+  printf '%s  protocol: linux\n' "$pfx"
+  printf '%s  comment: %s pure Nix-free root (@luinos + @luin at /luin; Finix default untouched)\n' "$pfx" "$HOST"
+  printf '%s  kernel_path: boot():/luinos/kernel\n' "$pfx"
+  printf '%s  cmdline: %s\n' "$pfx" "$NATIVE_CMDLINE"
+  printf '%s  module_path: boot():/luinos/initrd\n' "$pfx"
+  if [ -n "$RESCUE_CMDLINE" ]; then
+    printf '\n'
+    printf '%s/LuinOS Rescue (@luinos, minimal world)\n' "$pfx"
+    printf '%s  protocol: linux\n' "$pfx"
+    printf '%s  comment: getty + static IPv4 + sshd + root shell on tty9; NVIDIA blacklisted\n' "$pfx"
+    printf '%s  kernel_path: boot():/luinos/kernel\n' "$pfx"
+    printf '%s  cmdline: %s\n' "$pfx" "$RESCUE_CMDLINE"
+    printf '%s  module_path: boot():/luinos/initrd\n' "$pfx"
+  fi
+}
 
 printf '================================================================\n'
 printf 'LuinOS Pure Store Installer Plan (%s)\n' "$MODE"
@@ -416,6 +594,8 @@ printf 'Host:        %s\n' "$HOST"
 printf 'Target root: %s (fake=%s, btrfs=%s)\n' "$TARGET" "$FAKE" "$(if is_btrfs_fs "$TARGET"; then echo yes; else echo no; fi)"
 printf 'ESP root:    %s\n' "$ESP"
 printf 'Pure store:  %s (%s roots, %s closure paths, 0 Nix deps)\n' "$LUIN_STORE_SRC" "$ROOT_COUNT" "$CLOSURE_COUNT"
+printf 'Kernel:      Linux %s  modules=/luin/pkgs/%s  firmware=/luin/pkgs/%s/lib/firmware\n' "$KVER" "$KMOD_PKG" "$FW_PKG"
+printf 'Stage 1:     /bin/sh=%s, modprobe MODULE_DIR=/lib/modules, required mods: %s\n' "$(if [ -n "$BUSYBOX_BIN" ]; then echo busybox; else echo bash; fi)" "$STAGE1_REQUIRED_MODS"
 printf 'Untouched:   @home, @home-*, @nix, @persist, @dev, @steam, @pictures, @dcim, @music, Finix root, default Limine entry\n'
 printf '\n'
 printf '[1] Subvolumes under %s\n' "$TARGET"
@@ -424,6 +604,9 @@ printf '  %-8s %s\n' "$SUBVOL_LUIN_ACT" "$LUIN_STORE"
 printf '\n'
 printf '[2] Writes into %s (@luinos)\n' "$LUINOS_ROOT"
 printf '  %12s (%10s)  %s\n' "$SZ_WORLD" "$(human_bytes "$SZ_WORLD")" "$LUINOS_ROOT/etc/luinit/world"
+if [ -n "$RESCUE_WORLD_BIN" ]; then
+  printf '  %12s (%10s)  %s\n' "$SZ_RESCUE" "$(human_bytes "$SZ_RESCUE")" "$LUINOS_ROOT/etc/luinit/world-rescue"
+fi
 printf '  %12s (%10s)  %s\n' "$SZ_LUINIT" "$(human_bytes "$SZ_LUINIT")" "$LUINOS_ROOT/sbin/luinit"
 printf '  %12s (%10s)  %s\n' "$SZ_FLOOR" "$(human_bytes "$SZ_FLOOR")" "$LUINOS_ROOT/sbin/luinit-floor (+ /init symlink)"
 printf '  %12s (%10s)  %s\n' "$SZ_STAGE1" "$(human_bytes "$SZ_STAGE1")" "$LUINOS_ROOT/sbin/luinit-stage1"
@@ -435,6 +618,7 @@ if [ "$SZ_LUINCTL" -gt 0 ]; then
   printf '  %12s (%10s)  %s\n' "$SZ_LUINCTL" "$(human_bytes "$SZ_LUINCTL")" "$LUINOS_ROOT/usr/bin/luin-ctl"
 fi
 printf '  %12s (%10s)  %s (%s /etc entries, CAS at /var/lib/luin)\n' "$SZ_ETC_GEN" "$(human_bytes "$SZ_ETC_GEN")" "$LUINOS_ROOT/etc + $LUINOS_ROOT/var/lib/luin" "$ETC_ENTRIES"
+printf '  %12s %12s  %s\n' "symlinks" "" "/sbin/modprobe, /lib/modules, /lib/firmware -> /run/booted-system/*"
 printf '\n'
 printf '[3] Pure /luin store at %s (@luin -> mounted at /luin)\n' "$LUIN_STORE"
 printf '  %s\n' "$STORE_SYNC_DESC"
@@ -445,28 +629,19 @@ printf '  %12s (%10s)  %s\n' "$SZ_INITRD" "$(human_bytes "$SZ_INITRD")" "$ESP_LU
 printf '\n'
 printf 'Total new payload: %s bytes (%s)\n' "$TOTAL_BYTES" "$(human_bytes "$TOTAL_BYTES")"
 printf '\n'
-printf '[5] Limine entry (NOT written to %s/limine.conf; enroll via Finix)\n' "$ESP"
+printf '[5] Limine entries (NOT written to %s; enroll via Finix)\n' "$ESP"
 printf '  kernel b2sum: %s\n' "$KERNEL_B2"
 printf '  initrd b2sum: %s\n' "$INITRD_B2"
 printf '\n'
-printf '/LuinOS Native (@luinos)\n'
-printf '  protocol: linux\n'
-printf '  comment: %s pure Nix-free root (@luinos + @luin at /luin; Finix default untouched)\n' "$HOST"
-printf '  kernel_path: boot():/luinos/kernel\n'
-printf '  cmdline: init=/init luinit.world=/etc/luinit/world %s\n' "$KPARAMS"
-printf '  module_path: boot():/luinos/initrd\n'
+print_limine_entries ''
 printf '\n--- Ready-to-paste Nix snippet for %s ---\n' "$FINIX_LIMINE_FILE"
 printf '  programs.limine.extraEntries = '\'''\''\n'
 printf '    # ... keep existing /Finix golden and /LuinOS (luinit) entries above ...\n'
 printf '    # kernel b2sum: %s\n' "$KERNEL_B2"
 printf '    # initrd b2sum: %s\n' "$INITRD_B2"
-printf '    /LuinOS Native (@luinos)\n'
-printf '      protocol: linux\n'
-printf '      comment: %s pure Nix-free root (@luinos + @luin at /luin; Finix default untouched)\n' "$HOST"
-printf '      kernel_path: boot():/luinos/kernel\n'
-printf '      cmdline: init=/init luinit.world=/etc/luinit/world %s\n' "$KPARAMS"
-printf '      module_path: boot():/luinos/initrd\n'
+print_limine_entries '    '
 printf '  '\'''\'';\n'
+printf 'First boot: run with --first-boot-notes for the checklist and log locations.\n'
 printf '================================================================\n'
 
 if [ "$MODE" != "apply" ]; then
@@ -486,7 +661,6 @@ ensure_subvol "$LUINOS_ROOT"
 ensure_subvol "$LUIN_STORE"
 
 mkdir -p \
-  "$LUINOS_ROOT/bin" \
   "$LUINOS_ROOT/sbin" \
   "$LUINOS_ROOT/lib" \
   "$LUINOS_ROOT/lib64" \
@@ -511,12 +685,27 @@ mkdir -p \
   "$LUINOS_ROOT/dev"
 chmod 1777 "$LUINOS_ROOT/tmp" "$LUINOS_ROOT/var/tmp"
 
-ln -sfn /luin/profiles/system/bin/sh "$LUINOS_ROOT/bin/sh"
+if [ -d "$LUINOS_ROOT/bin" ] && [ ! -L "$LUINOS_ROOT/bin" ]; then
+  rm -rf "$LUINOS_ROOT/bin"
+fi
+ln -sfn /luin/profiles/system/bin "$LUINOS_ROOT/bin"
 ln -sfn /luin/profiles/system/bin/env "$LUINOS_ROOT/usr/bin/env"
+ln -sfn /luin/profiles/system/bin/modprobe "$LUINOS_ROOT/sbin/modprobe"
+ln -sfn /luin/profiles/system/bin/modprobe "$LUINOS_ROOT/usr/sbin/modprobe"
+rm -rf "$LUINOS_ROOT/lib/modules" "$LUINOS_ROOT/lib/firmware"
+ln -sfn /run/booted-system/kernel-modules/lib/modules "$LUINOS_ROOT/lib/modules"
+ln -sfn /run/booted-system/firmware "$LUINOS_ROOT/lib/firmware"
+mkdir -p "$LUINOS_ROOT/var/empty" "$LUINOS_ROOT/var/lib/luinos"
+chmod 0755 "$LUINOS_ROOT/var/empty"
 
 cp -f "$WORLD_BIN" "$LUINOS_ROOT/etc/luinit/world.tmp"
 chmod 0755 "$LUINOS_ROOT/etc/luinit/world.tmp"
 mv -f "$LUINOS_ROOT/etc/luinit/world.tmp" "$LUINOS_ROOT/etc/luinit/world"
+if [ -n "$RESCUE_WORLD_BIN" ]; then
+  cp -f "$RESCUE_WORLD_BIN" "$LUINOS_ROOT/etc/luinit/world-rescue.tmp"
+  chmod 0755 "$LUINOS_ROOT/etc/luinit/world-rescue.tmp"
+  mv -f "$LUINOS_ROOT/etc/luinit/world-rescue.tmp" "$LUINOS_ROOT/etc/luinit/world-rescue"
+fi
 
 cp -fL "$LUINIT_BIN" "$LUINOS_ROOT/sbin/luinit.tmp"
 chmod 0755 "$LUINOS_ROOT/sbin/luinit.tmp"

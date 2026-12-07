@@ -32,10 +32,12 @@
 (defmfn _boot-subvol-s1 (du bo subvol mnt)
   (str "mount-blk\tUUID=" du "\t/sysroot" mnt "\tbtrfs\tsubvol=" subvol (if (= bo "") "" (str "," bo)) "\n"))
 
+; Data subvols (@dev/@steam/...) and the ESP are optional in stage 1: a missing or
+; unmountable one logs a WARN instead of failing the boot (root/@luin/@persist/@home stay fatal).
 (defmfn _boot-s1-list (du bo xs)
   (if (== (len xs) 0) ""
     (let ((e (car xs)))
-      (str "mount-blk\tUUID=" du "\t/sysroot" (nth e 1) "\tbtrfs\tsubvol=" (nth e 0) (if (= (nth e 2) "") "" (str "," (nth e 2))) "\n"
+      (str "mount-blk-opt\tUUID=" du "\t/sysroot" (nth e 1) "\tbtrfs\tsubvol=" (nth e 0) (if (= (nth e 2) "") "" (str "," (nth e 2))) "\n"
            (_boot-s1-list du bo (cdr xs))))))
 
 (defmfn _boot-btrfs-entries (du xs)
@@ -92,7 +94,7 @@
                 "mount-blk\tUUID=" du "\t/sysroot/persist\tbtrfs\tsubvol=@persist" (if (= persist-opts "") "" (str "," persist-opts)) "\n"
                 "mount-blk\tUUID=" du "\t/sysroot/home\tbtrfs\tsubvol=@home" (if (= home-opts "") "" (str "," home-opts)) "\n"
                 (_boot-s1-list du bo subvols)
-                "mount-blk\tUUID=" eu "\t/sysroot/boot\tvfat\t" boot-opts "\n"
+                "mount-blk-opt\tUUID=" eu "\t/sysroot/boot\tvfat\t" boot-opts "\n"
                 (if (= tmpfs-size "") "" (str "mount-virt\tnone\t/sysroot/tmp\ttmpfs\tmode=1777,size=" tmpfs-size ",nosuid,nodev,strictatime\n"))
                 "stage2\t/init\n"))
 
