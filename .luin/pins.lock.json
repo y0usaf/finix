@@ -689,13 +689,13 @@
       "type": "github"
     },
     "omp-bot": {
-      "narHash": "sha256-NoC0HxxFAvVRFrbzmPF3CNLwApIZIM39FnvJS/L9znQ=",
+      "narHash": "sha256-VnlI8045BtluIUQA1Bnh941VnJaOmW1KLJv1fKB2skM=",
       "type": "github",
-      "rev": "a0fb4ae65c7078232425792572d0640fa04219b4",
+      "rev": "3aad4a09e3ef70556ace97953422461443c2cedc",
       "repo": "omp-bot",
       "pinType": "fetch",
       "owner": "y0usaf",
-      "lastModified": 1796666462
+      "lastModified": 1796672358
     },
     "paseo": {
       "follows": {
