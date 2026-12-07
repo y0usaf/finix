@@ -82,7 +82,7 @@
     exec ${omp}/bin/omp "$@"
   '';
   src = flakeInputs.omp-bot;
-  tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils];
+  tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils pkgs.dtach];
   botGuards = pkgs.runCommand "omp-bot-guards" {} ''
     mkdir -p $out/bin
     for cmd in pkill killall; do
@@ -182,10 +182,44 @@
   ompBotAuto = pkgs.writeShellScriptBin "omp-bot-auto" ''
     PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${pkgs.python3}/bin/python3 ${src}/bin/omp-bot-auto "$@"
   '';
+  ompBotServe = pkgs.writeShellScriptBin "omp-bot-serve" ''
+    [ -n "''${OMP_BOT_LOGIN_ENV-}" ] || exec env OMP_BOT_LOGIN_ENV=1 /bin/sh -lc 'exec "$0" "$@"' "$0" "$@"
+    PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/omp-bot-serve "$@"
+  '';
+  served = config.user.dev.ompBot.served;
+  servedService = name: "omp-bot-${name}";
+  servedServices = lib.listToAttrs (map (name:
+    lib.nameValuePair (servedService name) {
+      description = "omp bot ${name}, served for omp-bot ${name} to attach to";
+      user = userName;
+      group = "users";
+      reload-signal = "none";
+      respawn = true;
+      log = true;
+      conditions = [
+        config.user.runtimeDirReady
+        "task/omp-board-tokens/success"
+      ];
+      environment = {
+        HOME = home;
+        USER = userName;
+        LOGNAME = userName;
+        XDG_RUNTIME_DIR = config.user.runtimeDir;
+        TERM = "xterm-256color";
+        PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
+      };
+      command = "/run/current-system/sw/bin/omp-bot-serve ${name}";
+    })
+  served);
   ompBotBoxExec = command "omp-bot-box-exec";
   ompBoard = command "omp-board";
   ompBoardd = command "omp-boardd";
 in {
+  options.user.dev.ompBot.served = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [];
+    description = "Roster bots that run with no terminal open, each in a finit service of its own (omp-bot-NAME) that `omp-bot NAME` in a tab attaches to.";
+  };
   options.user.dev.ompBoard = {
     port = lib.mkOption {
       type = lib.types.port;
@@ -223,7 +257,7 @@ in {
       ];
       directorySources = [persistPaths];
     };
-    finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd"];
+    finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd"] ++ map servedService served;
     finit = {
       tasks.omp-board-tokens = {
         description = "generate omp board tokens, ACLs, and per-bot token files";
@@ -234,51 +268,54 @@ in {
         environment.HOME = home;
         command = "${boardTokens}";
       };
-      services = {
-        omp-boardd = {
-          description = "omp universal coordination board";
-          user = userName;
-          group = "users";
-          reload-signal = "HUP";
-          respawn = true;
-          log = true;
-          conditions = [
-            config.user.runtimeDirReady
-            "task/omp-board-tokens/success"
-          ];
-          environment = {
-            HOME = home;
-            XDG_RUNTIME_DIR = config.user.runtimeDir;
+      services =
+        servedServices
+        // {
+          omp-boardd = {
+            description = "omp universal coordination board";
+            user = userName;
+            group = "users";
+            reload-signal = "HUP";
+            respawn = true;
+            log = true;
+            conditions = [
+              config.user.runtimeDirReady
+              "task/omp-board-tokens/success"
+            ];
+            environment = {
+              HOME = home;
+              XDG_RUNTIME_DIR = config.user.runtimeDir;
+            };
+            command = "${ompBoardd}/bin/omp-boardd --dir ${lib.escapeShellArg board.stateDir} --sock ${lib.escapeShellArg board.socket} --tcp 127.0.0.1:${toString board.port} --config ${lib.escapeShellArg "${board.stateDir}/tokens.json"}";
           };
-          command = "${ompBoardd}/bin/omp-boardd --dir ${lib.escapeShellArg board.stateDir} --sock ${lib.escapeShellArg board.socket} --tcp 127.0.0.1:${toString board.port} --config ${lib.escapeShellArg "${board.stateDir}/tokens.json"}";
-        };
-        omp-bot-auto = {
-          description = "omp-bot-auto scheduler daemon";
-          user = userName;
-          group = "users";
-          reload-signal = "none";
-          respawn = true;
-          log = true;
-          conditions = [
-            "net/lo/up"
-            config.user.runtimeDirReady
-            "task/omp-board-tokens/success"
-          ];
-          environment = {
-            HOME = home;
-            XDG_RUNTIME_DIR = config.user.runtimeDir;
-            OMP_BOT_STATE = "${home}/.local/state/omp-bot";
-            PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin:${pkgs.sysklogd}/bin";
-            OMP_BOARD_TOKEN_FILE = "${board.stateDir}/tokens/omp-bot-auto";
+          omp-bot-auto = {
+            description = "omp-bot-auto scheduler daemon";
+            user = userName;
+            group = "users";
+            reload-signal = "none";
+            respawn = true;
+            log = true;
+            conditions = [
+              "net/lo/up"
+              config.user.runtimeDirReady
+              "task/omp-board-tokens/success"
+            ];
+            environment = {
+              HOME = home;
+              XDG_RUNTIME_DIR = config.user.runtimeDir;
+              OMP_BOT_STATE = "${home}/.local/state/omp-bot";
+              PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin:${pkgs.sysklogd}/bin";
+              OMP_BOARD_TOKEN_FILE = "${board.stateDir}/tokens/omp-bot-auto";
+            };
+            command = "${ompBotAuto}/bin/omp-bot-auto daemon";
           };
-          command = "${ompBotAuto}/bin/omp-bot-auto daemon";
         };
-      };
     };
     environment.systemPackages = [
       ompBot
       ompBotHelper
       ompBotAuto
+      ompBotServe
       ompBotBoxExec
       (command "omp-bot-ctl")
       ompBoard

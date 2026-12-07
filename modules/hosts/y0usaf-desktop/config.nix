@@ -16,6 +16,8 @@ in {
 
   environment.systemPackages = [pkgs.btrbk];
 
+  user.dev.ompBot.served = ["Robert" "CU-Bot"];
+
   finit = {
     tmpfiles.rules = ["d /btrfs/_snapshots 0755 root root"];
     cgroups = {
