@@ -211,10 +211,11 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 }
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'] {
 	position: relative;
-	display: flex;
-	flex-direction: column;
+	display: grid;
+	grid-template-columns: fit-content(var(--carly-bubble));
+	justify-content: start;
 	align-self: center;
-	align-items: flex-start;
+	gap: 0;
 	width: 100%;
 	max-width: var(--carly-col);
 	margin: 6px auto 9px;
@@ -234,15 +235,13 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	z-index: 0;
 	display: flex;
 	flex-direction: column;
-	align-self: flex-start;
-	width: auto;
 	min-width: 0;
-	max-width: var(--carly-bubble);
+	max-width: none;
 	margin: 0;
-	padding: 8px 13px 9px;
+	padding: 5px 13px 9px;
 	gap: 5px;
 	border: 0;
-	border-radius: 18px;
+	border-radius: 0 0 18px 18px;
 	background: var(--carly-adv);
 	box-shadow: none;
 	overflow: visible;
@@ -255,7 +254,7 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	mask-image: none;
 	-webkit-mask-image: none;
 }
-:root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'].collapsible.collapsed > .sf-card-body > :nth-child(n + 5) {
+:root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'].collapsible.collapsed > .sf-card-body > :nth-child(n + 4) {
 	display: none;
 }
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'] > .sf-card-body::after {
@@ -279,14 +278,25 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	max-width: 100%;
 	margin: 0;
 	padding: 0;
-	gap: 5px;
+	flex-wrap: wrap;
+	gap: 2px 5px;
 	white-space: nowrap;
 	font: 500 11.5px/1.25 var(--sans);
 	letter-spacing: -0.002em;
 	color: var(--t2);
 }
-:root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'].collapsible .sf-row[data-role='omp.advisor.head'] {
-	padding-left: 17px;
+:root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'] > .sf-card-head {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	min-height: 0;
+	margin: 0;
+	padding: 8px 13px 0;
+	gap: 3px;
+	border: 0;
+	border-radius: 18px 18px 0 0;
+	background: var(--carly-adv);
+	box-shadow: none;
 }
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'] .sf-row[data-role='omp.advisor.head'] > [data-role='omp.advisor.source'] {
 	order: 0;
@@ -335,28 +345,8 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	width: 13px;
 	height: 13px;
 }
-:root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'].collapsible > .sf-card-head {
-	position: absolute;
-	left: 10px;
-	top: 6px;
-	width: min(260px, calc(100% - 20px));
-	height: 18px;
-	min-height: 0;
-	padding: 0;
-	margin: 0;
-	gap: 0;
-	background: none;
-	border: 0;
-	border-radius: 4px;
-	box-shadow: none;
-	justify-content: flex-start;
-	align-items: center;
-	z-index: 2;
-}
-:root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'].collapsible > .sf-card-head > .sf-head {
-	display: none;
-}
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'].collapsible > .sf-card-head > .sf-chev {
+	order: -1;
 	margin: 0;
 	width: 14px;
 	height: 14px;
