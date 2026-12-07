@@ -285,7 +285,12 @@
                   "[ \"$rest\" = \"$comp\" ] && break; rest=${rest#*/}; done; "
                   "done < \"$list\"; exit 0"))
           (after "home-parents" "persist-binds")
-          (after ,(str "luin-home-" usr) "home-parents"))
+          (after ,(str "luin-home-" usr) "home-parents")
+          (task-cmd ,(str "luin-home-log-" usr)
+            ,(str "sleep 20; mkdir -p /persist/luinos; f=/persist/luinos/luin-home-$(date -u +%Y-%m-%dT%H-%M-%SZ).log; "
+                  "/luin/profiles/system/bin/setpriv --reuid=" uid " --regid=" gid " --init-groups env HOME=/home/" usr " USER=" usr " "
+                  "/etc/luinit/world --apply-home /home/" usr "/.local/state/luin /home/" usr " > \"$f\" 2>&1; echo \"exit=$?\" >> \"$f\"; exit 0"))
+          (after ,(str "luin-home-log-" usr) "home-parents"))
         '())
       (if with-machine-id
         '((task-cmd "persistent-machine-id" "if [ -s /persist/etc/machine-id ]; then rm -f /etc/machine-id && install -m 0444 /persist/etc/machine-id /etc/machine-id; fi")

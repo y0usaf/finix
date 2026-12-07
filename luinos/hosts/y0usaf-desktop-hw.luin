@@ -48,14 +48,6 @@
     (after "mod-nvidia_uvm" "mod-nvidia")
     (after "mod-nvidia_drm" "mod-nvidia_modeset")
 
-    ; Tomoe waits (bounded) for NVIDIA KMS so it does not grab the headless amdgpu
-    ; iGPU or the boot framebuffer; it still starts after 45s if NVIDIA never loads.
-    (task-cmd "gpu-ready" "for _ in $(seq 1 45); do [ -e /sys/module/nvidia_drm ] && ls /dev/dri/card* >/dev/null 2>&1 && exit 0; sleep 1; done; echo 'gpu-ready: nvidia_drm not loaded after 45s; starting tomoe anyway' > /dev/kmsg; exit 0")
-    ; Tomoe gets its own VT (seatd binds the session to the active VT): tty1/tty2
-    ; gettys stay clean text consoles even if Tomoe crash-loops on tty7.
-    (task-cmd "tomoe-vt" "printf '\\033[2J\\033[H\\nLuinOS: starting Tomoe on tty7 (Ctrl+Alt+F1 = text login, Ctrl+Alt+F9 = rescue shell when unhealthy)\\n' > /dev/tty7 2>/dev/null || true; chvt 7 2>/dev/null || true; exit 0")
-    (after "tomoe-vt" "gpu-ready")
-    (after "tomoe" "gpu-ready" "tomoe-vt")
 
     ; Vulkan/EGL/GBM driver root: base/os.luin links /run/opengl-driver to
     ; /luin/profiles/system/pkgs/graphics-drivers; for this host that is the NVIDIA

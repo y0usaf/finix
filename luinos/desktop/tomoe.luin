@@ -151,14 +151,4 @@
             "  mkdir -p /var/lib/luinos/icc 2>/dev/null || true\n"
             "  cd-create-profile -o /var/lib/luinos/icc/ls49ag95.icc /etc/luinos/displays/ls49ag95.iccprofile.xml 2>/dev/null || true\n"
             "fi\n"
-            "exec /luin/profiles/system/bin/tomoe --config \"$HOME/.config/tomoe/init.lisp\" \"$@\"\n"))
-
-    (user-service "tomoe" "y0usaf" 1001 100 "/home/y0usaf"
-      "/etc/luinos/bin/tomoe-session")
-    (cell-keep "tomoe")
-    (cell-group "tomoe" 17 26 174 303 993)
-    (cell-env "tomoe" "XDG_CURRENT_DESKTOP=tomoe")
-    (cell-env "tomoe" "XDG_SESSION_TYPE=wayland")
-    (cell-env "tomoe" "LIBSEAT_BACKEND=seatd")
-    (cell-env "tomoe" "SEATD_SOCK=/run/seatd.sock")
-    (after "tomoe" "seatd" "dbus" "xdg-runtime-dir" "persist-binds" "luin-home-y0usaf")))
+            "exec /luin/profiles/system/bin/tomoe --config \"$HOME/.config/tomoe/init.lisp\" \"$@\"\n"))))

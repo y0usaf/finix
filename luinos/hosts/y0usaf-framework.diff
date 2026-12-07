@@ -16,7 +16,6 @@ services	persistent-machine-id	LuinOS PID 1 task ensuring /var/lib/dbus/machine-
 services	rtkit	LuinOS runs rtkit-daemon as supervised PID 1 service (Finix uses D-Bus on-demand activation)
 services	set-hostname	LuinOS PID 1 task setting kernel hostname from /etc/hostname
 services	shadow-passwords	LuinOS PID 1 task injecting runtime hashed passwords from /etc/luinos/password-files.list
-services	tomoe	LuinOS declares tomoe compositor directly as user session cell
 services	xdg-desktop-portal	LuinOS supervises xdg-desktop-portal directly in PID 1 world
 services	xdg-desktop-portal-gtk	LuinOS supervises xdg-desktop-portal-gtk directly in PID 1 world
 

@@ -24,7 +24,6 @@ services	persistent-machine-id	LuinOS PID 1 task ensuring /var/lib/dbus/machine-
 services	rtkit	LuinOS runs rtkit-daemon as supervised PID 1 service (Finix uses D-Bus on-demand activation)
 services	set-hostname	LuinOS PID 1 task setting kernel hostname from /etc/hostname (finit sets internally)
 services	shadow-passwords	LuinOS PID 1 task injecting runtime hashed passwords from /etc/luinos/password-files.list
-services	tomoe	LuinOS declares tomoe compositor directly as user session cell
 services	xdg-desktop-portal	LuinOS supervises xdg-desktop-portal directly in PID 1 world
 services	xdg-desktop-portal-gtk	LuinOS supervises xdg-desktop-portal-gtk directly in PID 1 world
 
@@ -214,10 +213,8 @@ packages	eudev	Device manager udevd/udevadm in /luin/profiles/system (Finix refe
 # --- LuinOS first-boot preflight (opus/luinos-preflight) ---
 packages	linux-pam	Profile root for /luin/profiles/system/pkgs/linux-pam/sbin/unix_chkpwd: NixOS-built pam_unix execs /run/wrappers/bin/unix_chkpwd, without it every password login and sshd account check fails
 packages	nvidia-x11	graphics-drivers profile entry (nvidia-x11 main output) backing /run/opengl-driver: Vulkan ICD/GBM/EGL vendor files for Tomoe (Finix builds a graphics-drivers buildEnv)
-services	gpu-ready	Bounded wait for nvidia_drm before Tomoe starts (first-boot safety; Finix starts Tomoe manually from a TTY)
 services	home-parents	Returns root-created parents of persisted home paths (fresh @home from empty @home-blank) to the user before luin-home deploys
 services	rescue-shell	First-boot safety net: root shell on tty9 on luinit.rescue=1 or when getty/sshd/wired IPv4 are missing after boot
-services	tomoe-vt	Switches to tty7 before Tomoe takes the seat so tty1/tty2 gettys stay clean text consoles
 networking	nftables:filter	Extra first-boot rule accepting sshd :2222 on en*/eth* (udev may not name the wired NIC eno1); Finix rules otherwise identical
 udev	00-path.rules	Stock eudev/package rule Finix ships via its udev module; LuinOS carries it explicitly in base/udev.luin (naming, modalias autoload, perms)
 udev	50-udev-default.rules	Stock eudev/package rule Finix ships via its udev module; LuinOS carries it explicitly in base/udev.luin (naming, modalias autoload, perms)
