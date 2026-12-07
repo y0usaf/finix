@@ -7,45 +7,58 @@
 }: let
   inherit ((import ../../hosts/shared.nix {inherit lib;}).bolo) model vocabulary;
   useCuda = config.hardware.nvidia.enable;
+  engine = "tstt";
+
+  fluid = {
+    engine = "sherpa-onnx-transducer";
+    url = "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-onnx/resolve/main";
+    layout = {
+      encoder = "encoder-model.onnx";
+      decoder = "decoder.onnx";
+      joiner = "joiner.onnx";
+      tokens = "vocab.txt";
+    };
+    hashes = {
+      "encoder-model.onnx" = "sha256-YGMe+Msd8H7+bhmYtWrA+y/ahwWF/vz0lIrOa782G4k=";
+      "encoder-model.onnx.data" = "sha256-w1C/NgZcOwdkKdHdRYyGlS1a7UnYz7ptqAOUS8YM9Y4=";
+      "decoder.onnx" = "sha256-G6tePF+9ulCal55t8gkK4xCCn4vnLvpeJtxUEK2h5JQ=";
+      "decoder.onnx.data" = "sha256-Yyw8v1nT5S0vf03aO/jijARfejuz2+8PRFKbpjkm76o=";
+      "joiner.onnx" = "sha256-gE2WzIJcr4Kuu4DV4jX/wVva02qCIlASbia15xd9h8Y=";
+      "joiner.onnx.data" = "sha256-QITbAjwESChwyoqqqkp7ktLOfJ9t3Y12LSH7VVInH+Q=";
+      "vocab.txt" = "sha256-1YVEZ56kvGrFY9H1Ret9R0vWz6Rn8KbiwdwcfTfjw10=";
+    };
+  };
 
   backend =
-    if useCuda
+    if engine == "tstt"
+    then {
+      active = "fluid-speech-pro-tstt";
+      provider = "cpu";
+      threads = 8;
+      bolod = inputPackages.bolo.bolod-cpu;
+      extraModels = {};
+    }
+    else if useCuda
     then {
       active = "fluid-speech-pro";
       provider = "cuda";
+      threads = null;
       bolod = inputPackages.bolo.bolod.override {
         sherpa-onnx = sherpaOnnxGpu;
       };
-      extraModels.fluid-speech-pro = {
-        engine = "sherpa-onnx-transducer";
-        url = "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-onnx/resolve/main";
-        layout = {
-          encoder = "encoder-model.onnx";
-          decoder = "decoder.onnx";
-          joiner = "joiner.onnx";
-          tokens = "vocab.txt";
-        };
-        hashes = {
-          "encoder-model.onnx" = "sha256-YGMe+Msd8H7+bhmYtWrA+y/ahwWF/vz0lIrOa782G4k=";
-          "encoder-model.onnx.data" = "sha256-w1C/NgZcOwdkKdHdRYyGlS1a7UnYz7ptqAOUS8YM9Y4=";
-          "decoder.onnx" = "sha256-G6tePF+9ulCal55t8gkK4xCCn4vnLvpeJtxUEK2h5JQ=";
-          "decoder.onnx.data" = "sha256-Yyw8v1nT5S0vf03aO/jijARfejuz2+8PRFKbpjkm76o=";
-          "joiner.onnx" = "sha256-gE2WzIJcr4Kuu4DV4jX/wVva02qCIlASbia15xd9h8Y=";
-          "joiner.onnx.data" = "sha256-QITbAjwESChwyoqqqkp7ktLOfJ9t3Y12LSH7VVInH+Q=";
-          "vocab.txt" = "sha256-1YVEZ56kvGrFY9H1Ret9R0vWz6Rn8KbiwdwcfTfjw10=";
-        };
-      };
+      extraModels.fluid-speech-pro = fluid;
     }
     else {
       active = model.name;
       provider = "cpu";
+      threads = null;
       inherit (inputPackages.bolo) bolod;
       extraModels = {};
     };
 
   modelDirs =
     backend.extraModels
-    // {
+    // lib.optionalAttrs (engine != "tstt") {
       ${model.name} = {
         inherit (model) engine url hashes;
         layout = {
@@ -56,6 +69,17 @@
         };
       };
     };
+
+  tsttModel = pkgs.runCommand "fluid-speech-pro.q8.tstt" {} ''
+    ${lib.getExe inputPackages.bolo.tstt-convert} ${pkgs.linkFarm "bolo-model-fluid-speech-pro-onnx" (lib.mapAttrsToList (file: hash: {
+        name = file;
+        path = pkgs.fetchurl {
+          url = "${fluid.url}/${file}";
+          inherit hash;
+        };
+      })
+      fluid.hashes)} $out --quant q8
+  '';
 
   models =
     lib.mapAttrs (_: m:
@@ -80,8 +104,7 @@
 
   manifestFile = pkgs.writeText "bolo-manifest" (builtins.toJSON {
     version = 1;
-    inherit (backend) active provider;
-    threads = null;
+    inherit (backend) active provider threads;
     pipe_to = "{ printf 'keyup leftctrl rightctrl leftalt rightalt leftshift rightshift leftmeta rightmeta\\ntypedelay 1\\ntypehold 1\\ntype '; tr '\\n' ' '; } | dotool";
     models =
       lib.mapAttrsToList (name: m:
@@ -90,7 +113,12 @@
           inherit (m) engine;
         }
         // lib.genAttrs ["encoder" "decoder" "joiner" "tokens"] (part: "${modelDir name}/${m.layout.${part}}"))
-      models;
+      models
+      ++ lib.optional (engine == "tstt") {
+        name = "fluid-speech-pro-tstt";
+        engine = "tstt";
+        model = "${tsttModel}";
+      };
     vocabulary = lib.mapAttrsToList (word: aliases: {inherit word aliases;}) vocabulary;
     vocab_fuzzy = 0.85;
     turn = {
