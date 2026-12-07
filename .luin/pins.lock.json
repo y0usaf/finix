@@ -298,12 +298,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1795151362,
-      "narHash": "sha256-f7BC4Q62n2uaSKo+8aQHieRvcDe4L0BeicPXefq0mww=",
+      "lastModified": 1796674266,
+      "narHash": "sha256-ZMBNiIvpeOefrNdyYLbO5g8njQFx7IANJRSRqVO6wW0=",
       "pinType": "flake",
       "ref": "refs/heads/main",
-      "rev": "a28b8b3ad5cd6cdadb76d2e70b15875e9d5b9e2a",
-      "revCount": 43,
+      "rev": "ad5423996bd6f853713db94ae5ea171cc1109110",
+      "revCount": 44,
       "type": "git",
       "url": "ssh://git@github.com/y0usaf/bolo.git"
     },
