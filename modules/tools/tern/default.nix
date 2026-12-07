@@ -5,14 +5,14 @@
   generators,
   ...
 }: let
-  version = "0.9.41";
+  version = "0.9.44";
 
   wpewebkit = import ./_wpewebkit.nix {inherit pkgs;};
 
   src = pkgs.requireFile {
     name = "Tern-${version}-linux-x86_64.tar.gz";
     hashMode = "flat";
-    hash = "sha256-VNRFLkNDpRqSACQvo/TGJynJ7aDhto0lH1JyBI4kZcQ=";
+    hash = "sha256-4cxeL33med8l0cQVXZxkFBKBw6egJwjQ+5zBh8noKEc=";
     message = ''
       Tern ${version} is a closed-beta build behind a Stencil account. Sign in
       at https://stencil.so/tern, download Tern-${version}-linux-x86_64.tar.gz
