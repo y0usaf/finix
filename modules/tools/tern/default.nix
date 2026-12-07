@@ -380,6 +380,9 @@
       "plugins/chat-bubbles/plugin.toml" = ./config/plugins/chat-bubbles/plugin.toml;
       "plugins/chat-bubbles/window.luau" = ./config/plugins/chat-bubbles/window.luau;
       "plugins/chat-bubbles/chat.css" = ./config/plugins/chat-bubbles/chat.css;
+      "plugins/no-turn-usage/plugin.toml" = ./config/plugins/no-turn-usage/plugin.toml;
+      "plugins/no-turn-usage/window.luau" = ./config/plugins/no-turn-usage/window.luau;
+      "plugins/no-turn-usage/turn-usage.css" = ./config/plugins/no-turn-usage/turn-usage.css;
       "plugins/block-menu/plugin.toml" = ./config/plugins/block-menu/plugin.toml;
       "plugins/block-menu/window.luau" = generators.sourceFile "window.luau" (generators.luau.render (({
           PickItem,

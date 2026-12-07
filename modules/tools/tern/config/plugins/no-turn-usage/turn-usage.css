@@ -1,0 +1,6 @@
+[data-role='omp.turn.usage'] > .sf-text {
+	display: none;
+}
+[data-role='omp.turn.usage']:not(:has(> [data-role='omp.turn.copy'])) {
+	display: none;
+}

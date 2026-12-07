@@ -1,0 +1,7 @@
+schema = 1
+id = "no-turn-usage"
+name = "No Turn Usage"
+version = "0.1.0"
+description = "Hides the duration, tokens and cost line under omp replies, keeping its copy button."
+window = "window.luau"
+styles = ["turn-usage.css"]

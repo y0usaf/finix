@@ -211,6 +211,10 @@
       else
         printf '{"scrollback_lines":0}\n' > "$ephemeral/cfg/settings.json"
       fi
+      if [ -d "$HOME/.config/tern/plugins/no-turn-usage" ]; then
+        mkdir -p "$ephemeral/cfg/plugins"
+        cp -rL "$HOME/.config/tern/plugins/no-turn-usage" "$ephemeral/cfg/plugins/"
+      fi
       {
         printf '#!${pkgs.bash}/bin/bash\n'
         printf 'export OMP_ABLIT_EPHEMERAL_TERM=1\n'
