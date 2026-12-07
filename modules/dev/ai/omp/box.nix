@@ -702,7 +702,7 @@
     optchat = "${./optchat}";
     secrets = "${./secrets}";
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
-    "board.ts" = config.user.dev.ompBoard.extension;
+    board = builtins.dirOf config.user.dev.ompBoard.extension;
     "tools.ts" = "${./tools.ts}";
   };
   inBox = name: "${seedMount}/current/ext/${name}";
@@ -765,7 +765,7 @@
     "${inBox "heartbeat.ts"}"
     "${inBox "pi-donsetch"}"
     "${inBox "secrets"}/secrets.ts"
-    "${inBox "board.ts"}"
+    "${inBox "board"}/${builtins.baseNameOf config.user.dev.ompBoard.extension}"
     "${inBox "tools.ts"}"
     optchatExtension
   ];
