@@ -93,6 +93,27 @@
     EOF
       chmod +x "$out/bin/$cmd"
     done
+    # `tern new tab --end-on-success` ends the whole session the tab lands in,
+    # hanging up every bot in it; only `tern new session` scopes it safely.
+    cat > "$out/bin/tern" <<'EOF'
+    #!${pkgs.runtimeShell}
+    if [ "$1 $2" != "new session" ]; then
+      for arg in "$@"; do
+        [ "$arg" = -- ] && break
+        if [ "$arg" = --end-on-success ]; then
+          echo "refused: --end-on-success ends the whole Tern session and hangs up every bot in it; use tern new session NAME --end-on-success, or drop the flag" >&2
+          exit 2
+        fi
+      done
+    fi
+    IFS=:
+    for dir in $PATH; do
+      [ -x "$dir/tern" ] && ! [ "$dir/tern" -ef "$0" ] && exec "$dir/tern" "$@"
+    done
+    echo "tern: not found" >&2
+    exit 127
+    EOF
+    chmod +x "$out/bin/tern"
   '';
   persistentHome = "/persist/home/${userName}";
   ext = "${home}/.omp/agent/ext";
