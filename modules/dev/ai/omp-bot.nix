@@ -268,6 +268,7 @@ in {
             HOME = home;
             XDG_RUNTIME_DIR = config.user.runtimeDir;
             OMP_BOT_STATE = "${home}/.local/state/omp-bot";
+            PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin:${pkgs.sysklogd}/bin";
             OMP_BOARD_TOKEN_FILE = "${board.stateDir}/tokens/omp-bot-auto";
           };
           command = "${ompBotAuto}/bin/omp-bot-auto daemon";
