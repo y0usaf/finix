@@ -111,7 +111,7 @@
       "profile=\"${XDG_CACHE_HOME:-$HOME/.cache}/donsetch/ghost-profile\"\n"
       "/luin/profiles/system/bin/donsetch stop || true\n"
       "mkdir -p \"$profile\"\n"
-      "exec /luin/profiles/system/bin/ungoogled-chromium   --user-data-dir=\"$profile\"   --no-first-run   --no-default-browser-check   \"$@\"\n"))
+      "exec /luin/profiles/system/bin/chromium   --user-data-dir=\"$profile\"   --no-first-run   --no-default-browser-check   \"$@\"\n"))
       (etc-file "luinos/bin/paseo-server-start" 493
         ,(str
       "#!/bin/sh\n"

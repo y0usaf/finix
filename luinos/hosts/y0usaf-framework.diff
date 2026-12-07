@@ -200,3 +200,7 @@ packages	eudev	Device manager udevd/udevadm in /luin/profiles/system (Finix refe
 
 # --- LuinOS first-boot preflight (opus/luinos-preflight) ---
 services	home-parents	Returns root-created parents of persisted home paths (fresh @home from empty @home-blank) to the user before luin-home deploys
+services	luin-deploy	Finix's ~/luin home.luin deploy targets /nix/store generations; LuinOS deploys home via luin-home
+tmpfiles	/etc/fonts/fonts.conf	LuinOS links the stock fontconfig fonts.conf (Finix generates /etc/fonts through environment.etc)
+tmpfiles	/etc/fonts/conf.d	LuinOS links the stock fontconfig conf.d (Finix generates /etc/fonts through environment.etc)
+packages	fontconfig	fontconfig out (fontconfig-etc) is pinned beside -bin for its stock etc/fonts/fonts.conf and conf.d

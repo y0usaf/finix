@@ -91,7 +91,7 @@
           ("roots" "/home/y0usaf/dev/developing /home/y0usaf/dev/maintaining"))
         (section "core"
           ("editor" "nvim")
-          ("hooksPath" "/var/lib/luin/share/git-hooks"))
+          ("hooksPath" "/luin/profiles/system/share/git-hooks"))
         (section "init"
           ("defaultBranch" "main"))
         (section "pull"
@@ -312,12 +312,4 @@
 
     (user-service "ssh-agent" "y0usaf" 1001 100 "/home/y0usaf"
       "/bin/sh" "-c" "exec ssh-agent -D -a /run/user/1001/ssh-agent")
-    (after "ssh-agent" "xdg-runtime-dir")
-
-    (task-cmd "luin-deploy"
-      "if command -v luin >/dev/null 2>&1 && [ -d /home/y0usaf/.local/state/luin ]; then exec luin deploy /home/y0usaf/.local/state/luin /home/y0usaf; fi")
-    (cell-user "luin-deploy" 1001 100 "y0usaf" "")
-    (cell-env "luin-deploy" "HOME=/home/y0usaf")
-    (cell-env "luin-deploy" "USER=y0usaf")
-    (cell-env "luin-deploy" "PATH=/luin/profiles/system/bin:/run/wrappers/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
-    (after "luin-deploy" "persist-binds")))
+    (after "ssh-agent" "xdg-runtime-dir")))

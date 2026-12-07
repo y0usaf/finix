@@ -20,6 +20,7 @@
 (import "y0usaf-desktop-hw.luin")
 (import "y0usaf-desktop-apps.luin")
 (import "wireguard.luin")
+(import "y0usaf-desktop-manzil.luin")
 
 ; Desktop stack (core, session, theme, Tomoe compositor, desktop apps)
 (import "../desktop/core.luin")
@@ -47,7 +48,7 @@
 (defmacro _emit-y0usaf-desktop ()
   (let ((cfg (host-cfg-desktop)))
     (host-emit cfg
-      (list
+      (host-drop-home-paths (list
         (cons 'module (mod-base-os-for cfg))
         (cons 'module (mod-base-boot-for cfg))
         (cons 'module (mod-base-persistence-for cfg))
@@ -72,6 +73,11 @@
         (cons 'module (mod-omp-bot))
         (cons 'module (mod-omp-box))
         (cons 'module (mod-gaming-core))
-        (cons 'module (mod-gaming-titles))))))
+        (cons 'module (mod-gaming-titles))
+        (cons 'module
+          '((task-cmd "manzil-y0usaf" "install -d -m 0755 /var/lib/manzil && m=/luin/profiles/system/pkgs/manzil-manifest-y0usaf && s=/var/lib/manzil/luinos-manifest-y0usaf.json && setpriv --reuid=1001 --regid=100 --clear-groups env HOME=/home/y0usaf manzil \"$m\" \"$s\" && install -m 0644 \"$m\" \"$s\"")
+            (cell-env "manzil-y0usaf" "PATH=/luin/profiles/system/bin")
+            (after "manzil-y0usaf" "persist-binds" "home-parents"))))
+        (manzil-home-paths)))))
 
 (_emit-y0usaf-desktop)

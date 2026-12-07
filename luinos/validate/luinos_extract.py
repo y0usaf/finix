@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -370,6 +371,14 @@ def extract_luinos_host(host: str, bin_path: Path | None = None, data_check: boo
             packages = store_profiles["system"]
         else:
             packages = _parse_packages_catalog(_etc_text("luinos/packages-catalog.tsv"))
+        for p in store_profiles.get("system", []):
+            user = p["name"].removeprefix("manzil-manifest-")
+            if user == p["name"] or not Path(p["store_path"]).is_file():
+                continue
+            for f in json.loads(Path(p["store_path"]).read_text()).get("files", []):
+                home_tree.setdefault(f["target"].removeprefix(f"/home/{user}/"), {
+                    "kind": "symlink", "link_target": f.get("source") or "", "mode": "manzil", "sha256": None, "text": None,
+                })
 
         boot_conf = _parse_kv_conf(_etc_text("luinos/boot.conf"))
         kernel_params = [ln.strip() for ln in _etc_text("luinos/kernel.params").splitlines() if ln.strip()]

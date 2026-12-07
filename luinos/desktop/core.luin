@@ -259,19 +259,19 @@
 
     (user-service "pipewire" "y0usaf" 1001 100 "/home/y0usaf"
       "/bin/sh" "-c" "exec nice -n -20 /luin/profiles/system/bin/pipewire")
-    (cell-env "pipewire" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
+    (cell-env "pipewire" "LADSPA_PATH=/luin/profiles/system/lib/ladspa")
     (cell-group "pipewire" 17)
     (after "pipewire" "xdg-runtime-dir")
 
     (user-service "wireplumber" "y0usaf" 1001 100 "/home/y0usaf"
       "/etc/luinos/bin/wait-pipewire-sock" "/luin/profiles/system/bin/wireplumber")
-    (cell-env "wireplumber" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
+    (cell-env "wireplumber" "LADSPA_PATH=/luin/profiles/system/lib/ladspa")
     (cell-group "wireplumber" 17)
     (after "wireplumber" "xdg-runtime-dir" "persist-binds" "pipewire")
 
     (user-service "pipewire-pulse" "y0usaf" 1001 100 "/home/y0usaf"
       "/etc/luinos/bin/wait-pipewire-sock" "/luin/profiles/system/bin/pipewire-pulse")
-    (cell-env "pipewire-pulse" "LADSPA_PATH=/var/lib/luin/lib/ladspa")
+    (cell-env "pipewire-pulse" "LADSPA_PATH=/luin/profiles/system/lib/ladspa")
     (cell-group "pipewire-pulse" 17)
     (after "pipewire-pulse" "xdg-runtime-dir" "pipewire")
 
@@ -295,19 +295,19 @@
       (ini out
         (section "D-BUS Service"
           ("Name" "org.freedesktop.impl.portal.desktop.tomoe")
-          ("Exec" "/var/lib/luin/libexec/xdg-desktop-portal-tomoe"))))
+          ("Exec" "/luin/profiles/system/libexec/xdg-desktop-portal-tomoe"))))
 
     (etc-file-gen "dbus-1/services/org.freedesktop.impl.portal.desktop.gtk.service" 420
       (ini out
         (section "D-BUS Service"
           ("Name" "org.freedesktop.impl.portal.desktop.gtk")
-          ("Exec" "/var/lib/luin/libexec/xdg-desktop-portal-gtk"))))
+          ("Exec" "/luin/profiles/system/libexec/xdg-desktop-portal-gtk"))))
 
     (etc-file-gen "dbus-1/services/org.freedesktop.portal.Desktop.service" 420
       (ini out
         (section "D-BUS Service"
           ("Name" "org.freedesktop.portal.Desktop")
-          ("Exec" "/var/lib/luin/libexec/xdg-desktop-portal"))))
+          ("Exec" "/luin/profiles/system/libexec/xdg-desktop-portal"))))
 
     (home-file-gen ".local/share/xdg-desktop-portal/portals/gnome.portal" 420
       (ini out
@@ -324,7 +324,7 @@
           ("UseIn" (list "niri" "gtk")))))
 
     (user-service "xdg-desktop-portal" "y0usaf" 1001 100 "/home/y0usaf"
-      "/etc/luinos/bin/wait-session-bus" "/var/lib/luin/libexec/xdg-desktop-portal")
+      "/etc/luinos/bin/wait-session-bus" "/luin/profiles/system/libexec/xdg-desktop-portal")
     (cell-env "xdg-desktop-portal" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus")
     (cell-env "xdg-desktop-portal" "WAYLAND_DISPLAY=tomoe-0")
     (cell-env "xdg-desktop-portal" "XDG_CURRENT_DESKTOP=tomoe")
@@ -332,7 +332,7 @@
     (after "xdg-desktop-portal" "xdg-runtime-dir" "pipewire")
 
     (user-service "xdg-desktop-portal-gtk" "y0usaf" 1001 100 "/home/y0usaf"
-      "/etc/luinos/bin/wait-session-bus" "/var/lib/luin/libexec/xdg-desktop-portal-gtk")
+      "/etc/luinos/bin/wait-session-bus" "/luin/profiles/system/libexec/xdg-desktop-portal-gtk")
     (cell-env "xdg-desktop-portal-gtk" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/tomoe.tomoe-0.bus")
     (cell-env "xdg-desktop-portal-gtk" "WAYLAND_DISPLAY=tomoe-0")
     (cell-env "xdg-desktop-portal-gtk" "XDG_CURRENT_DESKTOP=tomoe")
@@ -342,6 +342,8 @@
     ;; Fontconfig: system local.conf + user ~/.config/fontconfig/fonts.conf
     ;; Exact 20-family allowlist + Nib default + 109 DPI rendering
     ;; -------------------------------------------------------------------------
+    (tmpfile-link "/etc/fonts/fonts.conf" "/luin/profiles/system/pkgs/fontconfig-etc/etc/fonts/fonts.conf")
+    (tmpfile-link "/etc/fonts/conf.d" "/luin/profiles/system/pkgs/fontconfig-etc/etc/fonts/conf.d")
     (etc-file-gen "fonts/local.conf" 420
       (xml out
         (decl)

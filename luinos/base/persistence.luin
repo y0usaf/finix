@@ -289,7 +289,7 @@
           (task-cmd ,(str "luin-home-log-" usr)
             ,(str "sleep 20; mkdir -p /persist/luinos; f=/persist/luinos/luin-home-$(date -u +%Y-%m-%dT%H-%M-%SZ).log; "
                   "/luin/profiles/system/bin/setpriv --reuid=" uid " --regid=" gid " --init-groups env HOME=/home/" usr " USER=" usr " "
-                  "/etc/luinit/world --apply-home /home/" usr "/.local/state/luin /home/" usr " > \"$f\" 2>&1; echo \"exit=$?\" >> \"$f\"; exit 0"))
+                  "/etc/luinit/world --apply-home /home/" usr "/.local/state/luinos-home /home/" usr " > \"$f\" 2>&1; echo \"exit=$?\" >> \"$f\"; exit 0"))
           (after ,(str "luin-home-log-" usr) "home-parents"))
         '())
       (if with-machine-id
@@ -297,7 +297,7 @@
           (after "persistent-machine-id" "tmpfiles-wrappers" "persist-binds"))
         '())
       (if with-omp-bot
-        `((task-cmd "omp-bot-persist-binds" ,(str "roster=\"/persist/home/" usr "/.local/state/omp-bot/bots.json\"; [ -r \"$roster\" ] && command -v jq >/dev/null 2>&1 || exit 0; jq -r \".[] | objects | .persist | arrays | .[] | strings\" \"$roster\" | while IFS= read -r p; do case \"$p\" in \"~/\"?*) rel=\"${p#~/}\" ;; /home/" usr "/?*) rel=\"${p#/home/" usr "/}\" ;; *) continue ;; esac; case \"/$rel/\" in */../*|*/./*|*//*) continue ;; esac; s=\"/persist/home/" usr "/$rel\"; d=\"/home/" usr "/$rel\"; mkdir -p \"$s\" \"$d\" && chown " uid ":" gid " \"$s\" \"$d\" 2>/dev/null || true; mountpoint -q \"$d\" 2>/dev/null || mount --bind \"$s\" \"$d\" || true; done"))
+        `((task-cmd "omp-bot-persist-binds" ,(str "roster=\"/persist/home/" usr "/.local/state/omp-bot/bots.json\"; [ -r \"$roster\" ] && command -v jq >/dev/null 2>&1 || exit 0; jq -r \".[] | objects | .persist | arrays | .[] | strings\" \"$roster\" | while IFS= read -r p; do case \"$p\" in \"~/\"?*) rel=\"${p#\"~/\"}\" ;; /home/" usr "/?*) rel=\"${p#/home/" usr "/}\" ;; *) continue ;; esac; case \"/$rel/\" in */../*|*/./*|*//*) continue ;; esac; s=\"/persist/home/" usr "/$rel\"; d=\"/home/" usr "/$rel\"; mkdir -p \"$s\" \"$d\" && chown " uid ":" gid " \"$s\" \"$d\" 2>/dev/null || true; mountpoint -q \"$d\" 2>/dev/null || mount --bind \"$s\" \"$d\" || true; done"))
           (after "omp-bot-persist-binds" "persist-binds"))
         '())
       (if with-btrbk

@@ -39,6 +39,16 @@
 (defmfn host-keep-tags (entries tags)
   (flatmap (fn (e) (if (and (list? e) (> (len e) 0) (host-has tags (car e))) (list e) (list))) entries))
 
+(defmfn host-drop-home-paths (entries paths)
+  (flatmap (fn (e)
+    (if (and (list? e) (> (len e) 0) (= (car e) 'module))
+      (list (cons 'module (host-drop-home-paths (cdr e) paths)))
+      (if (and (list? e) (>= (len e) 2)
+               (host-has '(home-file home-file-gen home-file-from home-copy home-copy-from home-copy-gen home-link home-tree symlink) (car e))
+               (host-has paths (nth e 1)))
+        (list)
+        (list e)))) entries))
+
 ; Standard /etc/os-release generator for any host
 (defmfn mod-host-os-release (hostname)
   `((etc-file "os-release" 420

@@ -218,7 +218,7 @@
         (suid-wrapper "sudoedit" "/luin/profiles/system/bin/sudoedit" "4511" 0 0)
         (suid-wrapper "umount" "/luin/profiles/system/bin/umount" "4511" 0 0)
         (suid-wrapper "unix_chkpwd" "/luin/profiles/system/pkgs/linux-pam/sbin/unix_chkpwd" "4511" 0 0))
-      `((home-user ,usr ,(str hm "/.local/state/luin") ,hm)
+      `((home-user ,usr ,(str hm "/.local/state/luinos-home") ,hm)
         (task-cmd "tmp-mode" "chmod 1777 /tmp"))
       (if with-desktop
         '((task-cmd "x11-socket-dir" "install -d -m 1777 /tmp/.X11-unix /tmp/.ICE-unix")

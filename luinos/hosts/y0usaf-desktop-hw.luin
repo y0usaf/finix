@@ -52,7 +52,8 @@
     ; Vulkan/EGL/GBM driver root: base/os.luin links /run/opengl-driver to
     ; /luin/profiles/system/pkgs/graphics-drivers; for this host that is the NVIDIA
     ; userspace (share/vulkan/icd.d/nvidia_icd.json, lib/gbm, glvnd vendor json).
-    (store-profile "system" "graphics-drivers=0cf8pz1kfhcnsc4017yjj410dhzkjd34-nvidia-x11-595.112.07")
+    (store-profile "system" "graphics-drivers=0cf8pz1kfhcnsc4017yjj410dhzkjd34-nvidia-x11-595.112.07"
+      "graphics-drivers-32bit=mx3gwqdj35sx0g7rsrvdgqhdgyhnv1lk-graphics-drivers-32bit")
 
     ; Host-specific modprobe options for NVIDIA, gpu_unlock, zenpower, and v4l2loopback
     (modprobe-conf "y0usaf-desktop-hw"
