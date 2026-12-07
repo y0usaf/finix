@@ -82,7 +82,7 @@
     exec ${omp}/bin/omp "$@"
   '';
   src = flakeInputs.omp-bot;
-  tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils pkgs.dtach];
+  tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils pkgs.dtach pkgs.procps];
   botGuards = pkgs.runCommand "omp-bot-guards" {} ''
     mkdir -p $out/bin
     for cmd in pkill killall; do
