@@ -34,6 +34,7 @@
       }
     '')
     boardIdentities;
+  rootBots = ["Lloyd"];
   boardTokens = pkgs.writeShellScript "omp-board-tokens" ''
     set -eu
     export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.jq]}
@@ -60,7 +61,10 @@
     roster=${lib.escapeShellArg "${home}/.local/state/omp-bot/bots.json"}
     if [ -r "$roster" ]; then
       jq -r '.[] | objects | select(.box != true) | .name | strings' "$roster" | while IFS= read -r hostbot; do
-        [ -n "$hostbot" ] && emit "$hostbot" 2
+        case " ${toString rootBots} " in
+        *" $hostbot "*) emit "$hostbot" 1 ;;
+        *) [ -n "$hostbot" ] && emit "$hostbot" 2 ;;
+        esac
       done
     fi
     jq -s '{bots: map(.bot), tokens: .}' "$entries" >"$state/tokens.json.tmp"
