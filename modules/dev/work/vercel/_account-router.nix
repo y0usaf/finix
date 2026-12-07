@@ -16,8 +16,8 @@
     sourceRoot = "package";
 
     postPatch = ''
-      cp ${../modules/dev/work/vercel/package.json} package.json
-      cp ${../locks/package-lock.json} package-lock.json
+      cp ${./package.json} package.json
+      cp ${./package-lock.json} package-lock.json
     '';
 
     npmDepsHash = "sha256-4TBcL7MbOq51n0DKHdOUgp4amf2ZAl7bMPErggHQL0c=";
@@ -36,7 +36,7 @@ in
     mkdir -p $out/bin
     cat > $out/bin/vercel <<EOF
     #!${pkgs.runtimeShell}
-    exec ${pkgs.python3}/bin/python3 ${pkgs.replaceVars ../modules/dev/work/vercel/wrapper.py {
+    exec ${pkgs.python3}/bin/python3 ${pkgs.replaceVars ./wrapper.py {
       vercel = package;
       inherit (pkgs) git;
       owners = builtins.toJSON {y0usaf = "personal";};

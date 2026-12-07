@@ -68,7 +68,7 @@ inputs: let
     nativeBuildInputs = [pkgs.makeWrapper];
     postBuild = ''
       wrapProgram $out/bin/omp \
-        --set-default PI_AGY_PATH ${import ../pkgs/agy.nix {inherit pkgs;}}/bin/agy \
+        --set-default PI_AGY_PATH ${import ./dev/ai/omp/_agy.nix {inherit pkgs;}}/bin/agy \
         --suffix PATH : ${lib.makeBinPath [pkgs.netcat]}
     '';
   };
@@ -179,7 +179,7 @@ inputs: let
         ++ modules;
     };
 
-  nixFiles = dirs: builtins.filter (f: lib.hasSuffix ".nix" (toString f)) (builtins.concatMap lib.filesystem.listFilesRecursive dirs);
+  nixFiles = builtins.concatMap (dir: builtins.filter (f: lib.hasSuffix ".nix" (toString f) && !lib.hasInfix "/_" (lib.removePrefix (toString dir) (toString f))) (lib.filesystem.listFilesRecursive dir));
   graphicalModules = nixFiles [
     ./core
     ./desktop

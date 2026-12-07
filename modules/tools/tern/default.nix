@@ -7,7 +7,7 @@
 }: let
   version = "0.9.41";
 
-  wpewebkit = import ../../../pkgs/wpewebkit.nix {inherit pkgs;};
+  wpewebkit = import ./_wpewebkit.nix {inherit pkgs;};
 
   src = pkgs.requireFile {
     name = "Tern-${version}-linux-x86_64.tar.gz";

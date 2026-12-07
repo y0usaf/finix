@@ -21,7 +21,7 @@
       };
 
       cargoLock = {
-        lockFile = ../../../locks/stremio-Cargo.lock;
+        lockFile = ./stremio-Cargo.lock;
         outputHashes = {
           "libmpv2-5.0.3" = "sha256-EhADLuOxJe2xYEXfwYRNSlFVuuV10TxqmwsG9oZPG3c=";
           "libmpv2-sys-4.0.1" = "sha256-EhADLuOxJe2xYEXfwYRNSlFVuuV10TxqmwsG9oZPG3c=";

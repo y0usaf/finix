@@ -353,8 +353,8 @@ in {
       pkgs.jdk17
       pkgs.gws
       pkgs.imagemagick
-      (import ../pkgs/agent-slack.nix {inherit pkgs;})
-      (import ../pkgs/vercel-account-router.nix {
+      (import ../../_agent-slack.nix {inherit pkgs;})
+      (import ../../../work/vercel/_account-router.nix {
         inherit pkgs;
         default = "work";
       })

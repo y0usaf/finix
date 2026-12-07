@@ -71,7 +71,7 @@ The main inputs are nixpkgs, finix, [manzil](https://github.com/y0usaf/manzil) (
 
 ## Config it reads
 
-The repo reads only Nix, `.luin/pins.lock.json`, and the npm and Cargo lockfiles in `locks/`, which `npm install` and `cargo update` rewrite in place.
+The repo reads only Nix, `.luin/pins.lock.json`, and the npm and Cargo lockfiles beside the modules that use them, which `npm install` and `cargo update` rewrite in place.
 
 | Variable | Read by | Effect |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ The repo reads only Nix, `.luin/pins.lock.json`, and the npm and Cargo lockfiles
 - `.luin/` holds the pinned inputs and loader; `default.nix` wires them into `modules/outputs.nix`, which builds every output with plain functions and lists each host's modules. `flake.nix` is a 1-line shim over `default.nix`.
 - Loading a module turns it on. Graphical hosts load every `.nix` file under `core`, `desktop`, `dev`, `gaming`, `shell`, `tools`, `user-services` and `hosts/common`; the server names its modules one by one.
 - `modules/hosts/<host>/` holds what is true of one machine: `hardware-config.nix` for hardware facts, `config.nix` for its choices. `modules/hosts/shared.nix` holds the mounts and firewall the hosts share.
-- `omp-box/` is the microVM that boxed omp agents run in.
+- Everything lives under `modules/`; the root holds only `default.nix`, the `flake.nix` shim and `.luin/`. A path under a loaded directory whose name starts with `_` is not loaded as a module: it holds a package, guest config or other file that a sibling module imports, such as `modules/dev/ai/omp/_box/`, the microVM that boxed omp agents run in.
 
 ## Conventions
 

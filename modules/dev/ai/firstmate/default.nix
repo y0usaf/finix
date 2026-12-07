@@ -95,7 +95,7 @@ in {
 
     (mkNodeTool {
       name = "gh-axi";
-      packageLock = ../../../../locks/gh-axi.package-lock.json;
+      packageLock = ./gh-axi.package-lock.json;
       version = "0.1.35";
       description = "GitHub CLI shaped for AI agents";
       srcHash = "sha256-9yWr5EfJkqPWzA2aYyWGcj7RzxbHlRpAvODHPgkD5q4=";
@@ -104,7 +104,7 @@ in {
 
     (mkNodeTool {
       name = "chrome-devtools-axi";
-      packageLock = ../../../../locks/chrome-devtools-axi.package-lock.json;
+      packageLock = ./chrome-devtools-axi.package-lock.json;
       version = "0.1.35";
       description = "Chrome DevTools Protocol driver for AI agents";
       srcHash = "sha256-XEwivpIae2OxEGblsXWR4NfNZ+ORf706tFz5X6qwpiw=";
@@ -113,7 +113,7 @@ in {
 
     (mkNodeTool {
       name = "tasks-axi";
-      packageLock = ../../../../locks/tasks-axi.package-lock.json;
+      packageLock = ./tasks-axi.package-lock.json;
       version = "0.2.5";
       description = "Task queue CLI for AI agents";
       srcHash = "sha256-Vv2AUAYDdK5eD4CLRoiLq3TZasO5Tn/8C6FKSt7QozA=";
@@ -122,7 +122,7 @@ in {
 
     (mkNodeTool {
       name = "quota-axi";
-      packageLock = ../../../../locks/quota-axi.package-lock.json;
+      packageLock = ./quota-axi.package-lock.json;
       version = "0.1.49";
       description = "Provider quota and spend reporter for AI agents";
       srcHash = "sha256-UpXNEYFuTgG4qFZcJuvg7SKuW5o3RA3jEjkmebyzyQM=";
@@ -131,7 +131,7 @@ in {
 
     (mkNodeTool {
       name = "lavish-axi";
-      packageLock = ../../../../locks/lavish-axi.package-lock.json;
+      packageLock = ./lavish-axi.package-lock.json;
       version = "0.1.76";
       description = "Local presentation server for agent-built review boards";
       srcHash = "sha256-LReeEz+tGwZpCEreR3TaA65eh6SCohWwZntMjP3KqVs=";

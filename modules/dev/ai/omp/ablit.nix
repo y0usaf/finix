@@ -117,7 +117,7 @@
   home = config.user.homeDirectory;
   dir = "${home}/${model.dir}";
   inklingUrl = "http://127.0.0.1:${toString inkling.port}";
-  inkling-ingine = import ../../../../pkgs/inkling-ingine.nix {inherit pkgs;};
+  inkling-ingine = import ./_inkling-ingine.nix {inherit pkgs;};
 
   helpAt = arg: usage: ''
     case "${arg}" in

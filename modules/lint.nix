@@ -264,7 +264,7 @@
       "modules/hosts/android-phone" = schema "droid" (lib.optionAttrSetToDocList droid.options);
       "modules/hosts/steam-frame" = "";
       "modules/hosts/shared.nix" = "";
-      "omp-box" = "";
+      "modules/dev/ai/omp/_box" = "";
       "modules/lint.nix" = "";
     };
   };

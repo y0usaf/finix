@@ -1030,7 +1030,7 @@
           nixpkgs.overlays = lib.mkForce [];
         }
         flakeInputs.microvm.nixosModules.microvm
-        ../../../../omp-box/guest.nix
+        ./_box/guest.nix
         {
           networking.nftables = {
             enable = true;
@@ -1118,7 +1118,7 @@
 
       mkdir -p ${state}/shares ${state}/grants ${state}/natives ${state}/auth ${state}/seed ${state}/meta ${home}/.omp/natives
       # The grants omp-box writes name the paths, and the guest needs the uid those paths' files belong to: that is
-      # how omp-shares maps a granted folder to the bot it was granted to (see omp-box/guest.nix). This is the
+      # how omp-shares maps a granted folder to the bot it was granted to (see _box/guest.nix). This is the
       # service's own uid, since the box runs as the host user.
       id -u >${state}/meta/host-uid
       # A browser's profile is the box user's folder on a share, but chromium runs as the bot, which reaches it
@@ -1160,7 +1160,7 @@
       # itself, so its modes have to be the owner's alone.
       chmod -R go-rwx ${state}/auth/logins
       # Each boxed bot's board token, which the guest installs in that bot's home at boot: the shared copy stays
-      # unreadable to every bot user, and root in the box hands it over (see omp-logins in omp-box/guest.nix).
+      # unreadable to every bot user, and root in the box hands it over (see omp-logins in _box/guest.nix).
       ${lib.concatMapStringsSep "\n" (bot: ''
           boardToken=${lib.escapeShellArg "${config.user.dev.ompBoard.stateDir}/tokens/${bot.name}"}
           if [ -r "$boardToken" ]; then
@@ -1297,7 +1297,7 @@
     port = 22422;
   };
 
-  pkg = pkgs.callPackage ../../../../omp-box {
+  pkg = pkgs.callPackage ./_box {
     inherit user;
     inherit shares;
     inherit (inputPackages.oh-my-pi) omp;
