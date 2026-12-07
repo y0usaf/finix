@@ -17,10 +17,7 @@
       ll = "lsd -l --color=always --group-dirs=first --icon=always";
       ls = "lsd -lA --color=always --group-dirs=first --icon=always";
       lt = "lsd -A --tree --color=always --group-dirs=first --icon=always";
-      grep = "rg --color auto";
       dir = "dir --color=auto";
-      egrep = "rg --color auto";
-      fgrep = "rg -F --color auto";
       adb = ''HOME="$XDG_DATA_HOME/android" adb'';
       pkgs = "nix-store --query --requisites /run/current-system | cut -d- -f2- | sort | uniq | rg -i";
       pkgcount = "nix-store --query --requisites /run/current-system | cut -d- -f2- | sort | uniq | wc -l";
@@ -43,6 +40,8 @@ in {
   };
 
   config = {
+    environment.variables.NIXPKGS_ALLOW_UNFREE = "1";
+
     environment.etc."profile.d/local-bin.sh".text = ''
       case ":$PATH:" in
         *":$HOME/.local/bin:"*) ;;
@@ -67,7 +66,7 @@ in {
           fi
           local pkg=$1
           shift
-          nix run "nixpkgs#$pkg" -- "$@"
+          nix run --impure "nixpkgs#$pkg" -- "$@"
         }
         export NPM_CONFIG_TMP="$XDG_RUNTIME_DIR"/npm
       '';
