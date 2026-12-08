@@ -24,6 +24,12 @@
     '';
   };
 
+  sessionBus = ''
+    if [ -z "''${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S ${config.user.runtimeDir}/tomoe.tomoe-0.bus ]; then
+      export DBUS_SESSION_BUS_ADDRESS=unix:path=${config.user.runtimeDir}/tomoe.tomoe-0.bus
+    fi
+  '';
+
   serveHelp = ''
     if [ "''${1:-}" = serve ]; then
       case "''${2:-}" in
@@ -55,7 +61,7 @@
     installPhase = ''
       runHook preInstall
       install -Dm755 tern $out/bin/tern
-      wrapProgram $out/bin/tern --prefix GIO_EXTRA_MODULES : ${pkgs.glib-networking}/lib/gio/modules --prefix PATH : ${lib.makeBinPath [pkgs.bubblewrap]} --run ${lib.escapeShellArg serveHelp}
+      wrapProgram $out/bin/tern --prefix GIO_EXTRA_MODULES : ${pkgs.glib-networking}/lib/gio/modules --prefix PATH : ${lib.makeBinPath [pkgs.bubblewrap]} --run ${lib.escapeShellArg sessionBus} --run ${lib.escapeShellArg serveHelp}
       runHook postInstall
     '';
 
