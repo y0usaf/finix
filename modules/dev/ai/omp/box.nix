@@ -11,6 +11,12 @@
   user = config.user.name;
   home = config.users.users.${user}.home;
   catalog = config.user.dev.modelCatalog;
+  cursor = let
+    c = config.user.dev.ompBoxCursor;
+    strays = lib.subtractLists (map (bot: bot.name) bots) c.bots;
+  in
+    lib.throwIf (strays != []) "user.dev.ompBoxCursor.bots names ${lib.concatStringsSep ", " strays}, not a bot in the box" c;
+  cursorOn = cursor.bots != [];
   prompts = config.user.dev.ompPrompts;
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
   shares = [];
@@ -212,6 +218,8 @@
       HOST,
       PORT,
       CREST,
+      ONLY,
+      ONLY_HOST,
       ACCOUNT,
       RESIDENCY,
       DROP,
@@ -245,6 +253,8 @@
       (assign CREST_AUTH (index (dot os "environ") (str "CREST_AUTH")))
       (assign HOST (call (dot os "environ.get") [(str "HOST") (str "127.0.0.1")]))
       (assign PORT (call int [(call (dot os "environ.get") [(str "PORT") (str "8899")])]))
+      (assign ONLY (call (dot os "environ.get") [(str "CREST_ONLY") (str "")]))
+      (assign ONLY_HOST (call (dot os "environ.get") [(str "CREST_HOST") (str "")]))
       (assign CREST (dict (rows [(pair (str "anthropic") (tuple [(str "api.anthropic.com") (str "")])) (pair (str "openai-codex") (tuple [(str "chatgpt.com") (str "/backend-api")]))])))
       (assign ACCOUNT (str "chatgpt-account-id"))
       (assign RESIDENCY (str "x-openai-internal-codex-residency"))
@@ -345,7 +355,11 @@
         params = [token];
         body = [
           (assign error (dict (rows [(pair (str "type") (str "rate_limit_error")) (pair (str "code") (str "rate_limit_exceeded")) (pair (str "message") (index token (str "error")))])))
-          (assign body (call (dot (call (dot json "dumps") [(dict [(pair (str "type") (str "error")) (pair (str "error") error)])]) "encode") []))
+          (assign body (call (dot json "dumps") [(dict [(pair (str "type") (str "error")) (pair (str "error") error)])]))
+          (if' ONLY [
+            (assign body (call (dot json "dumps") [(dict (rows [(pair (str "code") (str "resource_exhausted")) (pair (str "message") (index token (str "error")))]))]))
+          ])
+          (assign body (call (dot body "encode") []))
           (return [(call (dot (hang (strings (rows [(str "HTTP/1.1 429 Too Many Requests\\r\\n") (str "Content-Type: application/json\\r\\n") (str ["Retry-After: " (field (index token (sq "retry"))) "\\r\\n"]) (str ["Content-Length: " (field (call len [body])) "\\r\\nConnection: close\\r\\n\\r\\n"])]))) "encode") []) "+" body])
         ];
       }))
@@ -416,6 +430,9 @@
       }: {
         params = [path];
         body = [
+          (if' ONLY [
+            (return (commas [ONLY ONLY_HOST path]))
+          ])
           (for (commas [provider (tuple [host prefix])]) (call (dot CREST "items") []) [
             (assign mount (str ["/" (field provider)]))
             (if' [path "==" mount "or" (call (dot path "startswith") [(tuple [(str [(field mount) "/"]) (str [(field mount) "?"])])])] [
@@ -822,6 +839,9 @@
         openai-codex:
           baseUrl: ${gatewayUrl}/openai-codex
           apiKey: "!echo crest"
+        cursor:
+          baseUrl: http://${hostAddress}:${toString cursor.port}
+          apiKey: "!echo crest"
         ablit:
           baseUrl: http://10.0.2.2:${toString ablit.port}/v1
           apiKey: "!echo unused"
@@ -887,6 +907,7 @@
     });
     config = pkgs.writeText "config.yml" ''
       setupVersion: 2
+      disabledProviders: [cursor]
       startup:
         setupWizard: false
         checkUpdate: false
@@ -1427,6 +1448,22 @@ in {
         is refused at each port, because DevTools carries whatever that browser is signed in to.
       '';
     };
+    ompBoxCursor = {
+      bots = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+        description = ''
+          Boxed bots that run Cursor models. Their cursor provider reaches a gateway on the host that sends every
+          request to Cursor with auth-router's Cursor login; every other box user has the provider off and is refused
+          at its port.
+        '';
+      };
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 8898;
+        description = "Host loopback port of the Cursor gateway, reached from the box at 10.0.2.2.";
+      };
+    };
     ompBoxHostServices = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule {
         options.ports = lib.mkOption {
@@ -1443,8 +1480,8 @@ in {
       persist.directories = [".local/state/omp-box"];
       dev = {
         ompBoard.boxedBots = map (bot: bot.name) bots;
-        ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (_: {
-          ports = [config.user.dev.ompBoard.port];
+        ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (name: {
+          ports = [config.user.dev.ompBoard.port] ++ lib.optional (lib.elem name cursor.bots) cursor.port;
         });
       };
       files.".config/omp-bot/box.env".text = ''
@@ -1463,7 +1500,11 @@ in {
         unset OMP_BOT_EXTENSION
       '';
     };
-    finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"];
+    manzil.users.${user}.files = lib.genAttrs (map (name: ".local/state/omp-bot/bots/${name}/config.yml") cursor.bots) (_: {
+      generator = lib.mkDefault (lib.generators.toYAML {});
+      value.disabledProviders = [];
+    });
+    finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"] ++ lib.optional cursorOn "omp-box-proxy-cursor";
     environment.systemPackages = [pkg];
     system.build.ompBoxRunner = box.runner;
     system.build.ompBoxSelftest = selftest;
@@ -1545,6 +1586,22 @@ in {
         CREST_AUTH = "${inputPackages.auth-router.default}/bin/crest-auth";
         AUTH_ROUTER_SOCKET = "${config.user.runtimeDir}/auth-router-restricted.sock";
         HOME = home;
+      };
+      command = "${proxy}/bin/omp-gateway-proxy";
+    };
+    finit.services.omp-box-proxy-cursor = lib.mkIf cursorOn {
+      description = "omp gateway proxy to Cursor for ${lib.concatStringsSep ", " cursor.bots}";
+      inherit user;
+      reload-signal = "none";
+      respawn = true;
+      log = true;
+      environment = {
+        CREST_AUTH = "${inputPackages.auth-router.default}/bin/crest-auth";
+        AUTH_ROUTER_SOCKET = "${config.user.runtimeDir}/auth-router-restricted.sock";
+        HOME = home;
+        PORT = toString cursor.port;
+        CREST_ONLY = "cursor";
+        CREST_HOST = "api2.cursor.sh";
       };
       command = "${proxy}/bin/omp-gateway-proxy";
     };
