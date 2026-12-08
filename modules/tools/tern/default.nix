@@ -97,6 +97,10 @@
     postBuild = ''
       rm $out/bin/tern
       makeWrapper ${tern}/bin/tern $out/bin/tern --run ${lib.escapeShellArg sessionBus}
+      for f in $out/share/applications/*.desktop; do
+        substitute "$(readlink "$f")" "$f.new" --replace-fail ${tern}/bin/tern $out/bin/tern
+        mv "$f.new" "$f"
+      done
     '';
   };
 
