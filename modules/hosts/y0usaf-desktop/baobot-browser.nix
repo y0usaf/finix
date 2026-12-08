@@ -1,6 +1,5 @@
 {
   config,
-  flakeInputs,
   lib,
   pkgs,
   ...
@@ -95,6 +94,8 @@
 
   broker = pkgs.writers.writePython3Bin "baobot-chromium-broker" {} (builtins.readFile ./baobot-chromium-broker.py);
 in {
+  imports = [./_tomoe-special.nix];
+
   environment.systemPackages = [launcher];
 
   finix.persistence.homeServices = ["baobot-chromium"];
@@ -104,16 +105,14 @@ in {
 
     dev.ompBoxHostCdp.baobot.ports = [port devtoolsPort];
 
-    ui.tomoe.extraConfig =
-      builtins.readFile "${flakeInputs.tomoe}/examples/special.lisp"
-      + ''
-        (setf +special-bindings+ '(("t" :taobao :park nil)))
-        (define-extension "baobot-chromium" (:reads ()) (snapshot state event)
-          (declare (ignore snapshot event))
-          (values state
-                  (list (window-rule :baobot-chromium :app-id "${appId}" :properties '((:special . "taobao"))))
-                  nil))
-      '';
+    ui.tomoe.extraConfig = ''
+      (push '("t" :taobao :park nil) +special-bindings+)
+      (define-extension "baobot-chromium" (:reads ()) (snapshot state event)
+        (declare (ignore snapshot event))
+        (values state
+                (list (window-rule :baobot-chromium :app-id "${appId}" :properties '((:special . "taobao"))))
+                nil))
+    '';
 
     files = {
       ".local/state/omp-bot/bots/baobot/config.yml" = {

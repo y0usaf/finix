@@ -87,6 +87,8 @@
     pkgs.writers.writePython3Bin "cubot-chromium-broker" {}
     (builtins.replaceStrings ["BAOBOT_" "baobot-"] ["CUBOT_" "cubot-"] (builtins.readFile ./baobot-chromium-broker.py));
 in {
+  imports = [./_tomoe-special.nix];
+
   environment.systemPackages = [launcher];
 
   finix.persistence.homeServices = ["cubot-chromium"];
@@ -95,6 +97,15 @@ in {
     persist.directories = [".local/state/cubot-desktop"];
 
     dev.ompBoxHostCdp.CU-Bot.ports = [port devtoolsPort];
+
+    ui.tomoe.extraConfig = ''
+      (push '("c" :cubot :park nil) +special-bindings+)
+      (define-extension "cubot-chromium" (:reads ()) (snapshot state event)
+        (declare (ignore snapshot event))
+        (values state
+                (list (window-rule :cubot-chromium :app-id "${appId}" :properties '((:special . "cubot"))))
+                nil))
+    '';
 
     files.".local/state/omp-bot/bots/CU-Bot/config.yml" = {
       generator = lib.generators.toYAML {};
