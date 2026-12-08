@@ -1,0 +1,10 @@
+--- a/packages/ai/src/providers/cursor.ts
++++ b/packages/ai/src/providers/cursor.ts
+@@ -768,6 +768,7 @@
+ 		const transportMode =
+ 			timing?.transport ??
+ 			(options?.transport === "http1" ||
++			(options?.transport !== "http2" && (model.baseUrl ?? "").startsWith("http:")) ||
+ 			(options?.transport !== "http2" && http2Unavailable.get(model.baseUrl || CURSOR_API_URL))
+ 				? "http1"
+ 				: "http2");

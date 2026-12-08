@@ -4,7 +4,7 @@ inputs: let
   packagesFor = platform: builtins.mapAttrs (_: input: input.packages.${platform} or {}) inputs;
   rawInputPackages = packagesFor system;
   ompBuild = rawInputPackages.oh-my-pi.omp.overrideAttrs (old: {
-    patches = (old.patches or []) ++ [./dev/ai/omp/native-tail-queue-working.patch];
+    patches = (old.patches or []) ++ [./dev/ai/omp/native-tail-queue-working.patch ./dev/ai/omp/cursor-cleartext-http1.patch];
   });
   optchatZoomE2e = pkgs.runCommand "optchat-zoom-e2e" {nativeBuildInputs = [pkgs.bun];} ''
     HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
