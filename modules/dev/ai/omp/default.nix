@@ -408,7 +408,7 @@
         }: (fn credential [(typed provider string) (typed model string)] [
           (return (async ({next}: (arrow [] [
             (const next (await (call token [provider model])))
-            (if' (infix [(dot next "secret") "===" undefined]) (throw' (new Error [(infix [(dot next "error") "??" (tpl ["crest-auth json token " (sub provider) ": no credential"])])])))
+            (if' (infix [(dot next "secret") "===" undefined]) (throw' (new Error [(tpl ["usage_limit_reached: " (sub (infix [(dot next "error") "??" (tpl ["crest-auth json token " (sub provider) ": no credential"])]))])])))
             (return (ternary (infix [provider "===" (str "google-gemini-cli") "||" provider "===" (str "google-antigravity")]) (call (dot JSON "stringify") [(obj [(prop "token" (dot next "secret")) (prop "projectId" (dot next "project"))])]) (dot next "secret")))
           ]))))
         ]))
@@ -436,7 +436,7 @@
               (const next (await (call token [provider model])))
               (if' (infix [(dot next "secret") "===" undefined]) [
                 (return (new Response [
-                  (call (dot JSON "stringify") [(obj [(prop "type" (str "error")) (prop "error" (obj [(prop "type" (str "rate_limit_error")) (prop "code" (str "rate_limit_exceeded")) (prop "message" (dot next "error"))]))])])
+                  (call (dot JSON "stringify") [(obj [(prop "type" (str "error")) (prop "error" (obj [(prop "type" (str "rate_limit_error")) (prop "code" (str "usage_limit_reached")) (prop "message" (dot next "error"))]))])])
                   (obj [(prop "status" 429) (prop "headers" (obj [(prop (str "content-type") (str "application/json")) (prop (str "retry-after") (call String [(infix [(dot next "retry") "??" 60])]))]))])
                 ]))
               ])

@@ -359,7 +359,7 @@
       }: {
         params = [token];
         body = [
-          (assign error (dict (rows [(pair (str "type") (str "rate_limit_error")) (pair (str "code") (str "rate_limit_exceeded")) (pair (str "message") (index token (str "error")))])))
+          (assign error (dict (rows [(pair (str "type") (str "rate_limit_error")) (pair (str "code") (str "usage_limit_reached")) (pair (str "message") (index token (str "error")))])))
           (assign body (call (dot json "dumps") [(dict [(pair (str "type") (str "error")) (pair (str "error") error)])]))
           (if' ONLY [
             (assign body (call (dot json "dumps") [(dict (rows [(pair (str "code") (str "resource_exhausted")) (pair (str "message") (index token (str "error")))]))]))
