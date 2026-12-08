@@ -142,7 +142,7 @@
     },
     "oh-my-fx": {
       "type": "flake",
-      "url": "github:y0usaf/oh-my-fx/8ea7aa8df1c82c915b6ea1d918f10a945e79b01d"
+      "url": "github:y0usaf/oh-my-fx"
     },
     "oh-my-pi": {
       "type": "flake",
@@ -636,13 +636,13 @@
       "type": "github"
     },
     "oh-my-fx": {
-      "lastModified": 1792247867,
-      "narHash": "sha256-SSmyn8VUJzh4oys0R00fJ/maWlUDUP4UHZdv677K22M=",
-      "owner": "y0usaf",
+      "narHash": "sha256-AUD4InJJPyjGLfpSX2r7mNI0ChpcpAT9dLhTz+C7lU0=",
       "pinType": "flake",
+      "type": "github",
+      "rev": "ba5632deab25f1973c17c3d23113db42e74b5e0d",
       "repo": "oh-my-fx",
-      "rev": "8ea7aa8df1c82c915b6ea1d918f10a945e79b01d",
-      "type": "github"
+      "owner": "y0usaf",
+      "lastModified": 1796612205
     },
     "oh-my-pi": {
       "lastModified": 1796225736,

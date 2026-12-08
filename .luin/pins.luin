@@ -119,7 +119,7 @@
     (url "github:y0usaf/obs-twitch-tts")
   )
   (input oh-my-fx
-    (url "github:y0usaf/oh-my-fx/8ea7aa8df1c82c915b6ea1d918f10a945e79b01d")
+    (url "github:y0usaf/oh-my-fx")
     (exclude-follow nixpkgs)
   )
   (input oh-my-pi
