@@ -16,14 +16,6 @@
     (url "github:lambda-symbolics/autolith")
     (exclude-follow nixpkgs)
   )
-  (input pi-rs
-    (url "git+ssh://git@github.com/y0usaf/pi-rs.git?rev=720b70cfcee3f374c943d4f493e9116b4b80adc1")
-    (type fetch)
-  )
-  (input boar-rs
-    (url "git+ssh://git@github.com/y0usaf/boar-rs.git?rev=00902d9e90c0c7525f5e3b862d48a75fa2ba5184")
-    (follows (pi-rs "pi-rs"))
-  )
   (input bolo
     (url "git+ssh://git@github.com/y0usaf/bolo.git")
   )

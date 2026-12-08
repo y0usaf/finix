@@ -16,10 +16,6 @@
       "type": "flake",
       "url": "github:lambda-symbolics/autolith"
     },
-    "boar-rs": {
-      "type": "flake",
-      "url": "git+ssh://git@github.com/y0usaf/boar-rs.git?rev=00902d9e90c0c7525f5e3b862d48a75fa2ba5184"
-    },
     "bolo": {
       "type": "flake",
       "url": "git+ssh://git@github.com/y0usaf/bolo.git"
@@ -192,10 +188,6 @@
       "type": "fetch",
       "url": "github:y0usaf/pi-rlm"
     },
-    "pi-rs": {
-      "type": "fetch",
-      "url": "git+ssh://git@github.com/y0usaf/pi-rs.git?rev=720b70cfcee3f374c943d4f493e9116b4b80adc1"
-    },
     "rush": {
       "type": "flake",
       "url": "github:rockorager/rush"
@@ -279,20 +271,6 @@
       "type": "github",
       "pinType": "flake",
       "narHash": "sha256-LRxoyFHLWfcv5j3+nvcvTs1xKItQBDEvt2aLrfzEmkM="
-    },
-    "boar-rs": {
-      "url": "ssh://git@github.com/y0usaf/boar-rs.git",
-      "type": "git",
-      "revCount": 588,
-      "rev": "00902d9e90c0c7525f5e3b862d48a75fa2ba5184",
-      "ref": "refs/heads/main",
-      "pinType": "flake",
-      "narHash": "sha256-r82TR/TY12m3RcJ/Gr2a0R91GpXfBNOfXn6/DBHR5Xk=",
-      "lastModified": 1792849550,
-      "follows": {
-        "nixpkgs": ["nixpkgs"],
-        "pi-rs": ["pi-rs"]
-      }
     },
     "bolo": {
       "follows": {
@@ -787,16 +765,6 @@
       "repo": "pi-rlm",
       "rev": "f1332eb031b2ea7dcf33b384de63758d643b52c3",
       "type": "github"
-    },
-    "pi-rs": {
-      "narHash": "sha256-AvJ3sKswyiA4saseU21j9kqFFzucw9kclSDfmeof/4g=",
-      "url": "ssh://git@github.com/y0usaf/pi-rs.git",
-      "type": "git",
-      "revCount": 232,
-      "rev": "720b70cfcee3f374c943d4f493e9116b4b80adc1",
-      "ref": "refs/heads/main",
-      "pinType": "fetch",
-      "lastModified": 1792408282
     },
     "rush": {
       "follows": {
