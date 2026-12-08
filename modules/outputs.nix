@@ -17,7 +17,7 @@ inputs: let
       export HOME="$TMPDIR/home"
       export PYTHONDONTWRITEBYTECODE=1
       mkdir -p "$HOME"
-      cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_omp_bot_auto.py
+      cd ${inputs.omp-bot} && PYTHONPATH=tests python3 -m unittest -v tests/test_omp_bot_auto.py
       touch $out
     '';
   ompBotTernE2e =
