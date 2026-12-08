@@ -350,6 +350,29 @@ in {
         kernel_path: boot():/EFI/luinos/kernel
         cmdline: init=${inputPackages.luin.luinit-floor}/bin/luinit-floor luinit.world=${luinitWorld}/bin/luinit-world luinit.system=__LUINIT_SYSTEM__ ${lib.concatStringsSep " " config.boot.kernelParams}
         module_path: boot():/EFI/luinos/initrd
+
+      # LuinOS owns its own Limine menu (EFI/luinos/limine.conf: generations, rescue,
+      # back-to-Finix), written by ~/luin/luinos/install.sh. This static entry is the
+      # only thing Finix needs; LuinOS updates never require a Finix switch.
+      /LuinOS
+        protocol: efi
+        comment: LuinOS boot menu (EFI/luinos/limine.conf, managed by ~/luin/luinos/install.sh)
+        path: boot():/EFI/luinos/BOOTX64.EFI
+
+      # Legacy direct entries (pre-chainload). Remove once /LuinOS has booted.
+      /LuinOS Native (@luinos)
+        protocol: linux
+        comment: y0usaf-desktop pure Nix-free root (@luinos + @luin at /luin; Finix default untouched)
+        kernel_path: boot():/luinos/kernel
+        cmdline: init=/init luinit.world=/etc/luinit/world firmware_class.path=/run/booted-system/firmware luinos.emergency=1 nvidia-drm.modeset=1 nvidia-drm.fbdev=1 amd_pstate=active mitigations=off console=tty0 usbcore.autosuspend=-1 panic=30 oops=panic softlockup_panic=1 hung_task_panic=1 nvidia.NVreg_UsePageAttributeTable=1 nvidia.NVreg_EnableResizableBar=1 nvidia.NVreg_RegistryDwords=RmEnableAggressiveVblank=1 nvidia_modeset.disable_vrr_memclk_switch=1 nvidia.NVreg_TemporaryFilePath=/var/tmp gpu_unlock.targets=all quiet finit.status=off
+        module_path: boot():/luinos/initrd
+
+      /LuinOS Rescue (@luinos, minimal world)
+        protocol: linux
+        comment: getty + static IPv4 + sshd + root shell on tty9; NVIDIA blacklisted
+        kernel_path: boot():/luinos/kernel
+        cmdline: init=/init luinit.world=/etc/luinit/world-rescue luinit.rescue=1 firmware_class.path=/run/booted-system/firmware luinos.emergency=1 module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm,nouveau,gpu_unlock amd_pstate=active mitigations=off console=tty0 usbcore.autosuspend=-1 panic=30 quiet finit.status=off
+        module_path: boot():/luinos/initrd
     '';
 
     settings = {
