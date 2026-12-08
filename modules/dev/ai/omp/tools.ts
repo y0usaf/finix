@@ -81,6 +81,18 @@ function narrow(tools: unknown[], keepName: (name: string) => boolean): unknown[
 	return kept;
 }
 
+function unreference(messages: unknown, keep: (name: string) => boolean): unknown {
+	if (!Array.isArray(messages)) return messages;
+	return messages.flatMap(message => {
+		if (!isJson(message) || !Array.isArray(message.content)) return [message];
+		const content = message.content.filter(
+			block => !isJson(block) || (block.type !== "tool_addition" && block.type !== "tool_removal") || keep(toolName(block.tool) ?? ""),
+		);
+		if (content.length === message.content.length) return [message];
+		return content.length > 0 ? [{ ...message, content }] : [];
+	});
+}
+
 function hideTools(payload: unknown): unknown {
 	if (!isJson(payload)) return undefined;
 	const choice = toolName(payload.tool_choice);
@@ -90,7 +102,7 @@ function hideTools(payload: unknown): unknown {
 		return { ...container, tools: narrow(container.tools, keep) };
 	};
 	const top = visit(payload);
-	if (top) return top;
+	if (top) return Array.isArray(top.messages) ? { ...top, messages: unreference(top.messages, keep) } : top;
 	for (const key of ["config", "toolConfig"]) {
 		const nested = visit(payload[key]);
 		if (nested) return { ...payload, [key]: nested };
