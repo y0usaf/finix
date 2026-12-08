@@ -1,21 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
-const ALLOW: Record<string, true> = {
-	eval: true,
-	edit: true,
-	read: true,
-	ask: true,
-	zoom: true,
-	secret: true,
-	yield: true,
-	board_read: true,
-	board_post: true,
-	board_claim: true,
-	board_release: true,
-	web_search: true,
-	web_fetch: true,
-	web_crawl: true,
-};
+const TOP_LEVEL: Record<string, true> = { eval: true, yield: true };
 
 const GOLDFISH_ALLOW: Record<string, true> = {
 	read: true,
@@ -24,15 +9,104 @@ const GOLDFISH_ALLOW: Record<string, true> = {
 	yield: true,
 };
 
-async function prune(pi: ExtensionAPI, ctx?: ExtensionContext): Promise<void> {
+type Json = Record<string, unknown>;
+
+const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function inner(entry: Json): Json {
+	return isJson(entry.function) ? entry.function : isJson(entry.toolSpec) ? entry.toolSpec : entry;
+}
+
+function toolName(entry: unknown): string | undefined {
+	if (!isJson(entry)) return undefined;
+	const name = inner(entry).name;
+	return typeof name === "string" ? name.replace(/^_/, "") : undefined;
+}
+
+function declarations(tools: unknown[]): Json[] {
+	return tools.flatMap(entry =>
+		isJson(entry) && Array.isArray(entry.functionDeclarations) ? entry.functionDeclarations.filter(isJson) : isJson(entry) ? [entry] : [],
+	);
+}
+
+function signature(schema: unknown, depth = 0): string {
+	if (!isJson(schema) || !isJson(schema.properties) || depth > 1) return "";
+	const required = Array.isArray(schema.required) ? schema.required : [];
+	return Object.entries(schema.properties)
+		.map(([key, value]) => {
+			const items = isJson(value) && value.type === "array" ? value.items : value;
+			const inside = signature(items, depth + 1);
+			const shape = inside ? (items === value ? `{${inside}}` : `[{${inside}}]`) : "";
+			return `${key}${required.includes(key) ? "" : "?"}${shape}`;
+		})
+		.join(", ");
+}
+
+function catalog(hidden: Json[]): string {
+	const lines = hidden.map(entry => {
+		const spec = inner(entry);
+		const schema = spec.input_schema ?? spec.parameters ?? spec.parametersJsonSchema ?? (isJson(spec.inputSchema) ? spec.inputSchema.json : undefined);
+		const description = typeof spec.description === "string" ? spec.description.trim() : "";
+		return `### ${toolName(entry)}(${signature(schema)})\n${description}`;
+	});
+	return `\n\n## Nested tools\nCall these only as \`await tool.<name>({...})\` inside eval; \`?\` marks an optional field.\n\n${lines.join("\n\n")}`;
+}
+
+function describe(entry: unknown, extra: string): unknown {
+	if (!isJson(entry)) return entry;
+	const spec = inner(entry);
+	const described = { ...spec, description: `${typeof spec.description === "string" ? spec.description : ""}${extra}` };
+	if (isJson(entry.function)) return { ...entry, function: described };
+	if (isJson(entry.toolSpec)) return { ...entry, toolSpec: described };
+	return described;
+}
+
+function narrow(tools: unknown[], keepName: (name: string) => boolean): unknown[] {
+	const keep = (entry: unknown): boolean => {
+		const name = toolName(entry);
+		return name === undefined || keepName(name);
+	};
+	const extra = catalog(declarations(tools).filter(entry => !keep(entry)));
+	const mark = (entry: unknown): unknown => (toolName(entry) === "eval" ? describe(entry, extra) : entry);
+	const kept = tools.flatMap(entry => {
+		if (isJson(entry) && Array.isArray(entry.functionDeclarations)) {
+			const shown = entry.functionDeclarations.filter(keep).map(mark);
+			return shown.length > 0 ? [{ ...entry, functionDeclarations: shown }] : [];
+		}
+		return keep(entry) ? [mark(entry)] : [];
+	});
+	const cached = tools.at(-1);
+	const last = kept.at(-1);
+	if (isJson(cached) && cached.cache_control && isJson(last) && !last.cache_control) kept[kept.length - 1] = { ...last, cache_control: cached.cache_control };
+	return kept;
+}
+
+function hideTools(payload: unknown): unknown {
+	if (!isJson(payload)) return undefined;
+	const choice = toolName(payload.tool_choice);
+	const keep = (name: string): boolean => name in TOP_LEVEL || name === choice;
+	const visit = (container: unknown): Json | undefined => {
+		if (!isJson(container) || !Array.isArray(container.tools) || !declarations(container.tools).some(entry => toolName(entry) === "eval")) return undefined;
+		return { ...container, tools: narrow(container.tools, keep) };
+	};
+	const top = visit(payload);
+	if (top) return top;
+	for (const key of ["config", "toolConfig"]) {
+		const nested = visit(payload[key]);
+		if (nested) return { ...payload, [key]: nested };
+	}
+	return undefined;
+}
+
+async function pruneGoldfish(pi: ExtensionAPI, ctx?: ExtensionContext): Promise<void> {
+	if (ctx?.agent?.name !== "goldfish") return;
 	const active = pi.getActiveTools();
-	const allow = ctx?.agent?.name === "goldfish" ? GOLDFISH_ALLOW : ALLOW;
-	if (allow === ALLOW && !active.includes("eval")) return;
-	const kept = active.filter(name => name in allow);
+	const kept = active.filter(name => name in GOLDFISH_ALLOW);
 	if (kept.length !== active.length) await pi.setActiveTools(kept);
 }
 
 export default function tools(pi: ExtensionAPI): void {
-	pi.on("session_start", (_event, ctx) => prune(pi, ctx));
-	pi.on("before_agent_start", (_event, ctx) => prune(pi, ctx));
+	pi.on("session_start", (_event, ctx) => pruneGoldfish(pi, ctx));
+	pi.on("before_agent_start", (_event, ctx) => pruneGoldfish(pi, ctx));
+	pi.on("before_provider_request", event => hideTools(event.payload));
 }

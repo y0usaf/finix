@@ -585,6 +585,7 @@ in {
           exa.enabled = false;
           hideThinkingBlock = true;
           inlineToolDescriptors = "off";
+          tools.commands = false;
           mcp.evalNamespaces = true;
           recap.enabled = false;
           plan.enabled = false;

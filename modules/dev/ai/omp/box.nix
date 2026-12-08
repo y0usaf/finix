@@ -895,6 +895,8 @@
         hideToolActivity: true
       hideThinkingBlock: true
       inlineToolDescriptors: "off"
+      tools:
+        commands: false
       mcp:
         evalNamespaces: true
       recap:
