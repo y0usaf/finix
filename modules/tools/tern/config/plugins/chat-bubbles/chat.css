@@ -207,6 +207,9 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 :root:not(#carly) .sf-chat-reader :is(.sf-card[data-role='omp.user'], [data-role^='omp.assistant']) .sf-md > .md:last-child > :last-child {
 	margin-bottom: 0;
 }
+:root:not(#carly) .sf-chat-reader .md :not(pre) > code {
+	display: inline;
+}
 :root:not(#carly) .sf-chat-reader [data-role='omp.user.tools'] {
 	left: auto;
 	right: 0;
