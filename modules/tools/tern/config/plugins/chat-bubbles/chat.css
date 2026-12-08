@@ -223,6 +223,9 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.user']:hover [data-role='omp.user.tools'] {
 	opacity: 1;
 }
+:root.tn-phone:not(#carly) .sf-chat-reader .sf-card[data-role='omp.user'] {
+	margin-bottom: 19px;
+}
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.advisor'] {
 	position: relative;
 	display: grid;
