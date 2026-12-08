@@ -154,8 +154,8 @@
     surface_chat = "Reader";
     chat_width = "Standard";
     surface_md_colors = "Theme";
-    surface_fold_work = true;
-    surface_fold_thinking = true;
+    surface_fold_work = false;
+    surface_fold_thinking = false;
     surface_thought_lines = 1;
     new_tabs = "Home";
     agent_placement = "new_tab";

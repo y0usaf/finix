@@ -513,3 +513,30 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 :root:not(#carly) .sf-chat-reader [data-role='omp.editor']::before {
 	background: none !important;
 }
+
+:root:not(#carly) .sf-chat-reader.sf-thoughts-open [data-chat-part='thought'] > .sf-section-body > .sf-rail > .sf-step:only-child {
+	padding-left: var(--sf-step-pad);
+}
+:root:not(#carly) .sf-chat-reader.sf-thoughts-open [data-chat-part='thought'] > .sf-section-body > .sf-rail > .sf-step:only-child::after {
+	display: block;
+}
+:root:not(#carly) .sf-chat-reader.sf-thoughts-open > .sf-tool.sf-hidden + [data-chat-part='reply'] > [data-chat-part='thought']:first-child {
+	margin-top: calc(8px - var(--sf-reply-gap, 0px));
+}
+:root:not(#carly) .sf-chat-reader.sf-thoughts-open > [data-chat-part='reply']:has(> [data-chat-part='thought']:last-child):has(+ .sf-tool.sf-hidden ~ [data-chat-part='reply'] > [data-chat-part='thought']) > [data-chat-part='thought'] > .sf-section-body > .sf-rail > .sf-step:last-child::before {
+	height: calc(100% + 8px);
+}
+:root:not(#carly) .sf-chat-reader.sf-thoughts-open > [data-chat-part='reply']:has(> [data-chat-part='thought']:last-child):has(+ .sf-tool.sf-hidden ~ [data-chat-part='reply'] > [data-chat-part='thought']) > [data-chat-part='thought'] > .sf-section-body > .sf-rail > .sf-step-open::after {
+	left: calc(var(--sf-step-x) - 2.5px);
+	top: calc(var(--sf-step-mid) - 2.5px);
+	width: 5px;
+	height: 5px;
+	background: var(--t4);
+}
+:root:not(#carly) .sf-chat-reader.sf-thoughts-open > [data-chat-part='reply']:has(> [data-chat-part='thought']:last-child):has(+ .sf-tool.sf-hidden ~ [data-chat-part='reply'] > [data-chat-part='thought']) > [data-chat-part='thought'] > .sf-section-body > .sf-rail > .sf-step-open > .sf-step-head > .md > p {
+	margin-bottom: 0;
+	line-clamp: var(--sf-step-lines, 1);
+}
+:root:not(#carly) .sf-chat-reader.sf-thoughts-open > [data-chat-part='reply']:has(> [data-chat-part='thought']:last-child):has(+ .sf-tool.sf-hidden ~ [data-chat-part='reply'] > [data-chat-part='thought']) > [data-chat-part='thought'] > .sf-section-body > .sf-rail > .sf-step-open > .md {
+	display: none;
+}
