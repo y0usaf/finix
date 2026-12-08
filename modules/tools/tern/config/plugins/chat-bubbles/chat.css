@@ -368,7 +368,7 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	margin: 0 0 8px -8px;
 	padding: 0 14px 8px 22px;
 	border-radius: 0;
-	background: var(--carly-in);
+	background: var(--dock-ink, light-dark(#ffffff, #000000));
 	-stencil-shape: shape-union(
 		1.5px,
 		round-rect(8px 0 calc(100% - 8px) calc(100% - 8px) / 17px),
@@ -504,7 +504,7 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 }
 
 :root:not(#carly) .sf-chat-reader [data-role='omp.editor'] {
-	background: light-dark(#ffffff, #000000) !important;
+	background: var(--dock-ink, light-dark(#ffffff, #000000)) !important;
 	-webkit-backdrop-filter: none !important;
 	backdrop-filter: none !important;
 	-stencil-rim: none !important;

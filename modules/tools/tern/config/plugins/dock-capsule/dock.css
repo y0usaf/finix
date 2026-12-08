@@ -1,3 +1,6 @@
+:root:not(#dock) {
+	--dock-ink: light-dark(#ffffff, #000000);
+}
 html.lay-dock.tabs-v:not(.tabs-auto) {
 	--cc-col: min(720px, max(240px, calc(100vw - 448px)));
 	--cc-omp-w: min(720px, calc(100vw - 48px));
@@ -8,7 +11,6 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--cc-left-w: 132px;
 	--cc-right-w: 50px;
 	--cc-ease: cubic-bezier(0.22, 1, 0.36, 1);
-	--dock-ink: light-dark(#ffffff, #000000);
 	--dock-fg: light-dark(#1d1d1f, #f5f5f7);
 	--dock-rim: none;
 	--dock-shadow: none;
@@ -269,6 +271,16 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	backdrop-filter: none !important;
 	-stencil-rim: none !important;
 	box-shadow: var(--dock-shadow) !important;
+}
+#banners .tn-bn-card {
+	min-height: 44px;
+	padding: 5px 18px 5px 6px;
+	border-radius: 22px;
+	background-color: var(--dock-ink);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	-stencil-rim: none;
+	box-shadow: var(--dock-shadow);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.line"] {
 	margin: 0 !important;
