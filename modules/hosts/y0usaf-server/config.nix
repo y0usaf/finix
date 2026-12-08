@@ -100,7 +100,11 @@ in {
       enable = true;
       ttys = ["tty1" "ttyS0"];
     };
-    nix-daemon.settings.trusted-public-keys = ["cache:lPd94Ltnv0ZYpkoK5UtQi/VrGkEtHRT7Af6jUzy3PLA="];
+    nix-daemon.settings = {
+      trusted-public-keys = ["cache:lPd94Ltnv0ZYpkoK5UtQi/VrGkEtHRT7Af6jUzy3PLA="];
+      min-free = 20 * 1024 * 1024 * 1024;
+      max-free = 60 * 1024 * 1024 * 1024;
+    };
     openssh.settings.Port = [2200];
     nftables = {
       enable = true;
@@ -180,6 +184,10 @@ in {
 
   providers.scheduler = {
     backend = "cron";
+    tasks.nix-gc = {
+      interval = "daily";
+      command = "${pkgs.nix}/bin/nix-env -p /nix/var/nix/profiles/system --delete-generations +2 && ${pkgs.nix}/bin/nix-store --gc";
+    };
     tasks.btrbk-snapshots = {
       interval = "daily";
       command = "${lib.getExe pkgs.btrbk} -q -c ${pkgs.writeText "btrbk.conf" ''

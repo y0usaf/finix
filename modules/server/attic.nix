@@ -62,8 +62,8 @@
         max-size = 4194304
 
         [garbage-collection]
-        interval = "12 hours"
-        default-retention-period = "14 days"
+        interval = "1 hour"
+        default-retention-period = "7 days"
       ''}
     '';
     path = [pkgs.coreutils];
