@@ -17,7 +17,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
 	padding: 6px;
 	border-radius: 22px;
 	overflow: hidden;
-	color-scheme: dark;
+	color-scheme: inherit;
 	--ink: var(--dock-fg);
 	--ink2: rgb(from var(--dock-fg) r g b / 66%);
 	--ink3: rgb(from var(--dock-fg) r g b / 44%);

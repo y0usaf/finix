@@ -502,3 +502,14 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 		transform: scale(1.12);
 	}
 }
+
+:root:not(#carly) .sf-chat-reader [data-role='omp.editor'] {
+	background: light-dark(#ffffff, #000000) !important;
+	-webkit-backdrop-filter: none !important;
+	backdrop-filter: none !important;
+	-stencil-rim: none !important;
+	box-shadow: none !important;
+}
+:root:not(#carly) .sf-chat-reader [data-role='omp.editor']::before {
+	background: none !important;
+}

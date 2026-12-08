@@ -8,6 +8,10 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--cc-left-w: 132px;
 	--cc-right-w: 50px;
 	--cc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--dock-ink: light-dark(#ffffff, #000000);
+	--dock-fg: light-dark(#1d1d1f, #f5f5f7);
+	--dock-rim: none;
+	--dock-shadow: none;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) body {
 	background: var(--panel) !important;
@@ -217,7 +221,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar {
 	display: flex !important;
 	align-items: center;
 	overflow: hidden;
-	color-scheme: dark;
+	color-scheme: inherit;
 	--ink: var(--dock-fg);
 	--t1: var(--dock-fg);
 	--t2: rgb(from var(--dock-fg) r g b / 78%);
@@ -267,7 +271,11 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
-	box-shadow: 0 1px 4px rgb(0 0 0 / 5%);
+	background: var(--dock-ink) !important;
+	-webkit-backdrop-filter: none !important;
+	backdrop-filter: none !important;
+	-stencil-rim: none !important;
+	box-shadow: var(--dock-shadow) !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.line"] {
 	margin: 0 !important;
@@ -293,7 +301,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	overflow: hidden;
 	z-index: 10 !important;
 	pointer-events: none;
-	color-scheme: dark;
+	color-scheme: inherit;
 	--ink: var(--dock-fg);
 	--t1: var(--dock-fg);
 	--t2: rgb(from var(--dock-fg) r g b / 78%);
@@ -378,7 +386,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	align-items: center;
 	justify-content: center;
 	pointer-events: auto;
-	color-scheme: dark;
+	color-scheme: inherit;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-track,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-total {
@@ -490,7 +498,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not
 	max-width: 640px !important;
 	height: min(440px, calc(100% - 96px), var(--pk-fit, 440px)) !important;
 	border-radius: 22px !important;
-	color-scheme: dark;
+	color-scheme: inherit;
 	--dock-anchor: 50%;
 	--dock-control-width: 140px;
 	--ink: var(--dock-fg);
@@ -546,4 +554,8 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not
 	html.lay-dock.tabs-v:not(.tabs-auto) {
 		--cc-col: min(720px, calc(100vw - 32px));
 	}
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-in {
+	color-scheme: inherit;
 }
