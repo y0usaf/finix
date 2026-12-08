@@ -34,7 +34,7 @@
   };
 
   services.nix-daemon.settings = {
-    substituters = ["http://127.0.0.1:8787/cache"];
+    substituters = ["http://127.0.0.1:8787/cache" "http://127.0.0.1:8787/pinned"];
     connect-timeout = 5;
   };
 

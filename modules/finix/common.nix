@@ -101,7 +101,10 @@ in {
       };
       nix-daemon = {
         enable = true;
-        settings.trusted-users = lib.mkForce ["root" user];
+        settings = {
+          trusted-users = lib.mkForce ["root" user];
+          keep-outputs = true;
+        };
       };
     };
 

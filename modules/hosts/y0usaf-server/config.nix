@@ -101,7 +101,7 @@ in {
       ttys = ["tty1" "ttyS0"];
     };
     nix-daemon.settings = {
-      trusted-public-keys = ["cache:lPd94Ltnv0ZYpkoK5UtQi/VrGkEtHRT7Af6jUzy3PLA="];
+      trusted-public-keys = ["cache:lPd94Ltnv0ZYpkoK5UtQi/VrGkEtHRT7Af6jUzy3PLA=" "pinned:16+PDZvooiD7/7Fnfm4LiekV7x4B3438OVCE4afMaiU="];
       min-free = 20 * 1024 * 1024 * 1024;
       max-free = 60 * 1024 * 1024 * 1024;
     };

@@ -16,9 +16,10 @@
     message = ''
       Tern ${version} is a closed-beta build behind a Stencil account. Sign in
       at https://stencil.so/tern, download Tern-${version}-linux-x86_64.tar.gz
-      from the browser session that is signed in, then:
+      from the browser session that is signed in, then add it to the store and
+      to the attic cache that never expires, so every host can fetch it:
 
-        nix-store --add-fixed sha256 Tern-${version}-linux-x86_64.tar.gz
+        attic push pinned "$(nix-store --add-fixed sha256 Tern-${version}-linux-x86_64.tar.gz)"
 
       A new build needs the version and the hash above.
     '';
@@ -61,7 +62,7 @@
     installPhase = ''
       runHook preInstall
       install -Dm755 tern $out/bin/tern
-      wrapProgram $out/bin/tern --prefix GIO_EXTRA_MODULES : ${pkgs.glib-networking}/lib/gio/modules --prefix PATH : ${lib.makeBinPath [pkgs.bubblewrap]} --run ${lib.escapeShellArg sessionBus} --run ${lib.escapeShellArg serveHelp}
+      wrapProgram $out/bin/tern --prefix GIO_EXTRA_MODULES : ${pkgs.glib-networking}/lib/gio/modules --prefix PATH : ${lib.makeBinPath [pkgs.bubblewrap]} --run ${lib.escapeShellArg serveHelp}
       runHook postInstall
     '';
 
@@ -92,6 +93,11 @@
   package = pkgs.symlinkJoin {
     name = "tern-${version}";
     paths = [tern registration];
+    nativeBuildInputs = [pkgs.makeWrapper];
+    postBuild = ''
+      rm $out/bin/tern
+      makeWrapper ${tern}/bin/tern $out/bin/tern --run ${lib.escapeShellArg sessionBus}
+    '';
   };
 
   cmusTsp = pkgs.writeScriptBin "cmus-tsp" ''

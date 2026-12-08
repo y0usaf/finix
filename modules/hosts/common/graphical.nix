@@ -50,8 +50,8 @@
     openssh.settings.Port = [2222];
     nix-daemon.settings = {
       experimental-features = ["nix-command" "flakes"];
-      substituters = ["http://192.168.2.66:8787/cache"];
-      trusted-public-keys = ["cache:lPd94Ltnv0ZYpkoK5UtQi/VrGkEtHRT7Af6jUzy3PLA="];
+      substituters = ["http://192.168.2.66:8787/cache" "http://192.168.2.66:8787/pinned"];
+      trusted-public-keys = ["cache:lPd94Ltnv0ZYpkoK5UtQi/VrGkEtHRT7Af6jUzy3PLA=" "pinned:16+PDZvooiD7/7Fnfm4LiekV7x4B3438OVCE4afMaiU="];
       connect-timeout = 5;
       fallback = true;
       download-attempts = 1;
