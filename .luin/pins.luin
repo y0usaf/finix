@@ -68,7 +68,7 @@
     (url "git+ssh://git@github.com/y0usaf/leverage-linux.git")
   )
   (input linear-cli
-    (url "github:y0usaf/linear-cli/nix-flake")
+    (url "github:schpet/linear-cli")
   )
   (input luin
     (url "git+ssh://git@github.com/y0usaf/luin.git")

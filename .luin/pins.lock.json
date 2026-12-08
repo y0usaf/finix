@@ -78,7 +78,7 @@
     },
     "linear-cli": {
       "type": "flake",
-      "url": "github:y0usaf/linear-cli/nix-flake"
+      "url": "github:schpet/linear-cli"
     },
     "luin": {
       "type": "flake",
@@ -449,16 +449,16 @@
       "url": "ssh://git@github.com/y0usaf/leverage-linux.git"
     },
     "linear-cli": {
+      "lastModified": 1796313327,
+      "owner": "schpet",
+      "repo": "linear-cli",
+      "rev": "c8d98b7b0189458644c7f624dfd4a081e3e3ec68",
+      "type": "github",
+      "pinType": "flake",
+      "narHash": "sha256-OIN6UcyC5odlrQBIz22UXpcoLQuTDSCal0M0b1VybF8=",
       "follows": {
         "nixpkgs": ["nixpkgs"]
-      },
-      "lastModified": 1793123024,
-      "narHash": "sha256-xxOo4871RCLPmWhkvKslw+dsp8ymDqseU0Ga+3mCh6s=",
-      "owner": "y0usaf",
-      "pinType": "flake",
-      "repo": "linear-cli",
-      "rev": "720377fee348b761c22152ecb00b47bb7ce7c2c2",
-      "type": "github"
+      }
     },
     "luin": {
       "follows": {
