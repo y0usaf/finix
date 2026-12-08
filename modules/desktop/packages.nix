@@ -15,6 +15,5 @@
     pkgs.ffmpeg
     pkgs.vlc
     pkgs.imv
-    inputPackages.emeraldian.default
   ];
 }

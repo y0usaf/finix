@@ -56,10 +56,6 @@
       "type": "flake",
       "url": "github:y0usaf/ekko"
     },
-    "emeraldian": {
-      "type": "flake",
-      "url": "github:y0usaf/emeraldian/4557d20ce664a12dec7d5acf3d76a467cf4972a4"
-    },
     "finix": {
       "type": "flake",
       "url": "github:finix-community/finix"
@@ -392,15 +388,6 @@
       "pinType": "flake",
       "repo": "ekko",
       "rev": "0271b712807f1378e005618da8493a83c041f873",
-      "type": "github"
-    },
-    "emeraldian": {
-      "lastModified": 1789013974,
-      "narHash": "sha256-M7YM08p46Rb9PtzyBPNo8Ryx62WrNUYv1h5sGFa0V44=",
-      "owner": "y0usaf",
-      "pinType": "flake",
-      "repo": "emeraldian",
-      "rev": "4557d20ce664a12dec7d5acf3d76a467cf4972a4",
       "type": "github"
     },
     "finix": {

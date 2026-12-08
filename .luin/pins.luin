@@ -51,10 +51,6 @@
   (input ekko
     (url "github:y0usaf/ekko")
   )
-  (input emeraldian
-    (url "github:y0usaf/emeraldian/4557d20ce664a12dec7d5acf3d76a467cf4972a4")
-    (exclude-follow nixpkgs)
-  )
   (input finix
     (url "github:finix-community/finix")
   )

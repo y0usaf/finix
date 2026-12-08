@@ -245,7 +245,6 @@
         "oh-my-fx"
         "oh-my-pi"
         "autolith"
-        "emeraldian"
         "tomoe"
         "tomoe-stable"
         "mado"
