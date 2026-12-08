@@ -178,6 +178,11 @@
   ompBot = pkgs.writeShellScriptBin "omp-bot" ''
     PATH=${botGuards}/bin:${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/omp-bot "$@"
   '';
+  ternPlugin = pkgs.runCommand "omp-bot-tern" {} ''
+    mkdir -p $out/bin
+    cp -r ${src}/tern ${src}/bots.json $out/
+    ln -s ${ompBot}/bin/omp-bot ${command "omp-bot-remove"}/bin/omp-bot-remove ${command "omp-bot-avatar"}/bin/omp-bot-avatar $out/bin/
+  '';
   ompBotHelper = pkgs.writeShellScriptBin "omp-bot-helper" ''
     : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
     export OMP_HELPER_BIN
@@ -344,7 +349,7 @@ in {
         '';
       }
       // lib.optionalAttrs (config.user.tools.tern.plugins.enable or true) {
-        ".config/tern/plugins/omp-bot.path".text = "${src}/tern\n";
+        ".config/tern/plugins/omp-bot.path".text = "${ternPlugin}/tern\n";
       };
   };
 }
