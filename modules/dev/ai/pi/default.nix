@@ -14,7 +14,7 @@
   taskModel = opus;
   tinyModel = "vercel-ai-gateway/deepseek/deepseek-v4-flash";
   sol = "openai-codex/gpt-6.2-sol:high";
-  fallbacks = [sol];
+  fallbacks = ["cursor/gemini-4-neon:high" sol];
 in {
   options.user.dev.modelCatalog = lib.mkOption {
     type = lib.types.attrsOf lib.types.anything;
