@@ -20,6 +20,17 @@ inputs: let
       cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_omp_bot_auto.py
       touch $out
     '';
+  ompBotTernE2e =
+    pkgs.runCommand "omp-bot-tern-e2e" {
+      nativeBuildInputs = [pkgs.python3 pkgs.bash pkgs.coreutils hosts.y0usaf-desktop.config.system.build.tern];
+    } ''
+      export HOME="$TMPDIR/home"
+      export PYTHONDONTWRITEBYTECODE=1
+      export VK_ICD_FILENAMES=${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json
+      mkdir -p "$HOME"
+      cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_tern_phone_reload.py
+      touch $out
+    '';
   ompExtensionsSmoke = let
     marker = ''echo "Compiling OMP"'';
     parts = lib.splitString marker ompBuild.buildPhase;
@@ -398,6 +409,7 @@ in {
       strictix = lint.check;
       optchat-zoom-e2e = optchatZoomE2e;
       omp-bot-auto-e2e = ompBotAutoE2e;
+      omp-bot-tern-e2e = ompBotTernE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
     };
 

@@ -836,6 +836,7 @@ in {
 
   config = {
     environment.variables.GIO_EXTRA_MODULES = lib.mkDefault "${pkgs.glib-networking}/lib/gio/modules";
+    system.build.tern = package;
 
     user.persist.directories = [
       ".config/tern"
