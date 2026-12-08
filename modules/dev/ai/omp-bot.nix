@@ -190,31 +190,31 @@
     [ -n "''${OMP_BOT_LOGIN_ENV-}" ] || exec env OMP_BOT_LOGIN_ENV=1 /bin/sh -lc 'exec "$0" "$@"' "$0" "$@"
     PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/omp-bot-serve "$@"
   '';
-  served = config.user.dev.ompBot.served;
+  inherit (config.user.dev.ompBot) served;
   servedService = name: "omp-bot-${name}";
   servedServices = lib.listToAttrs (map (name:
-    lib.nameValuePair (servedService name) {
-      description = "omp bot ${name}, served for omp-bot ${name} to attach to";
-      user = userName;
-      group = "users";
-      reload-signal = "none";
-      respawn = true;
-      log = true;
-      conditions = [
-        config.user.runtimeDirReady
-        "task/omp-board-tokens/success"
-      ];
-      environment = {
-        HOME = home;
-        USER = userName;
-        LOGNAME = userName;
-        XDG_RUNTIME_DIR = config.user.runtimeDir;
-        TERM = "xterm-256color";
-        PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
-      };
-      command = "/run/current-system/sw/bin/omp-bot-serve ${name}";
-    })
-  served);
+      lib.nameValuePair (servedService name) {
+        description = "omp bot ${name}, served for omp-bot ${name} to attach to";
+        user = userName;
+        group = "users";
+        reload-signal = "none";
+        respawn = true;
+        log = true;
+        conditions = [
+          config.user.runtimeDirReady
+          "task/omp-board-tokens/success"
+        ];
+        environment = {
+          HOME = home;
+          USER = userName;
+          LOGNAME = userName;
+          XDG_RUNTIME_DIR = config.user.runtimeDir;
+          TERM = "xterm-256color";
+          PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
+        };
+        command = "/run/current-system/sw/bin/omp-bot-serve ${name}";
+      })
+    served);
   ompBotBoxExec = command "omp-bot-box-exec";
   ompBoard = command "omp-board";
   ompBoardd = command "omp-boardd";

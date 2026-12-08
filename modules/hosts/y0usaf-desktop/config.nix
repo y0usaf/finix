@@ -16,8 +16,6 @@ in {
 
   environment.systemPackages = [pkgs.btrbk];
 
-  user.dev.ompBot.served = ["Robert" "CU-Bot"];
-
   finit = {
     tmpfiles.rules = ["d /btrfs/_snapshots 0755 root root"];
     cgroups = {
@@ -136,6 +134,8 @@ in {
   networking.staticFallback.address = "192.168.2.28/24";
 
   user = {
+    dev.ompBot.served = ["Robert" "CU-Bot"];
+
     appearance = {
       termFontSize = 16;
       hyprcursorSize = 36;
