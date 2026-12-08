@@ -5,7 +5,6 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--cc-col: min(720px, max(240px, calc(100vw - 448px)));
 	--cc-omp-w: min(720px, calc(100vw - 48px));
 	--cc-shell-w: min(440px, calc(100vw - 48px));
-	--cc-joined-w: min(440px, calc(100vw - 48px));
 	--cc-dock-h: 44px;
 	--cc-dock-bottom: 12px;
 	--cc-left-w: 132px;
@@ -83,7 +82,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ nav#tabbar:not(.tn-joi
 	width: var(--cc-omp-w);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar.tn-joined .tb-in {
-	width: var(--cc-joined-w);
+	width: var(--cc-shell-w);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-peers {
 	display: none;
