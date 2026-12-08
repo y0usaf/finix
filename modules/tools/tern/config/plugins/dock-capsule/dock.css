@@ -26,8 +26,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) aside#sidebar {
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #carly,
 html.lay-dock.tabs-v:not(.tabs-auto) #cmp,
-html.lay-dock.tabs-v:not(.tabs-auto) .kit-popover-layer,
-html.lay-dock.tabs-v:not(.tabs-auto) #toast-layer {
+html.lay-dock.tabs-v:not(.tabs-auto) .kit-popover-layer {
 	z-index: 40 !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel:not(.ph-chat) ~ nav#tabbar {
