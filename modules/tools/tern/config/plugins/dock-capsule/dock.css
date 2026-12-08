@@ -503,7 +503,6 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not
 	max-width: 640px !important;
 	height: min(440px, calc(100% - 96px), var(--pk-fit, 440px)) !important;
 	border-radius: 22px !important;
-	color-scheme: inherit;
 	--dock-anchor: 50%;
 	--dock-control-width: 140px;
 	--ink: var(--dock-fg);
@@ -561,6 +560,28 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not
 	}
 }
 
-html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-in {
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) #tabbar .tb-in,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) #tabbar .tb-tools,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .cmdk,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) #pal.tn-pal > .ck-top,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) #pick:not(.anchored) > .ck-top,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) #thm > .ck-top,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .tn-ib,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .tn-hp,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .wgc,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) #wg-gallery,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .tn-stage > .pf,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .tn-pane .pk-sheet,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .tn-pane .pk-sbar,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .tn-pane .sf-ov-card,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) .tn-pane .sf-prefs.sf-window > .pf,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) body > .pop,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) body > .tbc,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) body > .tooltip,
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) body > .toast {
 	color-scheme: inherit;
+	--panel: var(--dock-ink);
+}
+html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) body > .tooltip {
+	background: var(--dock-ink);
 }
