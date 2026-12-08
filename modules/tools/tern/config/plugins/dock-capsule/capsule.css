@@ -76,7 +76,8 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .tn-dk {
 	--dk: 18px;
 	flex: none;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .meta.keys {
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .meta.keys,
+html.lay-dock.tabs-v:not(.tabs-auto) .tn-nums .kbd.tn-num {
 	display: none;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) .tn-vt .nav-row .lbl,
