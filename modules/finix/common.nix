@@ -194,6 +194,7 @@ in {
         ${lib.fileContents ../hosts/y0usaf-framework/user-ssh.pub}
         ${lib.fileContents ../hosts/y0usaf-server/user-ssh.pub}
         ${lib.fileContents ../hosts/android-phone/user-ssh.pub}
+        ${lib.fileContents ../hosts/windows-laptop/user-ssh.pub}
       '';
       shells = [
         "/run/current-system/sw/bin/rush"
