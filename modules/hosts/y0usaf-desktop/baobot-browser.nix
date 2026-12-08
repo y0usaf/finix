@@ -105,8 +105,9 @@ in {
 
     dev.ompBoxHostCdp.baobot.ports = [port devtoolsPort];
 
+    ui.tomoe.botBrowsers.baobot = "taobao";
+
     ui.tomoe.extraConfig = ''
-      (push '("t" :taobao :park nil) +special-bindings+)
       (define-extension "baobot-chromium" (:reads ()) (snapshot state event)
         (declare (ignore snapshot event))
         (values state

@@ -98,8 +98,9 @@ in {
 
     dev.ompBoxHostCdp.CU-Bot.ports = [port devtoolsPort];
 
+    ui.tomoe.botBrowsers.cubot = "cubot";
+
     ui.tomoe.extraConfig = ''
-      (push '("c" :cubot :park nil) +special-bindings+)
       (define-extension "cubot-chromium" (:reads ()) (snapshot state event)
         (declare (ignore snapshot event))
         (values state
