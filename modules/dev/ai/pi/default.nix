@@ -8,16 +8,13 @@
 }: let
   catalog = config.user.dev.modelCatalog;
   toJSON = lib.generators.toJSON {};
-  defaultProvider = "antigravity-cli";
-  defaultModel = "gemini-4-neon";
-  neon = "antigravity-cli/gemini-4-neon";
-  taskModel = neon;
+  defaultProvider = "anthropic";
+  defaultModel = "claude-opus-5-5";
+  opus = "${defaultProvider}/${defaultModel}";
+  taskModel = opus;
   tinyModel = "vercel-ai-gateway/deepseek/deepseek-v4-flash";
-  agyOpus = "antigravity-cli/claude-opus-5-5";
-  opus = "anthropic/claude-opus-5-5";
   sol = "openai-codex/gpt-6.2-sol:high";
-  mainChain = [opus sol agyOpus];
-  advisorChain = [neon opus sol agyOpus];
+  fallbacks = [sol];
 in {
   options.user.dev.modelCatalog = lib.mkOption {
     type = lib.types.attrsOf lib.types.anything;
@@ -26,89 +23,22 @@ in {
       inherit defaultProvider defaultModel taskModel tinyModel;
       defaultThinkingLevel = "high";
       ompThinkingLevel = "high";
-      advisorModel = lib.head advisorChain;
-      judgeModel = neon;
+      advisorModel = opus;
+      judgeModel = opus;
       fallbackChains = {
-        default = mainChain;
-        advisor = lib.tail advisorChain;
-        task = mainChain;
-        judge = mainChain;
+        default = fallbacks;
+        advisor = fallbacks;
+        task = fallbacks;
+        judge = fallbacks;
       };
 
       enabledModels = [
         "anthropic/claude-opus-5-5"
         "anthropic/claude-sonnet-5-5"
-        "google-antigravity/gemini-4-carbon-high"
         "google-gemini-cli/gemini-4-carbon"
       ];
 
       models.providers = {
-        google-antigravity = {
-          baseUrl = "https://daily-cloudcode-pa.googleapis.com";
-          auth = "oauth";
-          models = [
-            {
-              id = "gemini-4-carbon-high";
-              name = "Gemini 4 Carbon (High)";
-              api = "google-gemini-cli";
-              reasoning = true;
-              input = ["text" "image"];
-              contextWindow = 1048576;
-              maxTokens = 65536;
-              cost = {
-                input = 2;
-                output = 10;
-                cacheRead = 0.2;
-                cacheWrite = 0;
-              };
-            }
-            {
-              id = "gemini-4-carbon";
-              name = "Gemini 4 Carbon";
-              api = "google-gemini-cli";
-              reasoning = true;
-              input = ["text" "image"];
-              contextWindow = 1048576;
-              maxTokens = 65536;
-              cost = {
-                input = 2;
-                output = 10;
-                cacheRead = 0.2;
-                cacheWrite = 0;
-              };
-            }
-            {
-              id = "gemini-4-argon-high";
-              name = "Gemini 4 Argon (High)";
-              api = "google-gemini-cli";
-              reasoning = true;
-              input = ["text" "image"];
-              contextWindow = 1048576;
-              maxTokens = 65536;
-              cost = {
-                input = 2;
-                output = 10;
-                cacheRead = 0.2;
-                cacheWrite = 0;
-              };
-            }
-            {
-              id = "gemini-4-hydrogen-high";
-              name = "Gemini 4 Hydrogen (High)";
-              api = "google-gemini-cli";
-              reasoning = true;
-              input = ["text" "image"];
-              contextWindow = 1048576;
-              maxTokens = 65536;
-              cost = {
-                input = 1.5;
-                output = 7.5;
-                cacheRead = 0.1;
-                cacheWrite = 0;
-              };
-            }
-          ];
-        };
         google-gemini-cli = {
           baseUrl = "https://cloudcode-pa.googleapis.com";
           auth = "oauth";

@@ -773,23 +773,6 @@
     models = pkgs.writeText "models.json" (json catalog.models);
     modelKeys = pkgs.writeText "models.yml" ''
       providers:
-        antigravity-cli:
-          modelOverrides:
-            gemini-4-neon:
-              imageCountBudget: 200
-            gemini-4-carbon:
-              imageCountBudget: 200
-            gemini-4-argon:
-              imageCountBudget: 200
-            gemini-4-hydrogen:
-              imageCountBudget: 200
-            gemini-3.8-flash:
-              imageCountBudget: 200
-            claude-opus-5-5:
-              contextWindow: 100000
-              imageCountBudget: 100
-            claude-sonnet-5-5:
-              imageCountBudget: 100
         vercel-ai-gateway:
           baseUrl: ${gatewayUrl}
           apiKey: "!echo unused"
@@ -899,7 +882,7 @@
     settings = pkgs.writeText "settings.json" (json {
       inherit (catalog) defaultProvider defaultModel;
       defaultThinkingLevel = catalog.ompThinkingLevel;
-      enabledModels = catalog.enabledModels ++ ["antigravity-cli/*" "ablit/${ablit.id}" "ablit/${ablit.gemma.id}" "ablit-inkling/${ablit.inkling.id}"];
+      enabledModels = catalog.enabledModels ++ ["ablit/${ablit.id}" "ablit/${ablit.gemma.id}" "ablit-inkling/${ablit.inkling.id}"];
       packages = [];
     });
     config = pkgs.writeText "config.yml" ''
@@ -1201,33 +1184,6 @@
         rm -f "$snapshot"
         echo "omp-box: no profile gave a consistent copy with dated history, so Sweep gets none" >&2
       fi
-      # The Google Antigravity accounts the boxed bots answer on: every antigravity-cli login in the host's omp
-      # credential store, written in the shape `omp auth-broker import` reads, which the guest imports for each bot.
-      rm -rf ${state}/auth/antigravity
-      install -d -m 700 ${state}/auth/antigravity
-      accounts=$(python3 - ${home}/.local/share/omp/agent.db ${state}/auth/antigravity <<'EOF'
-      import datetime, json, os, sqlite3, sys
-      db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True, timeout=5)
-      rows = db.execute(
-          "select id, data from auth_credentials where provider = 'antigravity-cli'"
-          " and credential_type = 'oauth' and disabled_cause is null"
-      ).fetchall()
-      for row, data in rows:
-          grant = json.loads(data)
-          expires = datetime.datetime.fromtimestamp(grant["expires"] / 1000, datetime.timezone.utc)
-          out = os.open(os.path.join(sys.argv[2], str(row) + ".json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-          with os.fdopen(out, "w") as file:
-              json.dump({
-                  "type": "antigravity-cli",
-                  "access_token": grant["access"],
-                  "refresh_token": grant["refresh"],
-                  "expired": expires.isoformat(),
-                  "email": grant.get("email"),
-              }, file)
-      print(len(rows))
-      EOF
-      ) || accounts=0
-      echo "omp-box: $accounts Antigravity account(s) for the boxed bots" >&2
       cp -al ${home}/.omp/natives/. ${state}/natives/ 2>/dev/null || cp -a ${home}/.omp/natives/. ${state}/natives/
       free=0
       for _ in $(seq 60); do

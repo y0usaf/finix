@@ -570,7 +570,7 @@ in {
         generator = lib.generators.toYAML {};
         value = {
           defaultThinkingLevel = catalog.ompThinkingLevel;
-          disabledProviders = ["ollama" "lm-studio" "llama.cpp"];
+          disabledProviders = ["ollama" "lm-studio" "llama.cpp" "antigravity-cli"];
           power.sleepPrevention = "off";
           advisor.enabled = true;
           advisor.reviewMode = "agent-end";

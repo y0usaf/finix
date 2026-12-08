@@ -687,42 +687,6 @@ in {
             fi
           '';
         };
-        omp-antigravity = lib.mkIf (bots != []) {
-          wantedBy = ["multi-user.target"];
-          before = ["sshd.service"];
-          unitConfig.RequiresMountsFor = ["/etc/ssh/omp-box"] ++ lib.concatMap (bot: ["/home/${bot.user}/.omp/agent" "/home/${bot.user}/.omp/run"]) bots;
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-          };
-          script = ''
-            set -u
-            agy=/etc/ssh/omp-box/antigravity
-            set -- "$agy"/*.json
-            if [ ! -r "$1" ]; then
-              echo "omp-antigravity: the auth share holds no Antigravity account, so the box answers on the fallback" >&2
-              exit 0
-            fi
-            for bot in ${lib.concatMapStringsSep " " (bot: bot.user) bots}; do
-              home=/home/$bot
-              # The share copy is root's to read; the bot gets its own copy to import into its omp credential store.
-              if inbox=$(${pkgs.util-linux}/bin/runuser -u "$bot" -- ${pkgs.coreutils}/bin/mktemp -d "$home/.omp/run/antigravity.XXXXXX"); then
-                for file in "$agy"/*.json; do
-                  ${pkgs.util-linux}/bin/runuser -u "$bot" -- ${pkgs.bash}/bin/bash -c "umask 077; cat > $(printf %q "$inbox/''${file##*/}")" <"$file" ||
-                    echo "omp-antigravity: cannot copy $file for $bot" >&2
-                done
-                if ${pkgs.util-linux}/bin/runuser -u "$bot" -- ${pkgs.coreutils}/bin/env HOME="$home" ${ompBox.omp}/bin/omp auth-broker import "$inbox" --provider=antigravity-cli; then
-                  echo "omp-antigravity: imported the Antigravity accounts for $bot"
-                else
-                  echo "omp-antigravity: cannot import the Antigravity accounts for $bot" >&2
-                fi
-                ${pkgs.util-linux}/bin/runuser -u "$bot" -- ${pkgs.coreutils}/bin/rm -rf "$inbox"
-              else
-                echo "omp-antigravity: cannot prepare an import folder for $bot" >&2
-              fi
-            done
-          '';
-        };
         omp-seed = {
           wantedBy = ["multi-user.target"];
           unitConfig.RequiresMountsFor = [ompBox.seedMount] ++ map (person: "${person.home}/.omp/agent") people;
