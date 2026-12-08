@@ -12,16 +12,7 @@
 	--rd-measure: var(--carly-col);
 	--rd-composer: var(--carly-col);
 	--carly-bubble: min(82%, 560px);
-	--frost-you-fill: transparent;
 	--frost-you-ink: #fff;
-	--frost-reply-fill: var(--carly-in);
-	--frost-reply-ink: var(--t1);
-	--omp-answer-max: var(--carly-bubble);
-	--omp-answer-pad: 6px 12px 7px;
-	--omp-answer-radius: 18px;
-	--omp-answer-bg: var(--carly-in);
-	--omp-answer-edge: none;
-	--omp-answer-user-edge: none;
 }
 html[data-theme='dark']:not(#carly) .sf-chat-reader,
 html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-wide,
@@ -101,8 +92,6 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	overflow: visible;
 }
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.user'] > .sf-card-body {
-	--frost: none;
-	--frost-edge: 0 0 0 0 transparent;
 	position: relative;
 	display: flex;
 	flex-direction: column;
@@ -160,8 +149,6 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	right: 0;
 }
 :root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md {
-	--frost: none;
-	--frost-edge: 0 0 0 0 transparent;
 	align-self: flex-start;
 	max-width: var(--carly-bubble);
 	background: var(--carly-in);
