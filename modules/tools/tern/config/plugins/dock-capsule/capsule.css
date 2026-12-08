@@ -36,8 +36,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) #sidebar {
 	transition:
 		left 0.24s var(--out),
 		width 0.2s var(--out),
-		border-radius 0.2s var(--out),
-		opacity 0.14s ease;
+		border-radius 0.2s var(--out);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #sidebar:hover {
 	width: 170px;
