@@ -123,7 +123,7 @@
     (exclude-follow nixpkgs)
   )
   (input oh-my-pi
-    (url "git+file:///home/y0usaf/dev/contributing/oh-my-pi?ref=feat/agy-native-agent")
+    (url "git+https://github.com/y0usaf/oh-my-pi?ref=feat/agy-native-agent&shallow=1")
     (exclude-follow nixpkgs)
   )
   (input omp-bot

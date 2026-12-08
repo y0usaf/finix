@@ -146,7 +146,7 @@
     },
     "oh-my-pi": {
       "type": "flake",
-      "url": "git+file:///home/y0usaf/dev/contributing/oh-my-pi?ref=feat/agy-native-agent"
+      "url": "git+https://github.com/y0usaf/oh-my-pi?ref=feat/agy-native-agent&shallow=1"
     },
     "omp-bot": {
       "type": "fetch",
@@ -648,9 +648,9 @@
       "lastModified": 1796634502,
       "ref": "feat/agy-native-agent",
       "rev": "e618fe021220f399eea436bf5b3b94ed741507e5",
-      "revCount": 47121,
+      "shallow": true,
       "type": "git",
-      "url": "file:///home/y0usaf/dev/contributing/oh-my-pi",
+      "url": "https://github.com/y0usaf/oh-my-pi",
       "pinType": "flake",
       "narHash": "sha256-ludHwMfIW8L4rM7nde1M5wqjDeHLVJXnYjCM9GOlaTk="
     },
