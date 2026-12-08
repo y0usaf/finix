@@ -60,11 +60,11 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	flex: 1 1 0;
 	min-width: 0;
 }
-:where(:root:not(#carly) .tv-block > .sf-chat-reader.sf-main:not([data-surface='omp.rewind']) > :not([data-role='omp.user']):not([data-role^='omp.assistant']):not([data-role='omp.advisor']):not([data-role='omp.queue']):not([data-role='omp.working']):not([data-role='omp.chat.msg']):not([data-role='omp.bot.you']):not([data-role='omp.bot.reply'])) {
+:where(:root:not(#carly) .tv-block > .sf-chat-reader.sf-main:not([data-surface='omp.rewind']) > :not([data-role='omp.user']):not([data-role^='omp.assistant']):not([data-role='omp.advisor']):not([data-role='omp.queue']):not([data-role='omp.working']):not([data-role='omp.bot.you']):not([data-role='omp.bot.reply'])) {
 	margin-top: 6px;
 	margin-bottom: 6px;
 }
-:root:not(#carly) .sf-chat-reader :is([data-role='omp.chat.msg'], [data-role='omp.bot.you'], [data-role='omp.bot.reply'], [data-role='omp.assistant'], [data-role='omp.assistant.rewound']) {
+:root:not(#carly) .sf-chat-reader :is([data-role='omp.bot.you'], [data-role='omp.bot.reply'], [data-role='omp.assistant'], [data-role='omp.assistant.rewound']) {
 	display: flex;
 	flex-direction: column;
 	align-self: center;
