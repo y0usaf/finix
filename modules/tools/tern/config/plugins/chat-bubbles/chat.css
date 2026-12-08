@@ -141,6 +141,8 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 	--accent-ink: var(--frost-you-ink);
 	--omp-mdQuote: var(--t2);
 	--omp-mdQuoteBorder: var(--t3);
+	--sf-c-accent: var(--t1);
+	--sf-c-link: var(--t1);
 }
 :root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] {
 	margin-top: 6px;
