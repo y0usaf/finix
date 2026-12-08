@@ -146,7 +146,7 @@
     },
     "oh-my-pi": {
       "type": "flake",
-      "url": "github:can1357/oh-my-pi"
+      "url": "git+file:///home/y0usaf/dev/contributing/oh-my-pi?ref=feat/agy-native-agent"
     },
     "omp-bot": {
       "type": "fetch",
@@ -645,13 +645,14 @@
       "lastModified": 1796612205
     },
     "oh-my-pi": {
-      "lastModified": 1796225736,
-      "narHash": "sha256-tekXY+fduiKnXZOAEhHbyIIuX0vVmFr/uognsPCEbmc=",
-      "owner": "can1357",
+      "lastModified": 1796634502,
+      "ref": "feat/agy-native-agent",
+      "rev": "e618fe021220f399eea436bf5b3b94ed741507e5",
+      "revCount": 47121,
+      "type": "git",
+      "url": "file:///home/y0usaf/dev/contributing/oh-my-pi",
       "pinType": "flake",
-      "repo": "oh-my-pi",
-      "rev": "b5727eece78e21e8e97ec8adf0bbe97fb0a92989",
-      "type": "github"
+      "narHash": "sha256-ludHwMfIW8L4rM7nde1M5wqjDeHLVJXnYjCM9GOlaTk="
     },
     "omp-bot": {
       "narHash": "sha256-pAbjSurzljlrkkhqXJQzLSn1Hi3NbcCEbs0LVL7H5ME=",

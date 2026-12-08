@@ -49,6 +49,7 @@ providers:
         name: Claude Fable 5.2
         reasoning: true
   antigravity-cli:
+    auth: none
     modelOverrides:
       gemini-4-neon:
         imageCountBudget: 200

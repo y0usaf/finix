@@ -628,6 +628,7 @@ in {
             };
           retry.fallbackChains = catalog.fallbackChains;
           retry.fallbackOn = "usage-limit";
+          providers.antigravity-cli.agent = "native";
           tier.subagent = "none";
           extensions = map (path: "${extDir}/${path}") [
             "pi-chronobreak"
