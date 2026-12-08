@@ -31,6 +31,28 @@ inputs: let
       cd ${inputs.omp-bot} && python3 -m unittest -v tests/test_tern_phone_reload.py
       touch $out
     '';
+  ternTypingE2e = let
+    desktop = hosts.y0usaf-desktop.config;
+    ternFiles = lib.filterAttrs (rel: _: rel == ".config/tern/settings.json" || lib.hasPrefix ".config/tern/plugins/" rel) desktop.manzil.users.y0usaf.files;
+    ternConfig = pkgs.runCommand "tern-typing-config" {} (lib.concatStrings (lib.mapAttrsToList (rel: entry: let
+        dst = lib.escapeShellArg (lib.removePrefix ".config/tern/" rel);
+      in ''
+        mkdir -p "$out/$(dirname ${dst})"
+        cp ${entry.source} "$out/"${dst}
+      '')
+      ternFiles));
+  in
+    pkgs.runCommand "tern-typing-e2e" {
+      nativeBuildInputs = [pkgs.python3 pkgs.bash pkgs.coreutils desktop.system.build.tern];
+    } ''
+      export HOME="$TMPDIR/home"
+      export PYTHONDONTWRITEBYTECODE=1
+      export VK_ICD_FILENAMES=${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json
+      mkdir -p "$HOME"
+      python3 ${./tools/tern/typing.e2e.py} --tern ${desktop.system.build.tern}/bin/tern --omp ${omp}/bin/omp \
+        --omp-bot ${inputs.omp-bot} --config ${ternConfig} --work "$TMPDIR"
+      touch $out
+    '';
   ompExtensionsSmoke = let
     marker = ''echo "Compiling OMP"'';
     parts = lib.splitString marker ompBuild.buildPhase;
@@ -410,6 +432,7 @@ in {
       optchat-zoom-e2e = optchatZoomE2e;
       omp-bot-auto-e2e = ompBotAutoE2e;
       omp-bot-tern-e2e = ompBotTernE2e;
+      tern-typing-e2e = ternTypingE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
     };
 
