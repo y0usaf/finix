@@ -248,25 +248,25 @@
       "url": "ssh://git@github.com/y0usaf/ash.git"
     },
     "auth-router": {
-      "lastModified": 1796394751,
-      "owner": "y0usaf",
-      "repo": "auth-router",
-      "rev": "f64bf06cf14c9e6fde0a6f19096363b596b34f85",
-      "type": "github",
-      "pinType": "flake",
       "narHash": "sha256-GRRMC5QXrfx2dngWf653hSAMTwgPo1mU1BDM4HPg1Nc=",
+      "type": "github",
+      "rev": "f64bf06cf14c9e6fde0a6f19096363b596b34f85",
+      "repo": "auth-router",
+      "pinType": "flake",
+      "owner": "y0usaf",
+      "lastModified": 1796394751,
       "follows": {
         "nixpkgs": ["nixpkgs"]
       }
     },
     "autolith": {
-      "lastModified": 1795910479,
-      "owner": "lambda-symbolics",
-      "repo": "autolith",
-      "rev": "26c3ea94267f8ee72e74e3125ef8e10f335dfc76",
+      "narHash": "sha256-LRxoyFHLWfcv5j3+nvcvTs1xKItQBDEvt2aLrfzEmkM=",
       "type": "github",
+      "rev": "26c3ea94267f8ee72e74e3125ef8e10f335dfc76",
+      "repo": "autolith",
       "pinType": "flake",
-      "narHash": "sha256-LRxoyFHLWfcv5j3+nvcvTs1xKItQBDEvt2aLrfzEmkM="
+      "owner": "lambda-symbolics",
+      "lastModified": 1795910479
     },
     "bolo": {
       "follows": {
@@ -328,13 +328,13 @@
       "type": "github"
     },
     "cursors": {
-      "lastModified": 1796060217,
-      "owner": "y0usaf",
-      "repo": "cursors",
-      "rev": "bb6d336ed7b642c4b3d7f0b71e66cadeff586f2f",
-      "type": "github",
-      "pinType": "flake",
       "narHash": "sha256-u4bq8hC5lKrkyuLfEgLeDR7j7izvB7VVAd0aOgpDxis=",
+      "type": "github",
+      "rev": "bb6d336ed7b642c4b3d7f0b71e66cadeff586f2f",
+      "repo": "cursors",
+      "pinType": "flake",
+      "owner": "y0usaf",
+      "lastModified": 1796060217,
       "follows": {
         "nixpkgs": ["nixpkgs"]
       }
@@ -365,17 +365,17 @@
       "url": "ssh://git@github.com/y0usaf/dsh-tern.git"
     },
     "durapi": {
-      "type": "github",
-      "rev": "5ed567953b991bcfc397c84efb0a06fea22273d0",
-      "repo": "durapi",
-      "pinType": "flake",
-      "owner": "y0usaf",
-      "narHash": "sha256-NJibqTpI2y+eUTiOf34q8cb5CQSsUF4lOdKwmrwC06M=",
       "lastModified": 1793416173,
+      "narHash": "sha256-NJibqTpI2y+eUTiOf34q8cb5CQSsUF4lOdKwmrwC06M=",
+      "owner": "y0usaf",
+      "repo": "durapi",
+      "rev": "5ed567953b991bcfc397c84efb0a06fea22273d0",
+      "type": "github",
+      "pinType": "flake",
       "follows": {
-        "nixpkgs": ["nixpkgs"],
+        "pi-donsetch": ["pi-donsetch"],
         "pi": ["pi"],
-        "pi-donsetch": ["pi-donsetch"]
+        "nixpkgs": ["nixpkgs"]
       }
     },
     "ekko": {
@@ -557,16 +557,16 @@
       "type": "github"
     },
     "nix-generators": {
-      "type": "github",
-      "rev": "c54c18b2de5930d861124973cb969138dd791f6a",
-      "repo": "nix-generators",
-      "pinType": "flake",
-      "owner": "y0usaf",
-      "narHash": "sha256-be3Gq7KqoY1jBIQg6jnjpw4ypzZgN/juqfvbupAoKaw=",
       "lastModified": 1793972504,
+      "narHash": "sha256-be3Gq7KqoY1jBIQg6jnjpw4ypzZgN/juqfvbupAoKaw=",
+      "owner": "y0usaf",
+      "repo": "nix-generators",
+      "rev": "c54c18b2de5930d861124973cb969138dd791f6a",
+      "type": "github",
+      "pinType": "flake",
       "follows": {
-        "iets": ["strictix", "iets"],
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": ["nixpkgs"],
+        "iets": ["strictix", "iets"]
       }
     },
     "nix-on-droid": {
@@ -676,29 +676,29 @@
       "type": "github"
     },
     "phi": {
-      "lastModified": 1796060217,
-      "ref": "main",
-      "rev": "15ddce5b6edc48ef49450bab9216ac8a8e522b66",
-      "revCount": 316,
-      "type": "git",
-      "url": "ssh://git@github.com/y0usaf/phi.git",
-      "pinType": "flake",
       "narHash": "sha256-T2C5J50N3CGVTsVPI30MXABAG0LXi0aTfL0GLNY5v3g=",
+      "url": "ssh://git@github.com/y0usaf/phi.git",
+      "type": "git",
+      "revCount": 316,
+      "rev": "15ddce5b6edc48ef49450bab9216ac8a8e522b66",
+      "ref": "main",
+      "pinType": "flake",
+      "lastModified": 1796060217,
       "follows": {
         "nixpkgs": ["nixpkgs"]
       }
     },
     "pi": {
-      "type": "github",
-      "rev": "cd32f7725fdbddbaecdff5b1e68491563394e0ca",
-      "repo": "pi",
-      "pinType": "flake",
-      "owner": "earendil-works",
-      "narHash": "sha256-DjWJE7KcCdNF/M3RrO76rKCSd6oFLo2dX9wFT0nwEXk=",
       "lastModified": 1791074476,
+      "narHash": "sha256-DjWJE7KcCdNF/M3RrO76rKCSd6oFLo2dX9wFT0nwEXk=",
+      "owner": "earendil-works",
+      "repo": "pi",
+      "rev": "cd32f7725fdbddbaecdff5b1e68491563394e0ca",
+      "type": "github",
+      "pinType": "flake",
       "follows": {
-        "nixpkgs": ["nixpkgs"],
-        "nixpkgs-darwin-x64": ["nixpkgs"]
+        "nixpkgs-darwin-x64": ["nixpkgs"],
+        "nixpkgs": ["nixpkgs"]
       }
     },
     "pi-ampersand": {
@@ -732,17 +732,17 @@
       "type": "github"
     },
     "pi-harness": {
-      "url": "ssh://git@github.com/y0usaf/amux.git",
-      "type": "git",
-      "revCount": 104,
-      "rev": "4dc8f078a49f362d19672d17d15dfbc22ae4ef42",
-      "ref": "main",
-      "pinType": "flake",
-      "narHash": "sha256-rmZ73GJv2nxz1EEOPWs6t1D0ujKO1mmcSAMP5c6fBhI=",
       "lastModified": 1791080650,
+      "narHash": "sha256-rmZ73GJv2nxz1EEOPWs6t1D0ujKO1mmcSAMP5c6fBhI=",
+      "ref": "main",
+      "rev": "4dc8f078a49f362d19672d17d15dfbc22ae4ef42",
+      "revCount": 104,
+      "type": "git",
+      "url": "ssh://git@github.com/y0usaf/amux.git",
+      "pinType": "flake",
       "follows": {
-        "nixpkgs": ["nixpkgs"],
-        "pi": ["pi"]
+        "pi": ["pi"],
+        "nixpkgs": ["nixpkgs"]
       }
     },
     "pi-rlm": {
@@ -767,13 +767,13 @@
       "type": "github"
     },
     "steam-frame-nixos": {
-      "lastModified": 1796198677,
-      "owner": "y0usaf",
-      "repo": "steam-frame-nixos",
-      "rev": "2eb2a473900992313a6eb291ca78966f3e4a1cd3",
+      "narHash": "sha256-k1RU0k82lV0Rwgr8Dgkyo9hP5q/BYxlQP8Ltlqk6n2Q=",
       "type": "github",
+      "rev": "2eb2a473900992313a6eb291ca78966f3e4a1cd3",
+      "repo": "steam-frame-nixos",
       "pinType": "flake",
-      "narHash": "sha256-k1RU0k82lV0Rwgr8Dgkyo9hP5q/BYxlQP8Ltlqk6n2Q="
+      "owner": "y0usaf",
+      "lastModified": 1796198677
     },
     "strictix": {
       "follows": {
