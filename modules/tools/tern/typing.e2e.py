@@ -1,4 +1,4 @@
-import argparse, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import argparse, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DICTATION = ("Okay so here is the plan for today. First, check whether the build on the desktop finished, and if it failed, tell me why in one line. "
@@ -54,6 +54,24 @@ tern.css = function(name, text)
 end
 require("./captured")
 """
+PROBE = """pcall(tern.fs.mkdir, tern.plugin.data)
+ENTRY
+local clock, spun, mark = os.clock, 0, 0
+local last = clock()
+while true do
+	local now = clock()
+	spun += (now - last) * 1000
+	last = now
+	if spun >= mark then
+		tern.fs.write(tern.plugin.data .. "/load-probe", string.format("%.2f", spun))
+		mark = spun + 0.2
+		last = clock()
+	end
+end
+"""
+ZERO = 'schema = 1\nid = "zz-load-zero"\nname = "load probe baseline"\nversion = "0.1.0"\ndescription = "Spends the rest of its load budget, to measure what the probe itself costs."\nwindow = "window.luau"\n'
+LOAD_FAILED = 'plugin window entry failed to load plugin="omp-bot"'
+TRIPPED = 'exceeded its budget; paused plugin="omp-bot"'
 
 
 class Retry(RuntimeError):
@@ -238,23 +256,65 @@ class Session:
             fh.write(CAPTURE)
         return dst
 
+    def probe_load(self):
+        dst = os.path.join(self.base, "probe", "omp-bot")
+        shutil.copytree(self.plugins["omp-bot"], dst)
+        subprocess.run(["chmod", "-R", "u+w", dst], check=True)
+        os.rename(os.path.join(dst, "window.luau"), os.path.join(dst, "probed.luau"))
+        with open(os.path.join(dst, "probed.luau"), "a") as fh:
+            fh.write("\nreturn {}\n")
+        with open(os.path.join(dst, "window.luau"), "w") as fh:
+            fh.write(PROBE.replace("ENTRY", 'require("./probed")'))
+        zero = os.path.join(self.base, "probe", "zz-load-zero")
+        os.makedirs(zero)
+        with open(os.path.join(zero, "plugin.toml"), "w") as fh:
+            fh.write(ZERO)
+        with open(os.path.join(zero, "window.luau"), "w") as fh:
+            fh.write(PROBE.replace("ENTRY", ""))
+        os.remove(os.path.join(self.fixtures, "omp-bot"))
+        os.symlink(dst, os.path.join(self.fixtures, "omp-bot"))
+        os.symlink(zero, os.path.join(self.fixtures, "zz-load-zero"))
+        self.c("plugins fixtures")
+
+    def probed(self, plugin):
+        path = os.path.join(self.base, "cfg/plugin-data", plugin, "load-probe")
+        try:
+            with open(path) as fh:
+                got = float(fh.read())
+            os.remove(path)
+            return got
+        except (OSError, ValueError):
+            return None
+
+    def log_text(self):
+        with open(self.base + "/tern.log", errors="replace") as fh:
+            return fh.read()
+
+    def marks_drawn(self, name):
+        png = self.c("shot " + name)["png"]
+        pane = self.c("dump section.tn-pane")["elements"][0]["rect"]
+        tile = next(e["rect"] for e in self.c("dump .tn-dk-c")["elements"] if e["visible"] and e["rect"][2] > 0)
+        return {"pill": cyan(png, [pane[0] + pane[2] / 2 - 90, pane[1], 180, 60]), "tab": cyan(png, tile), "png": png}
+
     def loaded_ok(self):
         with open(self.base + "/tern.log", errors="replace") as fh:
             text = fh.read()
         if "plugin window entry failed to load" in text or "paused plugin=" in text:
             raise Retry("a plugin missed its load budget: " + self.tail())
 
-    def open_chat(self):
+    def open_chat(self, strict=True):
         self.c("plugins fixtures")
         self.c("size 1440 900 %g" % self.a.scale)
         self.c("rename Lloyd")
         self.c("run " + self.script)
         self.composer()
-        self.loaded_ok()
+        if strict:
+            self.loaded_ok()
         self.load_phone_packages()
         self.composer()
         self.steady_sheets()
-        self.loaded_ok()
+        if strict:
+            self.loaded_ok()
 
     def load_phone_packages(self):
         links = self.base + "/cfg/plugins"
@@ -341,6 +401,44 @@ class Session:
                 pass
         self.model.shutdown()
         self.log.close()
+
+
+def read_png(path):
+    with open(path, "rb") as fh:
+        data = fh.read()
+    pos, idat = 8, b""
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if kind == b"IHDR":
+            width, height, _, colour = struct.unpack(">IIBB", data[pos + 8:pos + 18])
+        elif kind == b"IDAT":
+            idat += data[pos + 8:pos + 8 + n]
+        pos += 12 + n
+    bpp = {2: 3, 6: 4}[colour]
+    raw, stride, rows, prev, i = zlib.decompress(idat), width * bpp, [], bytearray(width * bpp), 0
+    for _ in range(height):
+        f, line = raw[i], bytearray(raw[i + 1:i + 1 + stride])
+        i += 1 + stride
+        for x in range(stride):
+            a, b, c = (line[x - bpp] if x >= bpp else 0), prev[x], (prev[x - bpp] if x >= bpp else 0)
+            if f == 4:
+                p = a + b - c
+                a = a if abs(p - a) <= abs(p - b) and abs(p - a) <= abs(p - c) else b if abs(p - b) <= abs(p - c) else c
+            line[x] = (line[x] + (0, a, b, (a + b) // 2, a)[f]) & 255
+        rows.append(line)
+        prev = line
+    return width, height, bpp, rows
+
+
+def cyan(png, rect):
+    width, height, bpp, rows = read_png(png)
+    x, y, w, h = [int(round(v)) for v in rect]
+    n = 0
+    for j in range(max(0, y), min(height, y + h)):
+        for i in range(max(0, x), min(width, x + w)):
+            r, g, b = rows[j][i * bpp:i * bpp + 3]
+            n += r < 100 and g > 150 and b > 150 and abs(g - b) < 40
+    return n
 
 
 def keycost(s, n):
@@ -680,6 +778,42 @@ def check_typing(a):
     return res
 
 
+def check_load(a):
+    s = Session(argparse.Namespace(**dict(vars(a), turns=1)), capture=False)
+    res = {"reloads": a.reloads}
+    try:
+        s.open_chat(strict=False)
+        s.settle(1)
+        res["marks_before"] = s.marks_drawn("reload-0")
+        seen = len(s.log_text())
+        for _ in range(a.reloads):
+            s.c("plugins fixtures")
+            s.c("wait 100")
+        s.settle(1.5)
+        tail = s.log_text()[seen:]
+        res["load_fails"], res["trips"] = tail.count(LOAD_FAILED), tail.count(TRIPPED)
+        res["marks_after"] = s.marks_drawn("reload-%d" % a.reloads)
+        if a.keep_shots:
+            for k in ("marks_before", "marks_after"):
+                shutil.copy(res[k]["png"], os.path.join(a.keep_shots, os.path.basename(res[k]["png"])))
+        s.probe_load()
+        loads = []
+        for _ in range(a.reloads):
+            s.probed("omp-bot")
+            s.probed("zz-load-zero")
+            s.c("plugins fixtures")
+            mine, zero = s.probed("omp-bot"), s.probed("zz-load-zero")
+            if zero is not None:
+                loads.append(float("inf") if mine is None else max(0.0, zero - mine))
+        res["load_ms"] = loads
+        res["load_p50"], res["load_p95"], res["load_max"] = pct(loads, 50), pct(loads, 95), pct(loads, 100)
+        res["load_over"] = sum(1 for x in loads if x == float("inf"))
+    finally:
+        s.close()
+        shutil.rmtree(s.base, ignore_errors=True)
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tern", required=True)
@@ -694,12 +828,16 @@ def main():
     ap.add_argument("--bolo-tries", type=int, default=3)
     ap.add_argument("--scale", type=float, default=1)
     ap.add_argument("--json", default=None)
+    ap.add_argument("--reloads", type=int, default=40)
+    ap.add_argument("--max-load95", type=float, default=25)
+    ap.add_argument("--keep-shots", default=None)
     a = ap.parse_args()
     a.work = a.work or tempfile.gettempdir()
     t0 = time.time()
     res = {"css": attempts(check_sheets, a)}
     res["css_s"] = round(time.time() - t0, 1)
     res.update(attempts(check_typing, a))
+    res["load"] = check_load(a)
     res["runtime_s"] = round(time.time() - t0, 1)
     if a.json:
         with open(a.json, "w") as fh:
@@ -710,12 +848,22 @@ def main():
     log("keystroke: %s nodes restyled on average (p50 %s, max %s), style %s ms; limit %g" % (k["restyled_mean"], k["restyled_p50"], k["restyled_max"], k["style_ms_mean"], a.max_restyled))
     for r in res["bolo_runs"]:
         log("bolo: %d chars at %d ms a key done in %s s (ideal %s), key-to-paint p50 %s / p95 %s / max %s ms, text %s; limit p95 %g" % (r["chars"], r["key_ms"], r["done_s"], r["ideal_s"], r["lat_p50"], r["lat_p95"], r["lat_max"], "ok" if r["text_ok"] else "WRONG", a.max_lat95))
+    ld = res["load"]
+    log("omp-bot load over %d reloads: p50 %s / p95 %s / max %s ms of Lua (%d over 50 ms); limit p95 %g" % (len(ld["load_ms"]), ld["load_p50"], ld["load_p95"], ld["load_max"], ld["load_over"], a.max_load95))
+    log("omp-bot after %d plain reloads: %d failed loads, %d budget trips; Lloyd's pill %d -> %d cyan pixels, tab avatar %d -> %d" % (ld["reloads"], ld["load_fails"], ld["trips"], ld["marks_before"]["pill"], ld["marks_after"]["pill"], ld["marks_before"]["tab"], ld["marks_after"]["tab"]))
     log(":has() audit: %d sheets, %d violations, %d new" % (res["css"]["sheets"], len(res["css"]["violations"]), len(res["css"]["new"])))
     log("runtime: %s s" % res["runtime_s"])
     if k["restyled_mean"] > a.max_restyled:
         fails.append("a keystroke in the bot chat's composer restyles %s nodes on average (limit %g)" % (k["restyled_mean"], a.max_restyled))
     if b["lat_p95"] > a.max_lat95:
         fails.append("%d-character Bolo dictation at %d ms a key: key-to-paint p95 %s ms (limit %g)" % (b["chars"], b["key_ms"], b["lat_p95"], a.max_lat95))
+    if len(ld["load_ms"]) < ld["reloads"] // 2 or ld["load_p95"] > a.max_load95:
+        fails.append("omp-bot's window entry: load p95 %s ms of Lua over %d reloads (limit %g, Tern's budget 50)" % (ld["load_p95"], len(ld["load_ms"]), a.max_load95))
+    if ld["load_fails"] or ld["trips"]:
+        fails.append("over %d reloads omp-bot failed to load %d times and ran over a budget %d times" % (ld["reloads"], ld["load_fails"], ld["trips"]))
+    for part in ("pill", "tab"):
+        if ld["marks_after"][part] < max(20, ld["marks_before"][part] // 2):
+            fails.append("Lloyd's %s mark is gone after %d reloads (%d cyan pixels, %d before)" % (part, ld["reloads"], ld["marks_after"][part], ld["marks_before"][part]))
     if not b["text_ok"]:
         fails.append("the Bolo dictation did not arrive complete and in order")
     for v in res["css"]["new"]:
