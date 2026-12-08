@@ -86,37 +86,41 @@
   guestAddress = "10.0.2.15";
   dnsAddress = "10.0.2.3";
   gatewayPort = 8899;
-  cdpGuard = address: uid: ports:
-    lib.concatMapStrings (port: ''
-      ip daddr ${address} tcp dport ${toString port} meta skuid ${toString uid} accept
+  boxUid = option: name:
+    (lib.findFirst (bot: bot.name == name) (throw "user.dev.${option} names ${name}, which is not a bot in the box") bots).uid;
+  grants =
+    (lib.mapAttrsToList (name: browser: {
+        address = "127.0.0.1";
+        ports = [browser.port];
+        inherit (lib.findFirst (bot: bot.name == name) {uid = 1001;} bots) uid;
+      })
+      browsers)
+    ++ (lib.mapAttrsToList (name: host: {
+        address = hostAddresses;
+        inherit (host) ports;
+        uid = boxUid "ompBoxHostCdp" name;
+      })
+      config.user.dev.ompBoxHostCdp)
+    ++ (lib.mapAttrsToList (name: host: {
+        address = hostAddresses;
+        inherit (host) ports;
+        uid = boxUid "ompBoxHostServices" name;
+      })
+      config.user.dev.ompBoxHostServices);
+  browserCdpGuard = lib.concatStrings (lib.mapAttrsToList (_: holders: let
+      inherit (lib.head holders) address port;
+    in ''
+      ip daddr ${address} tcp dport ${toString port} meta skuid { ${lib.concatStringsSep ", " (lib.unique (map (g: toString g.uid) holders))} } accept
       ip daddr ${address} tcp dport ${toString port} reject with tcp reset
     '')
-    ports;
-  browserCdpGuard = lib.concatStringsSep "\n" (
-    (lib.mapAttrsToList (name: browser: let
-        owner = lib.findFirst (bot: bot.name == name) null bots;
-        uid =
-          if owner == null
-          then 1001
-          else owner.uid;
-      in
-        cdpGuard "127.0.0.1" uid [browser.port])
-      browsers)
-    ++ (lib.mapAttrsToList (name: host: let
-        owner = lib.findFirst (bot: bot.name == name) null bots;
-      in
-        if owner == null
-        then throw "user.dev.ompBoxHostCdp names ${name}, which is not a bot in the box"
-        else cdpGuard hostAddresses owner.uid host.ports)
-      config.user.dev.ompBoxHostCdp)
-    ++ (lib.mapAttrsToList (name: host: let
-        owner = lib.findFirst (bot: bot.name == name) null bots;
-      in
-        if owner == null
-        then throw "user.dev.ompBoxHostServices names ${name}, which is not a bot in the box"
-        else cdpGuard hostAddresses owner.uid host.ports)
-      config.user.dev.ompBoxHostServices)
-  );
+    (lib.groupBy (g: "${g.address} ${toString g.port}")
+      (lib.concatMap (g:
+          map (port: {
+            inherit (g) address uid;
+            inherit port;
+          })
+          g.ports)
+        grants)));
   privateAddresses = [
     "10.0.0.0/8"
     "100.64.0.0/10"
