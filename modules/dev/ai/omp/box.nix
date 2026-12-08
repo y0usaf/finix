@@ -17,6 +17,7 @@
   in
     lib.throwIf (strays != []) "user.dev.ompBoxCursor.bots names ${lib.concatStringsSep ", " strays}, not a bot in the box" c;
   cursorOn = cursor.bots != [];
+  cursorOff = lib.subtractLists cursor.bots (map (bot: bot.name) bots);
   prompts = config.user.dev.ompPrompts;
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
   shares = [];
@@ -911,7 +912,6 @@
     });
     config = pkgs.writeText "config.yml" ''
       setupVersion: 2
-      disabledProviders: [cursor]
       startup:
         setupWizard: false
         checkUpdate: false
@@ -1458,8 +1458,8 @@ in {
         default = [];
         description = ''
           Boxed bots that run Cursor models. Their cursor provider reaches a gateway on the host that sends every
-          request to Cursor with auth-router's Cursor login; every other box user has the provider off and is refused
-          at its port.
+          request to Cursor with auth-router's Cursor login; every other box user has the provider off in its own
+          config.yml and is refused at its port.
         '';
       };
       port = lib.mkOption {
@@ -1504,9 +1504,9 @@ in {
         unset OMP_BOT_EXTENSION
       '';
     };
-    manzil.users.${user}.files = lib.genAttrs (map (name: ".local/state/omp-bot/bots/${name}/config.yml") cursor.bots) (_: {
+    manzil.users.${user}.files = lib.genAttrs (map (name: ".local/state/omp-bot/bots/${name}/config.yml") cursorOff) (_: {
       generator = lib.mkDefault (lib.generators.toYAML {});
-      value.disabledProviders = [];
+      value.disabledProviders = ["cursor"];
     });
     finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"] ++ lib.optional cursorOn "omp-box-proxy-cursor";
     environment.systemPackages = [pkg];
