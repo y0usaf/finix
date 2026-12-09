@@ -655,13 +655,13 @@
       "lastModified": 1796634502
     },
     "omp-bot": {
-      "lastModified": 1796793429,
+      "lastModified": 1796801925,
       "owner": "y0usaf",
       "pinType": "fetch",
       "repo": "omp-bot",
-      "rev": "5de55ab44ad2531b46b2fc3c815954bf0d039d93",
+      "rev": "57373883151f7d50fead93cac399f982d79377e0",
       "type": "github",
-      "narHash": "sha256-5Y2Yb9NwVqMccPNs3d8io8q3gU+yf6/+tqrYd640zMM="
+      "narHash": "sha256-Jjzk5u9nrpplY7eobg5UH9VOsdo2PKx2A234BIDMduc="
     },
     "paseo": {
       "type": "github",
