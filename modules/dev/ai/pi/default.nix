@@ -8,13 +8,15 @@
 }: let
   catalog = config.user.dev.modelCatalog;
   toJSON = lib.generators.toJSON {};
-  defaultProvider = "anthropic";
-  defaultModel = "claude-opus-5-5";
-  opus = "${defaultProvider}/${defaultModel}";
-  taskModel = opus;
+  defaultProvider = "vercel-ai-gateway";
+  defaultModel = "google/gemini-4-neon";
+  neon = "${defaultProvider}/${defaultModel}";
+  opus = "anthropic/claude-opus-5-5";
+  taskModel = neon;
   tinyModel = "vercel-ai-gateway/deepseek/deepseek-v4-flash";
   sol = "openai-codex/gpt-6.2-sol:high";
-  fallbacks = [sol];
+  neonFallbacks = [opus sol];
+  opusFallbacks = [sol];
 in {
   options.user.dev.modelCatalog = lib.mkOption {
     type = lib.types.attrsOf lib.types.anything;
@@ -26,14 +28,15 @@ in {
       advisorModel = opus;
       judgeModel = opus;
       fallbackChains = {
-        default = fallbacks;
-        advisor = fallbacks;
-        task = fallbacks;
-        judge = fallbacks;
+        default = neonFallbacks;
+        advisor = opusFallbacks;
+        task = neonFallbacks;
+        judge = opusFallbacks;
       };
 
       enabledModels = [
-        "anthropic/claude-opus-5-5"
+        neon
+        opus
         "anthropic/claude-sonnet-5-5"
       ];
 

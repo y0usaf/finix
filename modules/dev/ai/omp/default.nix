@@ -637,7 +637,7 @@ in {
           };
           modelRoles =
             {
-              default = "${catalog.defaultProvider}/${catalog.defaultModel}";
+              default = "antigravity-cli/gemini-4-neon";
               advisor = catalog.advisorModel;
               judge = catalog.judgeModel;
               task = catalog.taskModel;
@@ -646,7 +646,11 @@ in {
             // lib.optionalAttrs config.hardware.nvidia.enable {
               local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
             };
-          retry.fallbackChains = catalog.fallbackChains;
+          retry.fallbackChains =
+            catalog.fallbackChains
+            // {
+              default = ["${catalog.defaultProvider}/${catalog.defaultModel}"] ++ catalog.fallbackChains.default;
+            };
           retry.fallbackOn = "usage-limit";
           providers.antigravity-cli.agent = "native";
           tier = {

@@ -301,7 +301,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	padding: 0 64px 0 8px !important;
 	gap: 8px !important;
 	align-items: center !important;
-	overflow: hidden;
+	overflow: visible;
 	z-index: 10 !important;
 	pointer-events: none;
 	color-scheme: inherit;
@@ -404,10 +404,11 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"],
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"] {
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.skip"] {
 	position: fixed !important;
 	top: auto !important;
-	bottom: 85px !important;
+	bottom: calc(68px * var(--tn-zoom, 1) + 27px) !important;
 	right: calc(50% - var(--cc-col) / 2 + 8px) !important;
 	left: auto !important;
 	z-index: 15 !important;
@@ -452,7 +453,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 		transform: translateY(0) scale(1);
 	}
 }
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]),
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]):not([data-role="omp.composer.skip"]),
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] {
 	opacity: 1;
 	transform: translateY(0) scale(1);
@@ -473,7 +474,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	animation-delay: 0.07s;
 	transition-delay: 0.14s, 0.12s;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]),
+html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]):not([data-role="omp.composer.skip"]),
 html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"],
 html.lay-dock.tabs-v:not(.tabs-auto) body:has(> nav#tabbar.tn-joined) main#panel:not(.ph-chat) ~ footer#widgetbar {
 	opacity: 0 !important;
