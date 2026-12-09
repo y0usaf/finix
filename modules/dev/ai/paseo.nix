@@ -82,6 +82,7 @@ in {
     user.files.".paseo/config.json" = {
       type = "merge";
       format = "json";
+      value.agents.providers.antigravity.enabled = false;
       value.agents.providers.fx = {
         extends = "acp";
         label = "fx";

@@ -11,7 +11,7 @@ import {
 	parseJsonPayload,
 } from "./goldfish-core.ts";
 
-const FALLBACK_ADVISOR = "antigravity-cli/gemini-4-neon";
+const FALLBACK_ADVISOR = "anthropic/claude-opus-5-5";
 const USAGE =
 	"usage: goldfish-audit --kind design|code|repo --target PATH [--target PATH ...] [--base REF] [--check-file PATH] [--cwd DIR]";
 

@@ -409,7 +409,7 @@
           (return (async ({next}: (arrow [] [
             (const next (await (call token [provider model])))
             (if' (infix [(dot next "secret") "===" undefined]) (throw' (new Error [(tpl ["usage_limit_reached: " (sub (infix [(dot next "error") "??" (tpl ["crest-auth json token " (sub provider) ": no credential"])]))])])))
-            (return (ternary (infix [provider "===" (str "google-gemini-cli") "||" provider "===" (str "google-antigravity")]) (call (dot JSON "stringify") [(obj [(prop "token" (dot next "secret")) (prop "projectId" (dot next "project"))])]) (dot next "secret")))
+            (return (ternary (infix [provider "===" (str "google-gemini-cli")]) (call (dot JSON "stringify") [(obj [(prop "token" (dot next "secret")) (prop "projectId" (dot next "project"))])]) (dot next "secret")))
           ]))))
         ]))
         blank

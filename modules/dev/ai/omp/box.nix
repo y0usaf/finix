@@ -997,6 +997,11 @@
     });
     config = pkgs.writeText "config.yml" ''
       setupVersion: 2
+      disabledProviders:
+        - antigravity-cli
+      providers:
+        antigravity-cli:
+          agent: native
       startup:
         setupWizard: false
         checkUpdate: false
@@ -1598,7 +1603,7 @@ in {
     };
     manzil.users.${user}.files = lib.genAttrs (map (name: ".local/state/omp-bot/bots/${name}/config.yml") cursorOff) (_: {
       generator = lib.mkDefault (lib.generators.toYAML {});
-      value.disabledProviders = ["cursor"];
+      value.disabledProviders = ["cursor" "antigravity-cli"];
     });
     finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"] ++ lib.optional cursorOn "omp-box-proxy-cursor";
     environment.systemPackages = [pkg];

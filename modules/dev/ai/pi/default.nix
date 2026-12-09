@@ -35,31 +35,9 @@ in {
       enabledModels = [
         "anthropic/claude-opus-5-5"
         "anthropic/claude-sonnet-5-5"
-        "google-gemini-cli/gemini-4-carbon"
       ];
 
       models.providers = {
-        google-gemini-cli = {
-          baseUrl = "https://cloudcode-pa.googleapis.com";
-          auth = "oauth";
-          models = [
-            {
-              id = "gemini-4-carbon";
-              name = "Gemini 4 Carbon";
-              api = "google-gemini-cli";
-              reasoning = true;
-              input = ["text" "image"];
-              contextWindow = 1048576;
-              maxTokens = 65536;
-              cost = {
-                input = 2;
-                output = 10;
-                cacheRead = 0.2;
-                cacheWrite = 0;
-              };
-            }
-          ];
-        };
         vercel-ai-gateway = {
           modelOverrides."zai/glm-5.3-flash".compat.vercelGatewayRouting.order = ["runware" "wafer"];
 

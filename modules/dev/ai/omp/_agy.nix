@@ -1,13 +1,13 @@
 {pkgs}: let
   inherit (pkgs) lib;
-  version = "1.5.24";
+  version = "1.5.27";
 in
   pkgs.stdenvNoCC.mkDerivation {
     pname = "agy";
     inherit version;
     src = pkgs.fetchurl {
-      url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/${version}-5270640559783936/linux-x64/cli_linux_x64.tar.gz";
-      sha512 = "00366289579d1e30e65a8b98ffff59ede938f3c2faf0b216701e2c78f0e9b71406026a93fced86aec98746e52f4c509cf7f5a2a96831d0441de1f34da1e20fe4";
+      url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/${version}-6126849739325440/linux-x64/cli_linux_x64.tar.gz";
+      sha512 = "10e4b681c388e020d56f25e07c1838d5dee2a23a57b2cd36bc354c02a58d212b6cbc3b0b7e713c8acd697ac1e74317abbd60aeebb6351ae21c3a158c7ecef8be";
     };
     nativeBuildInputs = [pkgs.patchelf];
     sourceRoot = ".";
