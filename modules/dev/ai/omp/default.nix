@@ -699,14 +699,10 @@ in {
         }}\n";
       ".gemini/config/skills.json".text = builtins.toJSON {
         entries = [
-          {path = "~/.omp/agent/skills";}
+          {path = "${config.users.users.${config.user.name}.home}/.omp/agent/skills";}
         ];
       };
-      ".gemini/config/plugins/finix/plugin.json".text = builtins.toJSON {
-        name = "finix";
-      };
-      ".gemini/config/plugins/finix/rules/AGENTS.md".text = config.user.dev.prompts.agentsMd.host;
-      ".gemini/config/plugins/finix/mcp_config.json".text = builtins.toJSON {
+      ".gemini/config/mcp_config.json".text = builtins.toJSON {
         mcpServers = {
           donsetch = {
             command = lib.getExe inputPackages.pi-donsetch.donsetch;
@@ -718,5 +714,10 @@ in {
           };
         };
       };
+      ".gemini/config/plugins/finix/plugin.json".text = builtins.toJSON {
+        name = "finix";
+        version = "1.0.0";
+      };
+      ".gemini/config/plugins/finix/rules/AGENTS.md".text = config.user.dev.prompts.agentsMd.host;
     };
 }
