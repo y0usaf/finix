@@ -553,11 +553,21 @@
     OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="''${PATH:+$PATH:}${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
   '';
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
+  agy = import ./_agy.nix {inherit pkgs;};
+  agyMcpSrc = pkgs.runCommand "agy-domain-mcp-src" {} ''
+    mkdir -p $out
+    cp ${./agy-mcp.ts} $out/agy-mcp.ts
+    cp -r ${./optchat} $out/optchat
+  '';
+  agyDomainMcp = pkgs.writeShellScriptBin "agy-domain-mcp" ''
+    exec ${pkgs.bun}/bin/bun ${agyMcpSrc}/agy-mcp.ts "$@"
+  '';
 in {
   user.persist.directories = [
     ".omp"
     ".local/share/omp"
     ".local/state/omp-secrets"
+    ".gemini"
   ];
 
   environment.systemPackages = [
@@ -565,6 +575,8 @@ in {
     pkgs.age
     pkgs.poppler-utils
     pkgs.sqlite
+    agy
+    agyDomainMcp
     ompSecret
     goldfishAudit
   ];
@@ -580,6 +592,7 @@ in {
           power.sleepPrevention = "off";
           advisor.enabled = true;
           advisor.reviewMode = "agent-end";
+          advisor.continueSeverity = "blocker";
           bash.gitGuard = true;
           startup.checkUpdate = false;
           startup.setupWizard = false;
@@ -684,5 +697,26 @@ in {
             }
           ];
         }}\n";
+      ".gemini/config/skills.json".text = builtins.toJSON {
+        entries = [
+          {path = "~/.omp/agent/skills";}
+        ];
+      };
+      ".gemini/config/plugins/finix/plugin.json".text = builtins.toJSON {
+        name = "finix";
+      };
+      ".gemini/config/plugins/finix/rules/AGENTS.md".text = config.user.dev.prompts.agentsMd.host;
+      ".gemini/config/plugins/finix/mcp_config.json".text = builtins.toJSON {
+        mcpServers = {
+          donsetch = {
+            command = lib.getExe inputPackages.pi-donsetch.donsetch;
+            args = ["mcp" "--supervised"];
+          };
+          omp-domain = {
+            command = lib.getExe agyDomainMcp;
+            args = [];
+          };
+        };
+      };
     };
 }
