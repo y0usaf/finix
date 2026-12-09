@@ -655,13 +655,13 @@
       "narHash": "sha256-ludHwMfIW8L4rM7nde1M5wqjDeHLVJXnYjCM9GOlaTk="
     },
     "omp-bot": {
-      "narHash": "sha256-8V3VyWA5MvWYMvNHGR8f/G6ZfZAfG7ZICIpfTucDaA8=",
+      "narHash": "sha256-GmNxj4Spu+VCvYvW9kOO6InVgL/+MEoFgK948nhweRI=",
       "type": "github",
-      "rev": "0fc98ea450cc7ced9617176895f5656149473018",
+      "rev": "58ab63ad27469b423b520de58e0815924745e7b3",
       "repo": "omp-bot",
       "pinType": "fetch",
       "owner": "y0usaf",
-      "lastModified": 1796784934
+      "lastModified": 1796792707
     },
     "paseo": {
       "follows": {
