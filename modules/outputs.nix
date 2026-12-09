@@ -3,9 +3,32 @@ inputs: let
   inherit (pkgs) lib;
   packagesFor = platform: builtins.mapAttrs (_: input: input.packages.${platform} or {}) inputs;
   rawInputPackages = packagesFor system;
-  ompBuild = rawInputPackages.oh-my-pi.omp.overrideAttrs (old: {
-    patches = (old.patches or []) ++ [./dev/ai/omp/native-tail-queue-working.patch ./dev/ai/omp/cursor-cleartext-http1.patch];
-  });
+  ompBuild =
+    (rawInputPackages.oh-my-pi.omp.override (prev: {
+      bun2nix =
+        prev.bun2nix
+        // {
+          fetchBunDeps = args:
+            prev.bun2nix.fetchBunDeps (args
+              // {
+                bunNix = {
+                  callPackage,
+                  fetchurl,
+                }:
+                  removeAttrs (callPackage args.bunNix {inherit fetchurl;}) ["@bufbuild/protobuf@2.15.0" "@connectrpc/connect@2.2.0" "@stencil-hq/vibemon@0.3.2"]
+                  // import ./dev/ai/omp/_bun-e2b.nix fetchurl;
+              });
+        };
+    })).overrideAttrs (old: {
+      patches =
+        (old.patches or [])
+        ++ [
+          ./dev/ai/omp/native-tail-queue-working.patch
+          ./dev/ai/omp/cursor-cleartext-http1.patch
+          ./dev/ai/omp/fallback-incident.patch
+          ./dev/ai/omp/silent-provider-abort.patch
+        ];
+    });
   optchatZoomE2e = pkgs.runCommand "optchat-zoom-e2e" {nativeBuildInputs = [pkgs.bun];} ''
     HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
     touch $out
@@ -101,7 +124,6 @@ inputs: let
     nativeBuildInputs = [pkgs.makeWrapper];
     postBuild = ''
       wrapProgram $out/bin/omp \
-        --set-default PI_AGY_PATH ${import ./dev/ai/omp/_agy.nix {inherit pkgs;}}/bin/agy \
         --suffix PATH : ${lib.makeBinPath [pkgs.netcat]}
     '';
   };

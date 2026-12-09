@@ -999,9 +999,7 @@
       setupVersion: 2
       disabledProviders:
         - antigravity-cli
-      providers:
-        antigravity-cli:
-          agent: native
+        - google-ai-ultra
       startup:
         setupWizard: false
         checkUpdate: false
@@ -1603,7 +1601,7 @@ in {
     };
     manzil.users.${user}.files = lib.genAttrs (map (name: ".local/state/omp-bot/bots/${name}/config.yml") cursorOff) (_: {
       generator = lib.mkDefault (lib.generators.toYAML {});
-      value.disabledProviders = ["cursor" "antigravity-cli"];
+      value.disabledProviders = ["cursor" "antigravity-cli" "google-ai-ultra"];
     });
     finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"] ++ lib.optional cursorOn "omp-box-proxy-cursor";
     environment.systemPackages = [pkg];

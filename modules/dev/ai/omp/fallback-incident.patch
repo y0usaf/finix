@@ -1,0 +1,256 @@
+commit befb75ee9571fd057f94e1a2c0eae3929e527109
+Author: y0usaf <74448287+y0usaf@users.noreply.github.com>
+Date:   Wed Dec 9 14:30:51 2026 -0500
+
+    fix(coding-agent): show the settled outcome of model fallbacks
+    
+    Keep confirmed fallback successes in the native transcript instead of expiring them as toasts.
+    Label switches as attempts and include the last provider error when an advisor pauses on exhausted quota.
+
+diff --git a/packages/coding-agent/src/advisor/runtime.ts b/packages/coding-agent/src/advisor/runtime.ts
+index 1d3bdb49cc..407cd5b5bc 100644
+--- a/packages/coding-agent/src/advisor/runtime.ts
++++ b/packages/coding-agent/src/advisor/runtime.ts
+@@ -103,7 +103,7 @@ export interface AdvisorRuntimeHost {
+ 	/** Surface a non-recovering advisor failure to the host UI without adding model-visible context. */
+ 	notifyFailure?(error: unknown): void;
+ 	/** Signal that the advisor paused on a quota/rate-limit after host-level recovery declined. */
+-	notifyQuotaExhausted?(): void;
++	notifyQuotaExhausted?(reason: string): void;
+ 	/** Watch for an available credential while quota-paused. Return the watcher cleanup. */
+ 	watchQuotaRecovery?(resume: () => void): () => void;
+ 	/** Stable identity for the live advisor model. Used to restore full transcript rendering after a model switch. */
+@@ -1734,7 +1734,9 @@ export class AdvisorRuntime {
+ 							logger.warn("advisor quota recovery watcher failed", { err: String(watchErr) });
+ 						}
+ 						try {
+-							this.host.notifyQuotaExhausted?.();
++							this.host.notifyQuotaExhausted?.(
++								terminalFailure?.errorMessage ?? (err instanceof Error ? err.message : String(err)),
++							);
+ 						} catch (notifyErr) {
+ 							logger.warn("advisor quota notification failed", { err: String(notifyErr) });
+ 						}
+diff --git a/packages/coding-agent/src/modes/controllers/event-controller.ts b/packages/coding-agent/src/modes/controllers/event-controller.ts
+index 57bb35cee8..e538c2dde5 100644
+--- a/packages/coding-agent/src/modes/controllers/event-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/event-controller.ts
+@@ -3,7 +3,7 @@ import type { AssistantMessage, ImageContent } from "@oh-my-pi/pi-ai";
+ import * as AIError from "@oh-my-pi/pi-ai/error";
+ import { getStreamingPartialJson } from "@oh-my-pi/pi-ai/utils/block-symbols";
+ import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
+-import { batch, isSettled, type Signal, signal } from "@oh-my-pi/pi-tui";
++import { batch, isSettled, jsx, type Signal, signal } from "@oh-my-pi/pi-tui";
+ import { notifyTerminal } from "@oh-my-pi/pi-tui/driver/session";
+ import { formatDuration, isRecord, logger, sanitizeText } from "@oh-my-pi/pi-utils";
+ import { INTENT_FIELD, toolIntentLabel } from "@oh-my-pi/pi-wire";
+@@ -54,6 +54,7 @@ import { SpeechEnhancer } from "../../tts/speech-enhancer";
+ import { vocalizer } from "../../tts/vocalizer";
+ import type { TranscriptBlock } from "../../ui/shell";
+ import { toolEditMode } from "../../ui/tools/edit";
++import { Notice } from "../../ui/transcript/messages/notices";
+ import { PREVIEW_LIMITS, previewLine, TRUNCATE_LENGTHS } from "../../utils/render-utils";
+ import { type RunFlowStatus, setRunStatus } from "../../utils/run-status";
+ import { reportProgramResume } from "../../utils/program-resume";
+@@ -2981,13 +2982,14 @@ export class EventController {
+ 		const reason = event.reason
+ 			? `\n${previewLine(sanitizeText(event.reason), TRUNCATE_LENGTHS.LINE * PREVIEW_LIMITS.COLLAPSED_LINES)}`
+ 			: "";
+-		this.ctx.showWarning(`Fallback: ${event.from} -> ${event.to}${reason}`);
++		this.ctx.showWarning(`Trying fallback (${event.role}): ${event.from} -> ${event.to}${reason}`);
+ 	}
+ 
+ 	async #handleRetryFallbackSucceeded(
+ 		event: Extract<AgentSessionEvent, { type: "retry_fallback_succeeded" }>,
+ 	): Promise<void> {
+-		this.ctx.showStatus(`Fallback succeeded on ${event.model}`);
++		const message = `Fallback (${event.role}) succeeded on ${event.model}`;
++		this.ctx.present(() => jsx(Notice, { tone: "success", message, term: { line: { message } } }));
+ 	}
+ 
+ 	async #handleTtsrTriggered(event: Extract<AgentSessionEvent, { type: "ttsr_triggered" }>): Promise<void> {
+diff --git a/packages/coding-agent/src/session/session-advisors.ts b/packages/coding-agent/src/session/session-advisors.ts
+index 7037bb10f8..3ecee6d49a 100644
+--- a/packages/coding-agent/src/session/session-advisors.ts
++++ b/packages/coding-agent/src/session/session-advisors.ts
+@@ -42,7 +42,7 @@ import { completeSimple, isUsageLimitOutcome, resolveModelServiceTier, streamSim
+ import * as AIError from "@oh-my-pi/pi-ai/error";
+ import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
+ import { modelsAreEqual } from "@oh-my-pi/pi-catalog/models";
+-import { extractHttpStatusFromError, logger, prompt } from "@oh-my-pi/pi-utils";
++import { extractHttpStatusFromError, logger, prompt, sanitizeText } from "@oh-my-pi/pi-utils";
+ import type { AdvisorConfig } from "../advisor/advisor-config-types";
+ import {
+ 	ADVISOR_SYNC_BACKLOG_MODES,
+@@ -101,6 +101,7 @@ import advisorBoundaryGuidance from "../prompts/advisor/boundary-guidance.md" wi
+ import advisorSystemPrompt from "../prompts/advisor/system.md" with { type: "text" };
+ import type { SecretObfuscator } from "../secrets/obfuscator";
+ import type { ImageDescriptions } from "../utils/image-vision-fallback";
++import { PREVIEW_LIMITS, previewLine, TRUNCATE_LENGTHS } from "../utils/render-utils";
+ import {
+ 	AUTO_THINKING,
+ 	concreteThinkingLevel,
+@@ -1818,11 +1819,13 @@ export class SessionAdvisors {
+ 						"advisor",
+ 					);
+ 				},
+-				notifyQuotaExhausted: () => {
++				notifyQuotaExhausted: reason => {
+ 					this.#advisorStatuses.set(slug, { name: advisorName, status: "quota_exhausted" });
++					const model = formatModelString(advisorAgent.state.model);
++					const detail = previewLine(sanitizeText(reason), TRUNCATE_LENGTHS.LINE * PREVIEW_LIMITS.COLLAPSED_LINES);
+ 					this.#host.emitNotice(
+ 						"warning",
+-						`Advisor "${advisorName}" quota exhausted — paused until a credential is available or the advisor is reset.`,
++						`Advisor "${advisorName}" quota exhausted on ${model}: ${detail}\nPaused until a credential is available or the advisor is reset.`,
+ 						"advisor",
+ 					);
+ 				},
+diff --git a/packages/coding-agent/test/agent-session-retry-fallback.test.ts b/packages/coding-agent/test/agent-session-retry-fallback.test.ts
+index 48c8c87962..961ac1e5b0 100644
+--- a/packages/coding-agent/test/agent-session-retry-fallback.test.ts
++++ b/packages/coding-agent/test/agent-session-retry-fallback.test.ts
+@@ -584,6 +584,101 @@ const SAGA_WRITE_FAILURES: SagaWriteFailure[] = [
+ describe("AgentSession retry fallback", () => {
+ 	const h = useRetryFallbackHarness();
+ 
++	const incidentOpus = "anthropic/claude-opus-5-5";
++	const incidentSol = "openai-codex/gpt-6.2-sol";
++	const incidentSolHigh = `${incidentSol}:high`;
++	const incidentOpus429 =
++		'429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}} retry-after-ms=6345000';
++	const solQuota = "429 insufficient_quota: Sol fixture quota exhausted";
++	const incidentSettings = { "retry.fallbackOn": "usage-limit", "retry.maxDelayMs": 10 };
++
++	it.each([false, true])("routes a primary exhausted Opus login to Sol (terminal Sol failure: %s)", async fails => {
++		vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
++		const noLogin =
++			"Failed to resolve API key for provider anthropic: usage_limit_reached: no login can serve the call";
++		const { session, requested, events } = h.fallback({
++			model: incidentOpus,
++			roles: { default: `${incidentOpus}:high` },
++			chains: [incidentSolHigh],
++			settings: incidentSettings,
++			session: { thinkingLevel: Effort.High },
++			respond: model => {
++				if (sel(model) === incidentOpus) {
++					return errorStream(model, { errorMessage: noLogin, errorId: AIError.create(AIError.Flag.UsageLimit) });
++				}
++				return fails ? { throw: solQuota } : { content: ["Sol answered the main turn"] };
++			},
++		});
++
++		await turn(session);
++
++		expect(requested).toEqual([incidentOpus, incidentSol]);
++		expect(events("retry_fallback_applied")).toEqual([
++			applied(`${incidentOpus}:high`, incidentSolHigh, "default", noLogin),
++		]);
++		if (fails) {
++			expect(events("retry_fallback_succeeded")).toEqual([]);
++			expect(lastAssistant(session)).toMatchObject({
++				stopReason: "error",
++				errorMessage: expect.stringContaining(solQuota),
++			});
++		} else {
++			expect(events("retry_fallback_succeeded")).toEqual([
++				{ type: "retry_fallback_succeeded", role: "default", model: incidentSolHigh },
++			]);
++			expect(lastAssistant(session).stopReason).toBe("stop");
++		}
++	});
++
++	it.each([false, true])("routes an advisor Opus 429 to Sol (terminal Sol failure: %s)", async fails => {
++		const markReached = vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
++		const { session, advisor, events } = advisorRun(h, {
++			roles: { advisor: `${incidentOpus}:medium` },
++			chains: { advisor: [incidentSolHigh] },
++			settings: incidentSettings,
++			respond: model => {
++				if (sel(model) === incidentOpus) {
++					return errorStream(model, {
++						errorMessage: incidentOpus429,
++						errorId: AIError.create(AIError.Flag.UsageLimit, AIError.Flag.Transient),
++						errorStatus: 429,
++					});
++				}
++				return fails ? { throw: solQuota } : { content: ["Sol completed the advisor review"] };
++			},
++		});
++
++		const settled = untilEvent(session, event => event.type === "advisor_yielded");
++		await turn(session);
++		await settled;
++
++		expect(advisor.requested).toEqual([incidentOpus, incidentSol]);
++		expect(markReached).toHaveBeenCalledWith(
++			"anthropic",
++			expect.any(String),
++			expect.objectContaining({
++				retryAfterMs: 6_345_000,
++				providerTimed: true,
++			}),
++		);
++		expect(events("retry_fallback_applied")).toEqual([
++			applied(`${incidentOpus}:medium`, incidentSolHigh, "advisor", "retry-after-ms=6345000"),
++		]);
++		if (fails) {
++			expect(events("retry_fallback_succeeded")).toEqual([]);
++			expect(events("notice")).toContainEqual(
++				expect.objectContaining({
++					source: "advisor",
++					message: expect.stringContaining(`${incidentSol}: ${solQuota}`),
++				}),
++			);
++		} else {
++			expect(events("retry_fallback_succeeded")).toEqual([
++				{ type: "retry_fallback_succeeded", role: "advisor", model: incidentSolHigh },
++			]);
++		}
++	});
++
+ 	it("advances through a role-keyed fallback chain across retries", async () => {
+ 		const { session, requested, contexts, events } = h.fallback({
+ 			chains: [MINI, GPT4O],
+diff --git a/packages/coding-agent/test/event-controller-error-banner.test.ts b/packages/coding-agent/test/event-controller-error-banner.test.ts
+index 6dd21a7a91..cbeae99bd7 100644
+--- a/packages/coding-agent/test/event-controller-error-banner.test.ts
++++ b/packages/coding-agent/test/event-controller-error-banner.test.ts
+@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, setSystemTime, vi } from "bun:test";
+ import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+ import * as AIError from "@oh-my-pi/pi-ai/error";
+ import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
++import { UiHelpers } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
+ import { PREVIEW_LIMITS, TRUNCATE_LENGTHS } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
+ import { workingMessage, type WorkingSpec } from "../src/ui/dock/working";
+ import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
+@@ -82,6 +83,29 @@ describe("EventController error banner", () => {
+ 		expect(Bun.stringWidth(lines[1])).toBeLessThanOrEqual(TRUNCATE_LENGTHS.LINE * PREVIEW_LIMITS.COLLAPSED_LINES);
+ 	});
+ 
++	it("reports an advisor fallback as an attempt until Sol succeeds in the transcript", async () => {
++		const { controller, ctx } = createFixture();
++		const ui = new UiHelpers(ctx);
++		vi.spyOn(ctx, "showStatus").mockImplementation((...args) => ui.showStatus(...args));
++		const showWarning = vi.spyOn(ctx, "showWarning");
++		const model = "openai-codex/gpt-6.2-sol:high";
++		await emit(controller, "retry_fallback_applied", {
++			from: "anthropic/claude-opus-5-5:medium",
++			to: model,
++			role: "advisor",
++			reason: "Advisor request failed: HTTP 429 rate_limit_error retry-after-ms=6345000",
++		});
++		const beforeSuccess = ctx.shell.transcript.blocks().length;
++		await emit(controller, "retry_fallback_succeeded", { model, role: "advisor" });
++		const blocks = ctx.shell.transcript.blocks();
++		expect(blocks).toHaveLength(beforeSuccess + 1);
++		const [receipt] = blocks.at(-1)!.native();
++		expect(receipt?.kind).toBe("row");
++		expect(receipt?.props()).toMatchObject({ role: "omp.notice.success" });
++		expect(blockText(blocks.at(-1)!)).toContain(`Fallback (advisor) succeeded on ${model}`);
++		expect(showWarning).toHaveBeenCalledWith(expect.stringContaining("Trying fallback"));
++	});
++
+ 	it("pins a terminal provider error, hiding the inline copy until the next turn starts", async () => {
+ 		const errorMessage = "Output blocked by content filtering policy";
+ 		const { controller, showPinnedError, clearPinnedError, setErrorPinned } = await endedOn(errorReply(errorMessage));

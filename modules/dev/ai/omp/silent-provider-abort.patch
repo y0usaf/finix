@@ -1,0 +1,256 @@
+commit 9ce0470acf0cc078fa8fc699d14cedfd11bd8d8e
+Author: y0usaf <74448287+y0usaf@users.noreply.github.com>
+Date:   Wed Dec 9 12:34:25 2026 -0500
+
+    fix(coding-agent): show the error of an extension that aborts a turn and throws
+    
+    An extension event handler that called ctx.abort() and then threw (optchat's
+    context-budget stop does exactly this) ended the turn as an empty, silent
+    "Interrupted by user": ctx.abort() is session.abort({ reason: USER_INTERRUPT_LABEL }),
+    the runner's race returned EXTENSION_HANDLER_ABORTED and dropped the thrown error,
+    agent-loop's endAbortedBeforeModel built an empty aborted message from the signal
+    reason, and AgentSession stamped it UserInterrupt (errorId 0x04001000), so the
+    transcript stayed quiet and retry/fallback never looked at it.
+    
+    The runner now holds an abort a handler asks for during its synchronous part until
+    that part ends. If the handler threw (synchronously, or with an already rejected
+    promise), the abort fires with the error as its reason and the error is reported;
+    otherwise it fires unchanged, so a bare ctx.abort() is still a user interrupt. An
+    abort called after the handler's first await fires at once, as before.
+    ctx.abort(reason?) lets an extension name the reason directly.
+
+diff --git a/packages/coding-agent/src/extensibility/extensions/runner.ts b/packages/coding-agent/src/extensibility/extensions/runner.ts
+index 0f262a16d5..9d0f70b81d 100644
+--- a/packages/coding-agent/src/extensibility/extensions/runner.ts
++++ b/packages/coding-agent/src/extensibility/extensions/runner.ts
+@@ -359,6 +359,7 @@ function createHandlerContext(
+ 	ui: ExtensionUIContext,
+ 	handlerSignal: AbortSignal,
+ 	timeoutBudget?: HandlerTimeoutBudget,
++	abort?: (reason?: string) => void,
+ ): ExtensionContext {
+ 	const scoped: ExtensionContext = Object.create(ctx);
+ 	Object.defineProperty(scoped, "ui", {
+@@ -366,9 +367,45 @@ function createHandlerContext(
+ 		enumerable: true,
+ 		configurable: true,
+ 	});
++	if (abort) Object.defineProperty(scoped, "abort", { value: abort, enumerable: true, configurable: true });
+ 	return scoped;
+ }
+ 
++interface HeldHandlerAbort {
++	abort(reason?: string): void;
++	release(outcome: { value: unknown } | { error: unknown }): void;
++	failure?: { error: unknown };
++}
++
++function holdHandlerAbort(ctx: ExtensionContext, fallback: string): HeldHandlerAbort {
++	let held: { reason?: string } | undefined;
++	let released = false;
++	const state: HeldHandlerAbort = {
++		abort(reason) {
++			if (released) ctx.abort(reason);
++			else held ??= { reason };
++		},
++		release(outcome) {
++			released = true;
++			if (!held) return;
++			const { reason } = held;
++			held = undefined;
++			let error: unknown;
++			if ("error" in outcome) error = outcome.error;
++			else if (outcome.value instanceof Promise && Bun.peek.status(outcome.value) === "rejected") {
++				error = Bun.peek(outcome.value);
++			} else {
++				ctx.abort(reason);
++				return;
++			}
++			state.failure = { error };
++			const text = (error instanceof Error ? error.message : String(error)).trim();
++			ctx.abort(reason ?? (text || fallback));
++		},
++	};
++	return state;
++}
++
+ /**
+  * Race `work` against a `timeoutMs` budget and optional cancellation signal,
+  * clearing the timer and abort listener as soon as one branch settles.
+@@ -651,7 +688,7 @@ export class ExtensionRunner {
+ 	#getModel: () => Model | undefined = () => undefined;
+ 	#isIdleFn: () => boolean = () => true;
+ 	#waitForIdleFn: () => Promise<void> = async () => {};
+-	#abortFn: () => void = () => {};
++	#abortFn: (reason?: string) => void = () => {};
+ 	#hasPendingMessagesFn: () => boolean = () => false;
+ 	#getContextUsageFn: () => ContextUsage | undefined = () => undefined;
+ 	#compactFn: (instructionsOrOptions?: string | CompactOptions) => Promise<void> = async () => {};
+@@ -2180,7 +2217,7 @@ export class ExtensionRunner {
+ 			},
+ 			models: createExtensionModelQuery(this.modelRegistry, this.settings, getModel),
+ 			isIdle: () => this.#isIdleFn(),
+-			abort: () => this.#abortFn(),
++			abort: reason => this.#abortFn(reason),
+ 			hasPendingMessages: () => this.#hasPendingMessagesFn(),
+ 			shutdown: () => this.#shutdownHandler(),
+ 			resolvePlanReview: (reviewId, choice, input) => this.#resolvePlanReviewFn(reviewId, choice, input),
+@@ -2338,6 +2375,7 @@ export class ExtensionRunner {
+ 		const registrationScope: ToolRegistrationScope = { pending: new Set(), closed: false };
+ 		let handlerResult: R | typeof EXTENSION_HANDLER_TIMEOUT | typeof EXTENSION_HANDLER_ABORTED | undefined;
+ 		let handlerFailure: { error: unknown } | undefined;
++		const heldAbort = holdHandlerAbort(ctx, `Extension ${ext.label ?? ext.path} failed in its ${event.type} handler`);
+ 		try {
+ 			handlerResult = await withActiveSettings(this.settings, () =>
+ 				raceHandlerWithTimeout(
+@@ -2354,10 +2392,19 @@ export class ExtensionRunner {
+ 									SESSION_BEFORE_EVENTS[event.type] === true
+ 									? budget
+ 									: undefined,
++								heldAbort.abort,
+ 							);
+-							result = await this.#toolRegistrationScope.run(registrationScope, () =>
+-								handler(event, handlerContext),
+-							);
++							result = await this.#toolRegistrationScope.run(registrationScope, () => {
++								let value: ReturnType<typeof handler>;
++								try {
++									value = handler(event, handlerContext);
++								} catch (error) {
++									heldAbort.release({ error });
++									throw error;
++								}
++								heldAbort.release({ value });
++								return value;
++							});
+ 						} catch (error) {
+ 							handlerFailure = { error };
+ 						} finally {
+@@ -2379,7 +2426,10 @@ export class ExtensionRunner {
+ 		} finally {
+ 			registrationScope.closed = true;
+ 		}
+-		if (handlerResult === EXTENSION_HANDLER_ABORTED) return undefined;
++		if (handlerResult === EXTENSION_HANDLER_ABORTED) {
++			if (!heldAbort.failure) return undefined;
++			handlerFailure ??= heldAbort.failure;
++		}
+ 		if (handlerResult === EXTENSION_HANDLER_TIMEOUT) {
+ 			const error = `handler timed out after ${timeoutMs}ms`;
+ 			logger.warn("Extension handler timed out", {
+diff --git a/packages/coding-agent/src/extensibility/extensions/types.ts b/packages/coding-agent/src/extensibility/extensions/types.ts
+index 5fbeb9b347..c25c1b3f2f 100644
+--- a/packages/coding-agent/src/extensibility/extensions/types.ts
++++ b/packages/coding-agent/src/extensibility/extensions/types.ts
+@@ -907,7 +907,7 @@ export interface ExtensionContext {
+ 	/** Whether the agent is idle (not streaming) */
+ 	isIdle(): boolean;
+ 	/** Abort the current agent operation */
+-	abort(): void;
++	abort(reason?: string): void;
+ 	/** Whether there are queued messages waiting */
+ 	hasPendingMessages(): boolean;
+ 	/** Gracefully shutdown and exit. */
+@@ -2683,7 +2683,7 @@ export interface ExtensionActions {
+ export interface ExtensionContextActions {
+ 	getModel: () => Model | undefined;
+ 	isIdle: () => boolean;
+-	abort: () => void;
++	abort: (reason?: string) => void;
+ 	hasPendingMessages: () => boolean;
+ 	shutdown: () => void;
+ 	resolvePlanReview?: (
+diff --git a/packages/coding-agent/src/modes/acp/acp-agent.ts b/packages/coding-agent/src/modes/acp/acp-agent.ts
+index cfe21d566f..d85eeaceba 100644
+--- a/packages/coding-agent/src/modes/acp/acp-agent.ts
++++ b/packages/coding-agent/src/modes/acp/acp-agent.ts
+@@ -3359,8 +3359,8 @@ export class AcpAgent implements Agent {
+ 			{
+ 				getModel: () => record.session.model,
+ 				isIdle: () => !record.session.isStreaming,
+-				abort: () => {
+-					void record.session.abort({ reason: USER_INTERRUPT_LABEL });
++				abort: reason => {
++					void record.session.abort({ reason: reason ?? USER_INTERRUPT_LABEL });
+ 				},
+ 				hasPendingMessages: () => record.session.queuedMessageCount > 0,
+ 				shutdown: () => {},
+diff --git a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
+index 839a116b26..7ddfd10260 100644
+--- a/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/extension-ui-controller.ts
+@@ -407,7 +407,7 @@ export class ExtensionUiController {
+ 		const contextActions: ExtensionContextActions = {
+ 			getModel: () => session.model,
+ 			isIdle: () => !session.isStreaming,
+-			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
++			abort: reason => session.abort({ reason: reason ?? USER_INTERRUPT_LABEL }),
+ 			hasPendingMessages: () => session.queuedMessageCount > 0,
+ 			shutdown: () => this.ctx.requestShutdown(),
+ 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
+diff --git a/packages/coding-agent/src/modes/runtime-init.ts b/packages/coding-agent/src/modes/runtime-init.ts
+index 84134bb385..9bf640cf1f 100644
+--- a/packages/coding-agent/src/modes/runtime-init.ts
++++ b/packages/coding-agent/src/modes/runtime-init.ts
+@@ -144,7 +144,7 @@ export async function initializeExtensions(session: AgentSession, options: Initi
+ 		{
+ 			getModel: () => session.model,
+ 			isIdle: () => !session.isStreaming,
+-			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
++			abort: reason => session.abort({ reason: reason ?? USER_INTERRUPT_LABEL }),
+ 			hasPendingMessages: () => session.queuedMessageCount > 0,
+ 			shutdown,
+ 			getContextUsage: () => session.getContextUsage(),
+diff --git a/packages/coding-agent/test/extensions-runner.test.ts b/packages/coding-agent/test/extensions-runner.test.ts
+index f4cc3a77b5..047b517c8b 100644
+--- a/packages/coding-agent/test/extensions-runner.test.ts
++++ b/packages/coding-agent/test/extensions-runner.test.ts
+@@ -461,6 +461,48 @@ describe("ExtensionRunner", () => {
+ 			expect(errors).toMatchObject([{ event: "context", error: expect.stringContaining("Handler error!") }]);
+ 		});
+ 
++		describe("a context handler that stops the turn with ctx.abort()", () => {
++			const run = async (body: string) => {
++				const { runner, errors } = await setup({
++					"stop.ts": ext(`pi.on("context", async (_event, ctx) => {${body}});`),
++				});
++				const controller = new AbortController();
++				const reasons: (string | undefined)[] = [];
++				init(runner, {
++					context: {
++						abort: reason => {
++							reasons.push(reason);
++							controller.abort(reason ?? "Interrupted by user");
++						},
++					},
++				});
++				const emitted = runner.emitContext([{ role: "user", content: "hi", timestamp: 1 }], controller.signal);
++				await expect(emitted).rejects.toBe(controller.signal.reason);
++				return { reasons, errors, reason: controller.signal.reason };
++			};
++
++			it("ends the turn with the error it throws after aborting, not a silent user interrupt", async () => {
++				const { reasons, errors, reason } = await run(
++					`ctx.abort(); throw new Error("optchat: would send 5199869 tokens");`,
++				);
++				expect(reasons).toEqual(["optchat: would send 5199869 tokens"]);
++				expect(reason).toBe("optchat: would send 5199869 tokens");
++				expect(errors).toMatchObject([{ event: "context", error: "optchat: would send 5199869 tokens" }]);
++			});
++
++			it("keeps a bare abort a user interrupt", async () => {
++				const { reasons, errors, reason } = await run(`ctx.abort();`);
++				expect(reasons).toEqual([undefined]);
++				expect(reason).toBe("Interrupted by user");
++				expect(errors).toEqual([]);
++			});
++
++			it("keeps the reason the handler gave", async () => {
++				const { reasons } = await run(`ctx.abort("over budget"); throw new Error("detail");`);
++				expect(reasons).toEqual(["over budget"]);
++			});
++		});
++
+ 		it("drops and reports messages a handler returns without valid content (#20910)", async () => {
+ 			const { runner, errors } = await setup({
+ 				"malformed.ts": ext(

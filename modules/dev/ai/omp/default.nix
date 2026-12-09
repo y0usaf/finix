@@ -553,15 +553,6 @@
     OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="''${PATH:+$PATH:}${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
   '';
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
-  agy = import ./_agy.nix {inherit pkgs;};
-  agyMcpSrc = pkgs.runCommand "agy-domain-mcp-src" {} ''
-    mkdir -p $out
-    cp ${./agy-mcp.ts} $out/agy-mcp.ts
-    cp -r ${./optchat} $out/optchat
-  '';
-  agyDomainMcp = pkgs.writeShellScriptBin "agy-domain-mcp" ''
-    exec ${pkgs.bun}/bin/bun ${agyMcpSrc}/agy-mcp.ts "$@"
-  '';
 in {
   user.persist.directories = [
     ".omp"
@@ -575,8 +566,6 @@ in {
     pkgs.age
     pkgs.poppler-utils
     pkgs.sqlite
-    agy
-    agyDomainMcp
     ompSecret
     goldfishAudit
   ];
@@ -588,7 +577,7 @@ in {
         generator = lib.generators.toYAML {};
         value = {
           defaultThinkingLevel = catalog.ompThinkingLevel;
-          disabledProviders = ["ollama" "lm-studio" "llama.cpp" "cursor"];
+          disabledProviders = ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli"];
           power.sleepPrevention = "off";
           advisor.enabled = true;
           advisor.reviewMode = "agent-end";
@@ -637,7 +626,7 @@ in {
           };
           modelRoles =
             {
-              default = "antigravity-cli/gemini-4-neon";
+              default = "${catalog.defaultProvider}/${catalog.defaultModel}";
               advisor = catalog.advisorModel;
               judge = catalog.judgeModel;
               task = catalog.taskModel;
@@ -646,13 +635,8 @@ in {
             // lib.optionalAttrs config.hardware.nvidia.enable {
               local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
             };
-          retry.fallbackChains =
-            catalog.fallbackChains
-            // {
-              default = ["${catalog.defaultProvider}/${catalog.defaultModel}"] ++ catalog.fallbackChains.default;
-            };
+          retry.fallbackChains = catalog.fallbackChains;
           retry.fallbackOn = "usage-limit";
-          providers.antigravity-cli.agent = "native";
           tier = {
             openai = "none";
             anthropic = "none";
@@ -701,27 +685,5 @@ in {
             }
           ];
         }}\n";
-      ".gemini/config/skills.json".text = builtins.toJSON {
-        entries = [
-          {path = "${config.users.users.${config.user.name}.home}/.omp/agent/skills";}
-        ];
-      };
-      ".gemini/config/mcp_config.json".text = builtins.toJSON {
-        mcpServers = {
-          donsetch = {
-            command = lib.getExe inputPackages.pi-donsetch.donsetch;
-            args = ["mcp" "--supervised"];
-          };
-          omp-domain = {
-            command = lib.getExe agyDomainMcp;
-            args = [];
-          };
-        };
-      };
-      ".gemini/config/plugins/finix/plugin.json".text = builtins.toJSON {
-        name = "finix";
-        version = "1.0.0";
-      };
-      ".gemini/config/plugins/finix/rules/AGENTS.md".text = config.user.dev.prompts.agentsMd.host;
     };
 }
