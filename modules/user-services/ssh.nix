@@ -47,6 +47,12 @@ in {
           IdentitiesOnly yes
           ForwardAgent yes
 
+      Host laptop desktop-4otp59s
+          HostName desktop-4otp59s.home
+          User admin
+          IdentityFile ${homeDir}/.ssh/id_ed25519_laptop
+          IdentitiesOnly yes
+
       Host android-phone phone
           HostName ${config.tailnet.addresses.y0usaf-phone}
           Port 8022
