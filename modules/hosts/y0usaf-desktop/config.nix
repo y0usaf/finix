@@ -25,6 +25,13 @@ in {
         "cpu.max" = cpuThreads * perThread * 6 / 10;
       };
     };
+    tasks.build-cpuset = {
+      description = "keep nix and cargo builds on the second CCD";
+      command = pkgs.writeShellScript "build-cpuset" ''
+        echo 8-15,24-31 > /sys/fs/cgroup/build/cpuset.cpus
+      '';
+      log = true;
+    };
     services = {
       scx-lavd = {
         description = "sched_ext latency-aware scheduler";
