@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   ompBox,
@@ -267,7 +268,7 @@ in {
 
   microvm = {
     hypervisor = "qemu";
-    mem = 8192;
+    mem = 16384;
     vcpu = 4;
     balloon = true;
     storeOnDisk = false;
@@ -385,6 +386,18 @@ in {
   };
   fonts.packages = [pkgs.noto-fonts-cjk-sans];
   documentation.enable = false;
+
+  zramSwap.enable = true;
+  systemd.slices = lib.listToAttrs (map (bot:
+    lib.nameValuePair "user-${toString bot.uid}" {
+      overrideStrategy = "asDropin";
+      sliceConfig = {
+        MemoryHigh = "40%";
+        MemoryMax = "50%";
+        MemorySwapMax = "${toString (config.microvm.mem / 4)}M";
+      };
+    })
+  bots);
 
   boot = {
     kernelParams = [
