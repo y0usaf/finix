@@ -24,9 +24,10 @@ import {
 } from "./store.ts";
 import { type Part, Tree, cut, end, partKey, start } from "./tree.ts";
 
-const PROVIDER = "openai-codex";
-const MODEL = "gpt-6-luna";
-const PROXY = process.env.OPTCHAT_PROXY || "http://127.0.0.1:8899/openai-codex";
+const CHAIN = ["anthropic/claude-haiku-5-5", "openai-codex/gpt-6-luna", "vercel-ai-gateway/deepseek/deepseek-v4-flash"];
+const GATEWAY = process.env.OPTCHAT_GATEWAY || "http://127.0.0.1:8899";
+const MOUNTED = new Set(["anthropic", "openai-codex"]);
+const KEYS: Record<string, string> = { anthropic: "sk-ant-oat-crest" };
 const EFFORT = "low";
 const JOBS = 8;
 const TRIES = 2;
@@ -113,6 +114,20 @@ output only the line, without an id+n| head; non-ASCII characters cost
 const describe = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 const report = (text: string) => process.stderr.write(`optchat: ${text}\n`);
 
+type Model = Parameters<typeof completeSimple>[0];
+type Reply = Awaited<ReturnType<typeof completeSimple>>;
+
+function route(name: string, resolve: (name: string) => Model | undefined): Model {
+	const provider = name.slice(0, name.indexOf("/"));
+	const id = name.slice(provider.length + 1);
+	const known = resolve(name);
+	const model =
+		known?.provider === provider && known.id === id ? known : getBundledModels(provider).find((m) => m.id === id);
+	if (model === undefined) throw new Error(`no model ${name}`);
+	const mount = MOUNTED.has(provider) ? `/${provider}` : new URL(model.baseUrl).pathname.replace(/\/$/, "");
+	return { ...model, baseUrl: `${GATEWAY}${mount}` };
+}
+
 function complete(file: string): string {
 	let data: string;
 	try {
@@ -138,17 +153,15 @@ class Memory {
 	readonly tree = new Tree((p, text) => {
 		if (!this.written.has(partKey(p))) this.pending.push({ l: p.l, i: p.i, text });
 	});
-	readonly model;
+	readonly chain: Model[];
 	dirty = true;
 
 	quiet(): boolean {
 		return this.busy.size === 0 && this.pending.length === 0 && this.later.size === 0 && !this.dirty;
 	}
 
-	constructor() {
-		const luna = getBundledModels(PROVIDER).find((model) => model.id === MODEL);
-		if (luna === undefined) throw new Error(`no bundled model ${PROVIDER}/${MODEL}`);
-		this.model = { ...luna, baseUrl: PROXY };
+	constructor(resolve: (name: string) => Model | undefined) {
+		this.chain = CHAIN.map((name) => route(name, resolve));
 	}
 
 	load(): void {
@@ -323,15 +336,7 @@ class Memory {
 		];
 		const lines: string[] = [];
 		for (;;) {
-			const reply = await completeSimple(
-				this.model,
-				{ systemPrompt: [COMPACT_PROMPT], messages },
-				{ apiKey: "crest", reasoning: EFFORT, sessionId: "optchat" },
-			);
-			this.spend(p, reply);
-			if (reply.stopReason === "error" || reply.stopReason === "aborted") {
-				throw new Error(`${reply.stopReason}: ${reply.errorMessage ?? "no message"}`);
-			}
+			const reply = await this.ask(p, messages);
 			const text = reply.content
 				.map((block) => (block.type === "text" ? block.text : ""))
 				.join("")
@@ -348,7 +353,28 @@ class Memory {
 		}
 	}
 
-	spend(p: Part, reply: Awaited<ReturnType<typeof completeSimple>>): void {
+	async ask(p: Part, messages: Parameters<typeof completeSimple>[1]["messages"]): Promise<Reply> {
+		const failed: string[] = [];
+		for (const model of this.chain) {
+			const name = `${model.provider}/${model.id}`;
+			try {
+				const reply = await completeSimple(
+					model,
+					{ systemPrompt: [COMPACT_PROMPT], messages },
+					{ apiKey: KEYS[model.provider] ?? "crest", reasoning: EFFORT, sessionId: "optchat" },
+				);
+				this.spend(p, reply);
+				if (reply.stopReason !== "error" && reply.stopReason !== "aborted") return reply;
+				failed.push(`${name} ${reply.stopReason}: ${reply.errorMessage ?? "no message"}`);
+			} catch (error) {
+				failed.push(`${name} threw: ${describe(error)}`);
+			}
+			report(`summary of ${start(p)}+${2 ** p.l}: ${failed.at(-1)}`);
+		}
+		throw new Error(`every model failed: ${failed.join("; ")}`);
+	}
+
+	spend(p: Part, reply: Reply): void {
 		const usage = reply.usage;
 		const row = {
 			time: Date.now(),
@@ -371,7 +397,7 @@ export default function optchatd(pi: ExtensionAPI): void {
 		try {
 			fs.mkdirSync(DIR, { recursive: true });
 			fs.writeFileSync(LOCK, String(process.pid));
-			const memory = new Memory();
+			const memory = new Memory((name) => ctx.models.resolve(name));
 			memory.load();
 			const idle = Number(process.env.OPTCHAT_IDLE_MS ?? 120_000);
 			let quiet = 0;
@@ -383,7 +409,7 @@ export default function optchatd(pi: ExtensionAPI): void {
 				report(`nothing to summarize for ${idle / 1000}s, stopping`);
 				process.exit(0);
 			}, 1000);
-			report(`serving ${memory.tree.msgs.length} messages from ${DIR}`);
+			report(`serving ${memory.tree.msgs.length} messages from ${DIR} with ${CHAIN.join(" -> ")}`);
 		} catch (error) {
 			report(`cannot start: ${describe(error)}`);
 			process.exit(1);

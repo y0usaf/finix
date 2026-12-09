@@ -26,7 +26,7 @@
       exec 9>${dir}/optchatd.lock
       flock -n 9 || { echo "optchat: already running (${dir}/optchatd.lock is held)" >&2; exit 1; }
       exec ${omp}/bin/omp --mode rpc --no-ui --no-session --no-extensions --tools "" --no-lsp --no-skills --no-rules --no-title \
-        -e ${./optchat}/service.ts <>${dir}/optchatd.fifo >/dev/null
+        --model anthropic/claude-haiku-5-5 -e ${./optchat}/service.ts <>${dir}/optchatd.fifo >/dev/null
     '';
   };
 
