@@ -645,14 +645,14 @@
       "narHash": "sha256-AUD4InJJPyjGLfpSX2r7mNI0ChpcpAT9dLhTz+C7lU0="
     },
     "oh-my-pi": {
-      "lastModified": 1796843571,
+      "lastModified": 1796844651,
       "ref": "feat/agy-native-agent",
-      "rev": "0a62f708fb667c424cd1b19350f4868aa7a25ebe",
+      "rev": "befb75ee9571fd057f94e1a2c0eae3929e527109",
       "shallow": true,
       "type": "git",
       "url": "https://github.com/y0usaf/oh-my-pi",
       "pinType": "flake",
-      "narHash": "sha256-qwT9R7JaX7RwFCKvYSuHqEgx+6Cg9Z8FprEUS4JjXG8="
+      "narHash": "sha256-4IFFiU7bIJuFUMLn1EzMu1oUtj5036MMCqiQJL85ioo="
     },
     "omp-bot": {
       "lastModified": 1796801925,
