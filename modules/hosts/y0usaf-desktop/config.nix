@@ -5,6 +5,7 @@
 }: let
   cpuThreads = 32;
   perThread = 100000;
+  ccd1 = "8-15,24-31";
 in {
   networking.hostName = "y0usaf-desktop";
 
@@ -25,14 +26,23 @@ in {
         "cpu.max" = cpuThreads * perThread * 6 / 10;
       };
     };
-    tasks.build-cpuset = {
-      description = "keep nix and cargo builds on the second CCD";
-      command = pkgs.writeShellScript "build-cpuset" ''
-        echo 8-15,24-31 > /sys/fs/cgroup/build/cpuset.cpus
-      '';
-      log = true;
-    };
     services = {
+      ccd1-cpuset = {
+        description = "keep builds and bot process trees on the second CCD";
+        command = pkgs.writeShellScript "ccd1-cpuset" ''
+          export PATH=${lib.makeBinPath [pkgs.coreutils]}
+          groups() { printf '%s\n' /sys/fs/cgroup/build /sys/fs/cgroup/system/{omp-bot-*,omp-box,cubot-chromium,baobot-chromium}; }
+          trap 'for cg in $(groups); do echo > "$cg/cpuset.cpus"; done 2>/dev/null; exit 0' TERM INT
+          while :; do
+            for cg in $(groups); do
+              [ -e "$cg/cpuset.cpus" ] && [ "$(< "$cg/cpuset.cpus")" != ${ccd1} ] && echo ${ccd1} > "$cg/cpuset.cpus"
+            done 2>/dev/null
+            sleep 2 &
+            wait $!
+          done
+        '';
+        log = true;
+      };
       scx-lavd = {
         description = "sched_ext latency-aware scheduler";
         command = "${pkgs.scx.full}/bin/scx_lavd --no-core-compaction";
