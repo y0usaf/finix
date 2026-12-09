@@ -345,7 +345,11 @@ in {
           : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"
           : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
           : "''${OMP_BOT_PERSIST:=${persist}}"
-          : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
+          : "''${OMP_BOT_MODEL:=${
+            if config.user.dev.omp.primaryModel != null
+            then config.user.dev.omp.primaryModel
+            else "${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}"
+          }}"
         '';
       }
       // lib.optionalAttrs (config.user.tools.tern.plugins.enable or true) {

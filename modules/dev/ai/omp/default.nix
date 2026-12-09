@@ -553,137 +553,161 @@
     OMP_HELPER_BIN="''${OMP_HELPER_BIN:-${omp}/bin/omp}" PATH="''${PATH:+$PATH:}${lib.makeBinPath [pkgs.git]}" exec ${pkgs.bun}/bin/bun ${./goldfish}/goldfish-audit.ts "$@"
   '';
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
-in {
-  user.persist.directories = [
-    ".omp"
-    ".local/share/omp"
-    ".local/state/omp-secrets"
-    ".gemini"
-  ];
-
-  environment.systemPackages = [
-    pkgs.jq
-    pkgs.age
-    pkgs.poppler-utils
-    pkgs.sqlite
-    ompSecret
-    goldfishAudit
-  ];
-
-  user.files =
-    lib.mapAttrs' (name: source: lib.nameValuePair ".omp/agent/ext/${name}" {source = "${source}";}) extLinks
-    // {
-      ".omp/agent/config.yml" = {
-        generator = lib.generators.toYAML {};
-        value = {
-          defaultThinkingLevel = catalog.ompThinkingLevel;
-          disabledProviders = ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli"];
-          power.sleepPrevention = "off";
-          advisor.enabled = true;
-          advisor.reviewMode = "agent-end";
-          advisor.continueSeverity = "blocker";
-          bash.gitGuard = true;
-          startup.checkUpdate = false;
-          startup.setupWizard = false;
-          startup.quiet = true;
-          display.hideToolActivity = true;
-          setupVersion = 3;
-          dev.autoqa = false;
-          debug.enabled = false;
-          exa.enabled = false;
-          hideThinkingBlock = true;
-          inlineToolDescriptors = "off";
-          tools.commands = false;
-          mcp.evalNamespaces = true;
-          recap.enabled = false;
-          plan.enabled = false;
-          lsp.enabled = false;
-          todo.enabled = false;
-          astEdit.enabled = false;
-          task = {
-            maxConcurrency = 0;
-            maxRecursionDepth = -1;
-            workerThreads = 8;
-            isolation.enabled = true;
-            autoParallel = "off";
-            disabledAgents = ["scout" "reviewer" "security-reviewer" "sonic" "designer" "librarian" "seance"];
-            eager = "off";
-            completionProbe = false;
-            softRequestBudget = 0;
-            perCallModel = "on";
-          };
-          eval = {
-            autoBackground = {
-              enabled = true;
-              thresholdMs = 3600000;
-            };
-            js = false;
-          };
-          python.interpreter = "${ompPython}/bin/python3";
-          codexResets = {
-            autoRedeem5h = "no";
-            autoRedeemWeekly = "no";
-          };
-          modelRoles =
-            {
-              default = "${catalog.defaultProvider}/${catalog.defaultModel}";
-              advisor = catalog.advisorModel;
-              judge = catalog.judgeModel;
-              task = catalog.taskModel;
-              tiny = catalog.tinyModel;
-            }
-            // lib.optionalAttrs config.hardware.nvidia.enable {
-              local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
-            };
-          retry.fallbackChains = catalog.fallbackChains;
-          retry.fallbackOn = "usage-limit";
-          tier = {
-            openai = "none";
-            anthropic = "none";
-            google = "none";
-            devin = "none";
-            subagent = "none";
-            advisor = "none";
-          };
-          extensions = map (path: "${extDir}/${path}") [
-            "pi-chronobreak"
-            "pi-donsetch"
-            "msg-timestamps.ts"
-            "message-interrupts.ts"
-            "box-commands.ts"
-            "cwd.ts"
-            "secrets/secrets.ts"
-            "crest-auth.ts"
-            "crest-reroute.ts"
-            "subq.ts"
-            "optchat/extension.ts"
-            "board.ts"
-            "ablit-system.ts"
-            "tools.ts"
-          ];
-        };
-      };
-      ".omp/agent/SYSTEM_TEMPLATE.md".text = "{% if mountedCommands %}{{toolCommandDocs}}{% endif %}\n";
-      ".omp/agent/keybindings.yml" = {
-        generator = lib.generators.toYAML {};
-        value = {
-          "app.live.toggle" = [];
-          "app.plan.toggle" = [];
-        };
-      };
-      ".omp/agent/models.yml".text =
-        builtins.readFile ./models.yml
-        + lib.optionalString config.hardware.nvidia.enable "\n  ${ablit.qwen4.provider}: ${builtins.toJSON {
-          baseUrl = "http://127.0.0.1:${toString ablit.qwen4.port}/v1";
-          apiKey = "!echo unused";
-          models = [
-            {
-              api = "openai-completions";
-              inherit (ablit.qwen4) id name contextWindow maxTokens;
-              reasoning = true;
-              input = ["text"];
-            }
-          ];
-        }}\n";
+  catalogDefault = "${catalog.defaultProvider}/${catalog.defaultModel}";
+  hostPrimary =
+    if config.user.dev.omp.primaryModel != null
+    then {
+      model = config.user.dev.omp.primaryModel;
+      fallbacks = [catalog.advisorModel catalogDefault] ++ lib.remove catalog.advisorModel catalog.fallbackChains.default;
+    }
+    else {
+      model = catalogDefault;
+      fallbacks = catalog.fallbackChains.default;
     };
+in {
+  options.user.dev.omp.primaryModel = lib.mkOption {
+    type = lib.types.nullOr lib.types.str;
+    default = null;
+    description = "Host-only primary model override for desktop OMP and host bots; keeps the shared catalog and boxed bots unchanged.";
+  };
+
+  config = {
+    user.persist.directories = [
+      ".omp"
+      ".local/share/omp"
+      ".local/state/omp-secrets"
+      ".gemini"
+    ];
+
+    environment.systemPackages = [
+      pkgs.jq
+      pkgs.age
+      pkgs.poppler-utils
+      pkgs.sqlite
+      ompSecret
+      goldfishAudit
+    ];
+
+    user.files =
+      lib.mapAttrs' (name: source: lib.nameValuePair ".omp/agent/ext/${name}" {source = "${source}";}) extLinks
+      // {
+        ".omp/agent/config.yml" = {
+          generator = lib.generators.toYAML {};
+          value = {
+            defaultThinkingLevel = catalog.ompThinkingLevel;
+            disabledProviders = ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli"];
+            power.sleepPrevention = "off";
+            advisor.enabled = true;
+            advisor.reviewMode = "agent-end";
+            advisor.continueSeverity = "blocker";
+            bash.gitGuard = true;
+            startup.checkUpdate = false;
+            startup.setupWizard = false;
+            startup.quiet = true;
+            display.hideToolActivity = true;
+            setupVersion = 3;
+            dev.autoqa = false;
+            debug.enabled = false;
+            exa.enabled = false;
+            hideThinkingBlock = true;
+            inlineToolDescriptors = "off";
+            tools.commands = false;
+            mcp.evalNamespaces = true;
+            recap.enabled = false;
+            plan.enabled = false;
+            lsp.enabled = false;
+            todo.enabled = false;
+            astEdit.enabled = false;
+            task = {
+              maxConcurrency = 0;
+              maxRecursionDepth = -1;
+              workerThreads = 8;
+              isolation.enabled = true;
+              autoParallel = "off";
+              disabledAgents = ["scout" "reviewer" "security-reviewer" "sonic" "designer" "librarian" "seance"];
+              eager = "off";
+              completionProbe = false;
+              softRequestBudget = 0;
+              perCallModel = "on";
+            };
+            eval = {
+              autoBackground = {
+                enabled = true;
+                thresholdMs = 3600000;
+              };
+              js = false;
+            };
+            python.interpreter = "${ompPython}/bin/python3";
+            codexResets = {
+              autoRedeem5h = "no";
+              autoRedeemWeekly = "no";
+            };
+            modelRoles =
+              {
+                default = hostPrimary.model;
+                advisor = catalog.advisorModel;
+                judge = catalog.judgeModel;
+                task = hostPrimary.model;
+                tiny = catalog.tinyModel;
+              }
+              // lib.optionalAttrs config.hardware.nvidia.enable {
+                local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
+              };
+            retry.fallbackChains =
+              catalog.fallbackChains
+              // {
+                default = hostPrimary.fallbacks;
+                task = hostPrimary.fallbacks;
+              };
+            retry.fallbackOn = "usage-limit";
+            tier = {
+              openai = "none";
+              anthropic = "none";
+              google = "none";
+              devin = "none";
+              subagent = "none";
+              advisor = "none";
+            };
+            extensions = map (path: "${extDir}/${path}") [
+              "pi-chronobreak"
+              "pi-donsetch"
+              "msg-timestamps.ts"
+              "message-interrupts.ts"
+              "box-commands.ts"
+              "cwd.ts"
+              "secrets/secrets.ts"
+              "crest-auth.ts"
+              "crest-reroute.ts"
+              "subq.ts"
+              "optchat/extension.ts"
+              "board.ts"
+              "ablit-system.ts"
+              "tools.ts"
+            ];
+          };
+        };
+        ".omp/agent/SYSTEM_TEMPLATE.md".text = "{% if mountedCommands %}{{toolCommandDocs}}{% endif %}\n";
+        ".omp/agent/keybindings.yml" = {
+          generator = lib.generators.toYAML {};
+          value = {
+            "app.live.toggle" = [];
+            "app.plan.toggle" = [];
+          };
+        };
+        ".omp/agent/models.yml".text =
+          builtins.readFile ./models.yml
+          + lib.optionalString config.hardware.nvidia.enable "\n  ${ablit.qwen4.provider}: ${builtins.toJSON {
+            baseUrl = "http://127.0.0.1:${toString ablit.qwen4.port}/v1";
+            apiKey = "!echo unused";
+            models = [
+              {
+                api = "openai-completions";
+                inherit (ablit.qwen4) id name contextWindow maxTokens;
+                reasoning = true;
+                input = ["text"];
+              }
+            ];
+          }}\n";
+      };
+  };
 }

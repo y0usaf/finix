@@ -151,6 +151,7 @@ in {
   networking.staticFallback.address = "192.168.2.28/24";
 
   user = {
+    dev.omp.primaryModel = "google-ai-ultra/gemini-4-neon";
     dev.ompBot.served = [
       "Robert"
       "CU-Bot"

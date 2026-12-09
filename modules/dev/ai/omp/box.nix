@@ -1597,6 +1597,7 @@ in {
             })
           bots)))}
         unset OMP_BOT_EXTENSION
+        export OMP_BOT_MODEL=${catalog.defaultProvider}/${catalog.defaultModel}
       '';
     };
     manzil.users.${user}.files = lib.genAttrs (map (name: ".local/state/omp-bot/bots/${name}/config.yml") cursorOff) (_: {
