@@ -225,4 +225,22 @@ in {
       NH_ATTRP = "nixosConfigurations.${config.networking.hostName}";
     };
   };
+  security.wrappers = {
+    nh = {
+      source = "${nh}/bin/nh";
+      owner = config.user.name;
+      group = "users";
+      setuid = false;
+      setgid = true;
+      permissions = "u+rx,g+x,o-rwx";
+    };
+    ship = {
+      source = "${ship}/bin/ship";
+      owner = config.user.name;
+      group = "users";
+      setuid = false;
+      setgid = true;
+      permissions = "u+rx,g+x,o-rwx";
+    };
+  };
 }
