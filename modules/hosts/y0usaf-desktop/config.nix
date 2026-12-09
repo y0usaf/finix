@@ -151,7 +151,18 @@ in {
   networking.staticFallback.address = "192.168.2.28/24";
 
   user = {
-    dev.ompBot.served = ["Robert" "CU-Bot"];
+    dev.ompBot.served = [
+      "Robert"
+      "CU-Bot"
+      "CU-Security-Bot"
+      "baobot"
+      "Regal"
+      "Wren"
+      "Sweep"
+      "Dash"
+      "Foundry"
+      "Mint"
+    ];
 
     appearance = {
       termFontSize = 16;
