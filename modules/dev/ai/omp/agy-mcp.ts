@@ -99,11 +99,15 @@ function formatClock(ms: unknown): string {
 
 function formatBoardRead(ans: Record<string, unknown>, claims: boolean): string {
 	if (claims) {
-		const list = Array.isArray(ans.claims) ? ans.claims : [];
-		if (list.length === 0) return "no claims";
-		return list
-			.map((c: Record<string, unknown>) => `[${c.state}] ${c.unit} (${c.topic}) by ${c.holder} epoch=${c.epoch} until ${formatClock(c.lease_until)}`)
-			.join("\n");
+		const rows = Array.isArray(ans.claims) ? ans.claims : [];
+		if (rows.length === 0) return "no claims";
+		const lines = [`${rows.length} claim(s)${ans.truncated ? ", truncated" : ""}`];
+		for (const row of rows as Array<Record<string, unknown>>) {
+			const state = row.done ? "done" : row.holder ? `held by ${String(row.holder)}` : "free";
+			const lease = row.done ? "" : ` epoch ${Number(row.epoch) || 1} lease ${formatClock(row.lease_until)}`;
+			lines.push(`${String(row.unit ?? "")} ${state}${lease}${row.mine ? " (yours)" : ""}`);
+		}
+		return lines.join("\n");
 	}
 	const posts = Array.isArray(ans.posts) ? ans.posts : [];
 	if (posts.length === 0) return "no posts";
