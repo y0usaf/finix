@@ -583,3 +583,30 @@ html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) body > .toast {
 html.lay-dock.tabs-v:not(.tabs-auto):not([data-theme='dark']) body > .tooltip {
 	background: var(--dock-ink);
 }
+
+html.lay-dock.tabs-v.tn-update:not(.tabs-auto) {
+	--cc-right-w: 192px;
+}
+html.lay-dock.tabs-v.tn-update:not(.tabs-auto) nav#tabbar .tn-up {
+	flex: none;
+	max-width: 136px;
+	margin-left: auto;
+	overflow: hidden;
+}
+html.lay-dock.tabs-v.tn-update:not(.tabs-auto) nav#tabbar .tn-up .lbl {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+html.lay-dock.tabs-v.tn-update:not(.tabs-auto) nav#tabbar .tn-up ~ .tn-ib-badge {
+	margin-left: 4px;
+}
+@media (max-width: 760px) {
+	html.lay-dock.tabs-v.tn-update:not(.tabs-auto) {
+		--cc-right-w: 90px;
+	}
+	html.lay-dock.tabs-v.tn-update:not(.tabs-auto) nav#tabbar .tn-up .lbl {
+		display: none;
+	}
+}
