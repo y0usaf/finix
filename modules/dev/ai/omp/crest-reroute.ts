@@ -17,5 +17,4 @@ export default function crestReroute(pi) {
 		await pi.setModel(routed);
 	};
 	pi.on("session_start", reroute);
-	pi.on("before_agent_start", reroute);
 }

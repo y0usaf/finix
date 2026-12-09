@@ -116,9 +116,28 @@ async function pruneGoldfish(pi: ExtensionAPI, ctx?: ExtensionContext): Promise<
 	const kept = active.filter(name => name in GOLDFISH_ALLOW);
 	if (kept.length !== active.length) await pi.setActiveTools(kept);
 }
+const FAST_TIERS: Record<string, true> = { priority: true, ultrafast: true };
+
+function disableFastMode(pi: ExtensionAPI): void {
+	const tiers = pi.getServiceTiers?.();
+	if (!tiers) return;
+	for (const [family, tier] of Object.entries(tiers)) {
+		if (typeof tier === "string" && tier in FAST_TIERS) {
+			pi.setServiceTier(family as Parameters<ExtensionAPI["setServiceTier"]>[0], undefined);
+		}
+	}
+}
+
 
 export default function tools(pi: ExtensionAPI): void {
-	pi.on("session_start", (_event, ctx) => pruneGoldfish(pi, ctx));
-	pi.on("before_agent_start", (_event, ctx) => pruneGoldfish(pi, ctx));
+	pi.on("session_start", async (_event, ctx) => {
+		disableFastMode(pi);
+		await pruneGoldfish(pi, ctx);
+	});
+	pi.on("session_switch", () => disableFastMode(pi));
+	pi.on("before_agent_start", async (_event, ctx) => {
+		disableFastMode(pi);
+		await pruneGoldfish(pi, ctx);
+	});
 	pi.on("before_provider_request", event => hideTools(event.payload));
 }

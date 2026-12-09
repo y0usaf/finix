@@ -431,6 +431,7 @@
             (while true ({
               next,
               response,
+              coolArgs,
               verdict,
             }: [
               (const next (await (call token [provider model])))
@@ -443,21 +444,26 @@
               (call (dot headers "set") [carrier (ternary (infix [carrier "===" (str "authorization")]) (tpl ["Bearer " (sub (dot next "secret"))]) (dot next "secret"))])
               (const response (await (call (dot globalThis "fetch") [input (obj [(spread init) headers])])))
               (if' (infix [(dot response "ok") "||" (dot next "login") "===" undefined]) (return response))
-              (const (typed verdict (generic Record [string unknown])) (call (dot JSON "parse") [
-                (await (call crestAuth [
-                  (str "cool")
-                  (dot next "login")
-                  model
-                  (call String [(dot response "status")])
-                  (spread (call (dot (array [(spread (dot response "headers"))]) "map") [
-                    ({
-                      name,
-                      value,
-                    }: (arrow [(array [name value])] (below (tpl [(sub name) "=" (sub value)]))))
-                  ]))
+              (const coolArgs (array [
+                (str "cool")
+                (dot next "login")
+                model
+                (call String [(dot response "status")])
+                (spread (call (dot (array [(spread (dot response "headers"))]) "map") [
+                  ({
+                    name,
+                    value,
+                  }: (arrow [(array [name value])] (below (tpl [(sub name) "=" (sub value)]))))
                 ]))
               ]))
-              (if' (infix [(dot verdict "limited") "!==" true]) (return response))
+              (if' (infix [(dot response "status") "===" 403]) ({body}: [
+                (const body (await (call (dot (call (dot response "clone") []) "text") [])))
+                (if' (call (dot body "includes") [(str "oauth_not_allowed_for_organization")]) (call (dot coolArgs "push") [(str "--body") body]))
+              ]))
+              (const (typed verdict (generic Record [string unknown])) (call (dot JSON "parse") [
+                (await (call crestAuth [(spread coolArgs)]))
+              ]))
+              (if' (infix [(dot verdict "retry") "!==" true "&&" (dot verdict "limited") "!==" true]) (return response))
               (await (call (dot response "body?.cancel") []))
             ]))
           ]))))
@@ -630,7 +636,14 @@ in {
           retry.fallbackChains = catalog.fallbackChains;
           retry.fallbackOn = "usage-limit";
           providers.antigravity-cli.agent = "native";
-          tier.subagent = "none";
+          tier = {
+            openai = "none";
+            anthropic = "none";
+            google = "none";
+            devin = "none";
+            subagent = "none";
+            advisor = "none";
+          };
           extensions = map (path: "${extDir}/${path}") [
             "pi-chronobreak"
             "pi-donsetch"

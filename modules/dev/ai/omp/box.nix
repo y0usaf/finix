@@ -337,17 +337,65 @@
         model,
         code,
         head,
+        body,
         lines,
+        cool_args,
+        marker,
+        chunked,
+        raw',
+        name,
+        plain,
+        pos,
+        end,
+        stop,
+        size,
+        out,
         answer,
+        verdict,
       }: {
-        params = [token model code head];
+        params = [token model code head body];
         body = [
           (if' [(call int [code]) "<" 400] [
             (return false)
           ])
           (assign lines (index (call (dot (call (dot head "decode") [(str "latin1")]) "split") [(str "\\r\\n")]) (slice 1 null)))
-          (assign answer (await (call crest_auth (rows [(str "cool") (index token (str "login")) model code (star (listComp ({raw'}: [(call hint [raw']) (compFor raw' lines) (compIf raw')])))]))))
-          (return (index (call (dot json "loads") [answer]) (str "limited")))
+          (assign cool_args (list (rows [(str "cool") (index token (str "login")) model code (star (listComp ({raw'}: [(call hint [raw']) (compFor raw' lines) (compIf raw')])))])))
+          (assign marker (bytes (str "oauth_not_allowed_for_organization")))
+          (if' [code "==" (str "403") "and" body] [
+            (assign plain body)
+            (assign chunked false)
+            (for raw' lines [
+              (assign name (call header_name [raw']))
+              (if' [name "==" (str "transfer-encoding") "and" (str "chunked") "in" (call (dot raw' "lower") [])] [
+                (assign chunked true)
+              ])
+            ])
+            (if' chunked [
+              (assign out (call bytearray []))
+              (assign pos 0)
+              (while true [
+                (assign end (call (dot body "find") [(bytes (str "\\r\\n")) pos]))
+                (if' [end "<" 0] [
+                  break
+                ])
+                (assign size (call int [[(call (dot (index (call (dot (index body (slice pos end)) "split") [(bytes (str ";"))]) 0) "strip") []) "or" (bytes (str "0"))] 16]))
+                (if' [size "==" 0] [
+                  break
+                ])
+                (assign pos [end "+" 2])
+                (assign stop [pos "+" size])
+                (augAssign out "+=" (index body (slice pos stop)))
+                (assign pos [stop "+" 2])
+              ])
+              (assign plain (call bytes' [out]))
+            ])
+            (if' [marker "in" plain] [
+              (call (dot cool_args "extend") [(list (rows [(str "--body") (call (dot plain "decode") [(str "utf-8") (str "replace")])]))])
+            ])
+          ])
+          (assign answer (await (call crest_auth [(star cool_args)])))
+          (assign verdict (call (dot json "loads") [answer]))
+          (return [(call (dot verdict "get") [(str "retry")]) "or" (call (dot verdict "get") [(str "limited")])])
         ];
       })))
       blank
@@ -589,6 +637,11 @@
         outgoing,
         up_reader,
         response,
+        resp_lines,
+        err_body,
+        framed,
+        raw',
+        hn,
         model,
         code,
         note,
@@ -628,12 +681,37 @@
                 (assign note (str [(field provider) " " (field (index token (sq "login"))) " " (field code) "\\n"]))
                 (call (dot sys "stderr.write") [note])
                 (call (dot sys "stderr.flush") [])
-                (if' [(not upgrade) "and" (await (call spent [token model code response]))] [
+                (assign err_body None)
+                (if' [(not upgrade) "and" code "==" (str "403")] [
+                  (assign resp_lines (index (call (dot (call (dot response "decode") [(str "latin1")]) "split") [(str "\\r\\n")]) (slice 1 null)))
+                  (assign resp_lines (listComp ({raw'}: [raw' (compFor raw' resp_lines) (compIf raw')])))
+                  (assign framed false)
+                  (for raw' resp_lines [
+                    (assign hn (call header_name [raw']))
+                    (if' [hn "==" (str "content-length")] [
+                      (assign framed true)
+                    ])
+                    (if' [hn "==" (str "transfer-encoding") "and" (str "chunked") "in" (call (dot raw' "lower") [])] [
+                      (assign framed true)
+                    ])
+                  ])
+                  (ifElse framed [
+                      (assign err_body (await (call read_body [up_reader resp_lines])))
+                    ] [
+                      (assign err_body (await (call (dot up_reader "read") [])))
+                    ])
+                ])
+                (if' [(not upgrade) "and" (await (call spent (rows [token model code response err_body])))] [
                   (call (dot upstream "close") [])
                   continue
                 ])
                 (assign answered true)
                 (call (dot writer "write") [response])
+                (if' [err_body "is not" None] [
+                  (call (dot writer "write") [err_body])
+                  (await (call (dot writer "drain") []))
+                  break
+                ])
                 (await (call (dot writer "drain") []))
                 (await (call relay [reader writer up_reader upstream upgrade]))
                 break
@@ -902,6 +980,13 @@
         enabled: false
       telemetry:
         otlpExportEnabled: false
+      tier:
+        openai: none
+        anthropic: none
+        google: none
+        devin: none
+        subagent: none
+        advisor: none
       extensions: ${builtins.toJSON ["${inBox "ablit-system.ts"}"]}
     '';
     settings = pkgs.writeText "settings.json" (json {
@@ -937,6 +1022,13 @@
       retry:
         fallbackOn: usage-limit
         fallbackChains: ${builtins.toJSON catalog.fallbackChains}
+      tier:
+        openai: none
+        anthropic: none
+        google: none
+        devin: none
+        subagent: none
+        advisor: none
       # A steer backgrounds a running cell so a message lands at once; the hour
       # keeps omp from backgrounding long cells on its own.
       eval:
