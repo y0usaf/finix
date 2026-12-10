@@ -255,15 +255,17 @@ html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-cwd-leaf {
 	font-weight: 500;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.editor"] {
+	position: relative;
 	width: 100%;
 	max-width: var(--cc-col);
 	margin: 0 auto 10px !important;
-	padding: 7px 60px 7px 16px !important;
+	padding: 8px 60px 8px 16px !important;
 	min-height: 44px;
 	border-radius: 22px !important;
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
+	row-gap: 0 !important;
 	background: var(--dock-ink) !important;
 	-webkit-backdrop-filter: none !important;
 	backdrop-filter: none !important;
@@ -291,18 +293,17 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] {
-	position: fixed !important;
-	top: auto !important;
-	bottom: var(--cc-dock-bottom) !important;
-	left: calc(50% - var(--cc-omp-w) / 2 + var(--cc-left-w)) !important;
+	position: static !important;
+	flex: none;
+	align-self: flex-start;
 	width: calc(var(--cc-omp-w) - var(--cc-left-w) - var(--cc-right-w)) !important;
-	height: var(--cc-dock-h) !important;
-	margin: 0 !important;
+	height: 0 !important;
+	min-height: 0 !important;
+	margin: 0 0 0 calc(50% - var(--cc-omp-w) / 2 + var(--cc-left-w) + 22px) !important;
 	padding: 0 64px 0 8px !important;
 	gap: 8px !important;
 	align-items: center !important;
 	overflow: visible;
-	z-index: 10 !important;
 	pointer-events: none;
 	color-scheme: inherit;
 	--ink: var(--dock-fg);
@@ -406,11 +407,12 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.skip"] {
-	position: fixed !important;
-	top: auto !important;
-	bottom: calc(85px + 10px / var(--tn-zoom, 1)) !important;
-	right: calc(50% - var(--cc-col) / 2 + 8px) !important;
+	position: absolute !important;
+	top: calc(50% - 15px) !important;
+	bottom: auto !important;
+	right: 8px !important;
 	left: auto !important;
+	margin: 0 !important;
 	z-index: 15 !important;
 	pointer-events: auto !important;
 	height: 30px !important;
@@ -445,18 +447,26 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.editor"] {
 	padding-right: 8px !important;
+	row-gap: 8px !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.bar"] {
 	position: static !important;
+	align-self: stretch;
 	width: auto !important;
 	height: auto !important;
+	margin: 0 !important;
 	padding: 0 !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.send"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.stop"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.skip"] {
 	position: static !important;
-	margin-left: auto;
+	margin-left: auto !important;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock:not(.seated) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]):not([data-role="omp.composer.skip"]) {
+	position: relative;
+	top: calc(52px + 10px / var(--tn-zoom, 1));
 }
 
 @keyframes cc-dock-roll-in {
