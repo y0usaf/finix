@@ -464,12 +464,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1796940942,
-      "narHash": "sha256-zhYy0Ge0WutMjSbs6cUj2Bg/I0oMov7AKapf2WmwSaQ=",
+      "lastModified": 1796942747,
+      "narHash": "sha256-AOP7Hzd8+OSflEVXIssXn6SK2vuvyI9DUzA11hOSBBE=",
       "pinType": "flake",
       "ref": "refs/heads/main",
-      "rev": "722fa52520ea02411e6bc21c3d399aea5f6bc0ec",
-      "revCount": 160,
+      "rev": "1f8681d707427012af0236274d3aa23a8991bf92",
+      "revCount": 161,
       "type": "git",
       "url": "ssh://git@github.com/y0usaf/luin.git"
     },
