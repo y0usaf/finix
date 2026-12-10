@@ -520,14 +520,14 @@ html[data-theme='dark']:not(#carly) .sf-chat-reader.sf-width-full {
 }
 
 :root:not(#carly) .sf-chat-reader [data-role='omp.editor'] {
-	background: var(--dock-ink, light-dark(#ffffff, #000000)) !important;
-	-webkit-backdrop-filter: none !important;
-	backdrop-filter: none !important;
-	-stencil-rim: none !important;
-	box-shadow: none !important;
+	background: var(--dock-ink, light-dark(#ffffff, #000000));
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	-stencil-rim: none;
+	box-shadow: none;
 }
 :root:not(#carly) .sf-chat-reader [data-role='omp.editor']::before {
-	background: none !important;
+	background: none;
 }
 
 :root:not(#carly) .sf-chat-reader.sf-thoughts-open [data-chat-part='thought'] > .sf-section-body > .sf-rail > .sf-step:only-child {

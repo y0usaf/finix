@@ -1,4 +1,5 @@
-:root:not(#dock) {
+:root,
+html.lay-dock {
 	--dock-ink: light-dark(#ffffff, #000000);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) {
@@ -7,15 +8,25 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--cc-shell-w: min(440px, calc(100vw - 48px));
 	--cc-dock-h: 44px;
 	--cc-dock-bottom: 12px;
+	--cc-dock-gap: 12px;
+	--cc-editor-gap: 10px;
+	--cc-editor-pad: 8px;
+	--cc-editor-in: 16px;
+	--cc-editor-out: 60px;
+	--cc-chip: 28px;
+	--cc-btn: 30px;
 	--cc-left-w: 132px;
 	--cc-right-w: 50px;
+	--cc-pill-w: 48px;
+	--cc-pill-h: 24px;
+	--cc-pill-gap: 6px;
 	--cc-ease: cubic-bezier(0.22, 1, 0.36, 1);
 	--dock-fg: light-dark(#1d1d1f, #f5f5f7);
 	--dock-rim: none;
 	--dock-shadow: none;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) body {
-	background: var(--panel) !important;
+	background: var(--panel);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel {
 	background: transparent;
@@ -39,10 +50,10 @@ html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar.tn-joined {
 	z-index: 45 !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat {
-	bottom: calc(68px * var(--tn-zoom, 1)) !important;
-	height: auto !important;
+	bottom: calc((var(--cc-dock-bottom) + var(--cc-dock-h) + var(--cc-dock-gap)) * var(--tn-zoom, 1));
+	height: auto;
 	z-index: 2 !important;
-	overflow: visible !important;
+	overflow: visible;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel:has(
 	~ nav#tabbar.tn-joined,
@@ -54,15 +65,15 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel:has(
 	z-index: 35 !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tn-stage {
-	bottom: 0 !important;
-	overflow: visible !important;
+	bottom: 0;
+	overflow: visible;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tn-pane,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tn-body,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tv,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .tv-dock,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat .sf-region.sf-dock {
-	overflow: visible !important;
+	overflow: visible;
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar .tb-in {
@@ -196,22 +207,22 @@ html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-ib-badge {
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) #tn-band {
-	display: none !important;
+	display: none;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar {
-	position: fixed !important;
-	top: auto !important;
-	bottom: var(--cc-dock-bottom) !important;
-	left: calc(50% - var(--cc-shell-w) / 2 + var(--cc-left-w)) !important;
-	right: auto !important;
-	width: calc(var(--cc-shell-w) - var(--cc-left-w) - var(--cc-right-w)) !important;
-	height: var(--cc-dock-h) !important;
-	padding: 0 8px !important;
-	background: transparent !important;
-	border: 0 !important;
-	box-shadow: none !important;
+	position: fixed;
+	top: auto;
+	bottom: var(--cc-dock-bottom);
+	left: calc(50% - var(--cc-shell-w) / 2 + var(--cc-left-w));
+	right: auto;
+	width: calc(var(--cc-shell-w) - var(--cc-left-w) - var(--cc-right-w));
+	height: var(--cc-dock-h);
+	padding: 0 8px;
+	background: transparent;
+	border: 0;
+	box-shadow: none;
 	z-index: 20 !important;
-	display: flex !important;
+	display: flex;
 	align-items: center;
 	overflow: hidden;
 	color-scheme: inherit;
@@ -226,7 +237,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar {
 		transform 0.24s var(--cc-ease) 0.06s;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ footer#widgetbar {
-	opacity: 0 !important;
+	opacity: 0;
 	pointer-events: none !important;
 	transform: translateY(-7px) scale(0.96);
 	transition:
@@ -242,40 +253,35 @@ html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-row {
 	min-width: 0;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg {
-	color: var(--dock-fg) !important;
+	color: var(--dock-fg);
 	font-size: 12.5px;
 	min-width: 0;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-ico,
 html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-cwd-dim {
-	color: rgb(from var(--dock-fg) r g b / 52%) !important;
+	color: rgb(from var(--dock-fg) r g b / 52%);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) footer#widgetbar .wg-cwd-leaf {
-	color: var(--dock-fg) !important;
+	color: var(--dock-fg);
 	font-weight: 500;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.editor"] {
 	position: relative;
 	width: 100%;
 	max-width: var(--cc-col);
-	margin: 0 auto 10px !important;
-	padding: 8px 60px 8px 16px !important;
-	min-height: 44px;
-	border-radius: 22px !important;
+	margin: 0 auto var(--cc-editor-gap);
+	padding: var(--cc-editor-pad) var(--cc-editor-out) var(--cc-editor-pad) var(--cc-editor-in);
+	min-height: var(--cc-dock-h);
+	border-radius: calc(var(--cc-dock-h) / 2);
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
-	row-gap: 0 !important;
-	background: var(--dock-ink) !important;
-	-webkit-backdrop-filter: none !important;
-	backdrop-filter: none !important;
-	-stencil-rim: none !important;
-	box-shadow: var(--dock-shadow) !important;
+	row-gap: 0;
 }
 #banners .tn-bn-card {
-	min-height: 44px;
+	min-height: var(--cc-dock-h, 44px);
 	padding: 5px 18px 5px 6px;
-	border-radius: 22px;
+	border-radius: calc(var(--cc-dock-h, 44px) / 2);
 	background-color: var(--dock-ink);
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
@@ -283,26 +289,26 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	box-shadow: var(--dock-shadow);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.line"] {
-	margin: 0 !important;
-	padding: 0 !important;
-	min-height: 28px;
-	align-items: center !important;
+	margin: 0;
+	padding: 0;
+	min-height: var(--cc-chip);
+	align-items: center;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.line"] .sf-expand {
-	display: none !important;
+	display: none;
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] {
-	position: static !important;
+	position: static;
 	flex: none;
 	align-self: flex-start;
-	width: calc(var(--cc-omp-w) - var(--cc-left-w) - var(--cc-right-w)) !important;
-	height: 0 !important;
-	min-height: 0 !important;
-	margin: 0 0 0 calc(50% - var(--cc-omp-w) / 2 + var(--cc-left-w) + 22px) !important;
-	padding: 0 64px 0 8px !important;
-	gap: 8px !important;
-	align-items: center !important;
+	width: calc(var(--cc-omp-w) - var(--cc-left-w) - var(--cc-right-w));
+	height: 0;
+	min-height: 0;
+	margin: 0 0 0 calc(50% - var(--cc-omp-w) / 2 + var(--cc-left-w) + (var(--cc-editor-out) - var(--cc-editor-in)) / 2);
+	padding: 0 64px 0 8px;
+	gap: 8px;
+	align-items: center;
 	overflow: visible;
 	pointer-events: none;
 	color-scheme: inherit;
@@ -317,7 +323,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-caption,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-brand,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-place {
-	display: none !important;
+	display: none;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-status.sf-cut,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] [data-role="omp.composer.usage"].sf-cut {
@@ -334,9 +340,9 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	color: var(--dock-fg);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.model"] {
-	height: 28px;
+	height: var(--cc-chip);
 	padding: 0 9px 0 7px;
-	border-radius: 14px;
+	border-radius: calc(var(--cc-chip) / 2);
 	background: rgb(from var(--dock-fg) r g b / 10%);
 	font-size: 12.5px;
 	flex: none;
@@ -345,21 +351,21 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	background: rgb(from var(--dock-fg) r g b / 17%);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.model"] .sf-t-accent {
-	color: var(--dock-fg) !important;
+	color: var(--dock-fg);
 	font-weight: 500;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-status {
 	flex: 1 1 auto;
 	min-width: 0;
-	height: 28px;
+	height: var(--cc-chip);
 	align-items: center;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-seg {
-	height: 26px;
+	height: calc(var(--cc-chip) - 2px);
 	padding: 0 7px;
-	border-radius: 13px;
+	border-radius: calc(var(--cc-chip) / 2 - 1px);
 	font-size: 12px;
-	color: rgb(from var(--dock-fg) r g b / 78%) !important;
+	color: rgb(from var(--dock-fg) r g b / 78%);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-seg:hover {
 	background: rgb(from var(--dock-fg) r g b / 10%);
@@ -368,25 +374,26 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.usage"] {
 	margin-left: auto;
 	font-size: 12px;
-	color: rgb(from var(--dock-fg) r g b / 58%) !important;
+	color: rgb(from var(--dock-fg) r g b / 58%);
 	font-variant-numeric: tabular-nums;
 	flex: none;
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] {
-	position: fixed !important;
-	top: auto !important;
-	bottom: calc(var(--cc-dock-bottom) + 10px) !important;
-	left: calc(50% + var(--cc-omp-w) / 2 - var(--cc-right-w) - 54px) !important;
-	right: auto !important;
-	width: 48px !important;
-	height: 24px !important;
-	margin: 0 !important;
-	padding: 0 6px !important;
-	border-radius: 12px !important;
-	background: rgb(from var(--dock-fg) r g b / 10%) !important;
+	position: fixed;
+	top: auto;
+	bottom: calc(var(--cc-dock-bottom) + (var(--cc-dock-h) - var(--cc-pill-h)) / 2);
+	left: auto;
+	right: calc(50% - var(--cc-omp-w) / 2 + var(--cc-right-w) + var(--cc-pill-gap));
+	width: auto;
+	min-width: var(--cc-pill-w);
+	height: var(--cc-pill-h);
+	margin: 0;
+	padding: 0 6px;
+	border-radius: calc(var(--cc-pill-h) / 2);
+	background: rgb(from var(--dock-fg) r g b / 10%);
 	z-index: 12 !important;
-	display: flex !important;
+	display: flex;
 	align-items: center;
 	justify-content: center;
 	pointer-events: auto;
@@ -394,51 +401,53 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-track,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-total {
-	display: none !important;
+	display: none;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] .sf-mt-lbl {
-	position: static !important;
-	font-size: 11.5px !important;
+	position: static;
+	width: auto;
+	margin: 0;
+	font-size: 11.5px;
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
-	color: rgb(from var(--dock-fg) r g b / 82%) !important;
+	color: rgb(from var(--dock-fg) r g b / 82%);
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.skip"] {
-	position: absolute !important;
-	top: calc(50% - 15px) !important;
-	bottom: auto !important;
-	right: 8px !important;
-	left: auto !important;
-	margin: 0 !important;
+	position: absolute;
+	top: calc(50% - var(--cc-btn) / 2);
+	bottom: auto;
+	right: 8px;
+	left: auto;
+	margin: 0;
 	z-index: 15 !important;
 	pointer-events: auto !important;
-	height: 30px !important;
-	border-radius: 15px !important;
-	display: inline-flex !important;
+	height: var(--cc-btn);
+	border-radius: calc(var(--cc-btn) / 2);
+	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"] {
-	min-width: 34px !important;
-	padding: 0 10px !important;
-	background: light-dark(#007aff, #0a84ff) !important;
-	color: #fff !important;
-	font-size: 12.5px !important;
+	min-width: 34px;
+	padding: 0 10px;
+	background: light-dark(#007aff, #0a84ff);
+	color: #fff;
+	font-size: 12.5px;
 	font-weight: 600;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"] .kbd {
-	background: transparent !important;
-	border: 0 !important;
-	box-shadow: none !important;
-	color: #fff !important;
-	padding: 0 !important;
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+	color: #fff;
+	padding: 0;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"] {
-	width: 30px !important;
-	min-width: 30px !important;
+	width: var(--cc-btn) !important;
+	min-width: var(--cc-btn) !important;
 	padding: 0 !important;
 	background: light-dark(#ff3b30, #ff453a) !important;
 	color: #fff !important;
@@ -466,7 +475,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock:not(.seated) .sf-chat-reader [data-role="omp.composer.bar"] > :not([data-role="omp.composer.send"]):not([data-role="omp.composer.stop"]):not([data-role="omp.composer.skip"]) {
 	position: relative;
-	top: calc(52px + 10px / var(--tn-zoom, 1));
+	top: calc(var(--cc-dock-h) / 2 + var(--cc-dock-gap) + var(--cc-editor-gap) + var(--cc-editor-pad) + var(--tv-py, 10px) / var(--tn-zoom, 1));
 }
 
 @keyframes cc-dock-roll-in {
@@ -518,16 +527,16 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not
 	backdrop-filter: none;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not(.pk-inline) > .pk-sheet {
-	position: relative !important;
-	left: auto !important;
-	top: auto !important;
-	bottom: auto !important;
-	translate: none !important;
-	margin: auto auto 0 !important;
-	width: min(640px, calc(100% - 24px)) !important;
-	max-width: 640px !important;
-	height: min(440px, calc(100% - 96px), var(--pk-fit, 440px)) !important;
-	border-radius: 22px !important;
+	position: relative;
+	left: auto;
+	top: auto;
+	bottom: auto;
+	translate: none;
+	margin: auto auto 0;
+	width: min(640px, calc(100% - 24px));
+	max-width: 640px;
+	height: min(440px, calc(100% - 96px), var(--pk-fit, 440px));
+	border-radius: 22px;
 	--dock-anchor: 50%;
 	--dock-control-width: 140px;
 	--ink: var(--dock-fg);
@@ -542,12 +551,12 @@ html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not
 	--tv-bg: var(--dock-ink);
 	--cn-pane: var(--dock-ink);
 	--sp-panel: var(--dock-ink);
-	background: var(--dock-ink) !important;
-	box-shadow: var(--dock-shadow) !important;
+	background: var(--dock-ink);
+	box-shadow: var(--dock-shadow);
 	-stencil-rim: var(--dock-rim);
 	-stencil-bridge-name: --dock;
 	-stencil-island: open var(--dock-anchor, 50%) var(--dock-control-width, 140px) 410ms;
-	animation: none !important;
+	animation: none;
 	overflow: hidden;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) .tn-pane.on.foot .sf-picker.at-composer:not(.pk-inline) > .pk-sheet > * {
