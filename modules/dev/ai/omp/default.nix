@@ -554,6 +554,7 @@
   '';
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
   catalogDefault = "${catalog.defaultProvider}/${catalog.defaultModel}";
+  extraFallbacks = config.user.dev.omp.primaryFallbacks;
   hostPrimary =
     if config.user.dev.omp.primaryModel != null
     then {
@@ -565,10 +566,17 @@
       fallbacks = catalog.fallbackChains.default;
     };
 in {
-  options.user.dev.omp.primaryModel = lib.mkOption {
-    type = lib.types.nullOr lib.types.str;
-    default = null;
-    description = "Host-only primary model override for desktop OMP and host bots; keeps the shared catalog and boxed bots unchanged.";
+  options.user.dev.omp = {
+    primaryModel = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Host-only primary model override for desktop OMP and host bots; keeps the shared catalog and boxed bots unchanged.";
+    };
+    primaryFallbacks = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = "Host-only fallbacks prepended to retry.fallbackChains.default ahead of the shared catalog chain.";
+    };
   };
 
   config = {
@@ -595,7 +603,7 @@ in {
           generator = lib.generators.toYAML {};
           value = {
             defaultThinkingLevel = catalog.ompThinkingLevel;
-            disabledProviders = ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli"];
+            disabledProviders = lib.subtractLists (map (lib.flip lib.pipe [(lib.splitString "/") lib.head]) extraFallbacks) ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli"];
             power.sleepPrevention = "off";
             advisor.enabled = true;
             advisor.reviewMode = "agent-end";
@@ -653,10 +661,11 @@ in {
               // lib.optionalAttrs config.hardware.nvidia.enable {
                 local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
               };
+            providers.antigravity-cli.agent = "native";
             retry.fallbackChains =
               catalog.fallbackChains
               // {
-                default = hostPrimary.fallbacks;
+                default = extraFallbacks ++ hostPrimary.fallbacks;
                 task = hostPrimary.fallbacks;
               };
             retry.fallbackOn = "usage-limit";

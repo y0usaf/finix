@@ -26,6 +26,7 @@ in {
     conditions = [config.user.runtimeDirReady];
     environment = {
       HOME = home;
+      XDG_DATA_HOME = "${home}/.local/share";
       XDG_RUNTIME_DIR = runtimeDir;
       AUTH_ROUTER_STATE_DIR = "${home}/.local/state/crest-auth";
     };

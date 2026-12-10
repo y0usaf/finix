@@ -30,6 +30,7 @@ inputs: let
           ./dev/ai/omp/advisor-classifier-cot-extraction.patch
           ./dev/ai/omp/provider-image-count-budget.patch
           ./dev/ai/omp/fallback-transformed-context-fit.patch
+          ./dev/ai/omp/agy-native-multi-acp.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings
