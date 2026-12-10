@@ -1028,6 +1028,10 @@
         evalNamespaces: true
       recap:
         enabled: false
+      advisor:
+        enabled: true
+        reviewMode: agent-end
+        continueSeverity: blocker
       defaultThinkingLevel: ${catalog.ompThinkingLevel}
       plan:
         enabled: false
