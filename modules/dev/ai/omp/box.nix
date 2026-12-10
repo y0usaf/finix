@@ -793,7 +793,6 @@
   seedMount = "/mnt/seed";
   extensions = {
     "ablit-system.ts" = "${./ablit-system.ts}";
-    "compact-eval.ts" = "${./compact-eval.ts}";
     "crest-reroute.ts" = "${./crest-reroute.ts}";
     "heartbeat.ts" = "${./heartbeat.ts}";
     optchat = "${./optchat}";
@@ -801,6 +800,7 @@
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
     board = builtins.dirOf config.user.dev.ompBoard.extension;
     "tools.ts" = "${./tools.ts}";
+    "agy.ts" = "${./agy/extension.ts}";
   };
   inBox = name: "${seedMount}/current/ext/${name}";
   mkAblitBin = {
@@ -865,6 +865,7 @@
     "${inBox "secrets"}/secrets.ts"
     "${inBox "board"}/${builtins.baseNameOf config.user.dev.ompBoard.extension}"
     "${inBox "tools.ts"}"
+    "${inBox "agy.ts"}"
     optchatExtension
   ];
   files = {
@@ -1042,6 +1043,7 @@
       compaction:
         modelThresholds:
           anthropic/claude-opus-5-5: f300000
+          "agy/*": f2000000000
       tier:
         openai: none
         anthropic: none

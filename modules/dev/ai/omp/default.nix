@@ -15,15 +15,12 @@
   extLinks = {
     pi-chronobreak = "${flakeInputs.pi-chronobreak}";
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
-    "compact-eval.ts" = ./compact-eval.ts;
     "msg-timestamps.ts" = ./msg-timestamps.ts;
     "message-interrupts.ts" = ./message-interrupts.ts;
     "crest-reroute.ts" = ./crest-reroute.ts;
     "subq.ts" = ./subq.ts;
-    goldfish = ./goldfish;
-    py-codemode = ./py-codemode;
-    "message-helper.ts" = ./message-helper.ts;
     "tools.ts" = ./tools.ts;
+    "agy.ts" = ./agy/extension.ts;
     "board.ts" = config.user.dev.ompBoard.extension;
     "box-commands.ts" = generators.sourceFile "box-commands.ts" (generators.ts.render (({
         Boolean,
@@ -667,7 +664,10 @@ in {
                 default = extraFallbacks ++ hostPrimary.fallbacks;
               };
             retry.fallbackOn = "usage-limit";
-            compaction.modelThresholds."anthropic/claude-opus-5-5" = "f300000";
+            compaction.modelThresholds = {
+              "anthropic/claude-opus-5-5" = "f300000";
+              "agy/*" = "f2000000000";
+            };
             tier = {
               openai = "none";
               anthropic = "none";
@@ -691,6 +691,7 @@ in {
               "board.ts"
               "ablit-system.ts"
               "tools.ts"
+              "agy.ts"
             ];
           };
         };

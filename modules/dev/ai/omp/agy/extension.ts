@@ -1,0 +1,1131 @@
+import * as fs from "node:fs";
+import * as net from "node:net";
+import * as path from "node:path";
+import type { AssistantMessage, Context, Message, Model, SimpleStreamOptions, Tool, ToolCall, ToolResultMessage } from "@oh-my-pi/pi-ai";
+import { finalize, ProviderHttpError } from "@oh-my-pi/pi-ai/error";
+import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
+import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { normalizeSchemaForMCP, toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import type { Socket, TCPSocketListener } from "bun";
+
+export const PROVIDER = "agy";
+export const API = "agy-native";
+const ROUTER_PROVIDER = "antigravity-acp";
+const AGENT = "omp-host-tools";
+const PAYLOAD = "antigravityAgent";
+const SIGN_IN = "auth-router login antigravity-acp agy1";
+const STARTUP_MS = 60_000;
+const CANCEL_MS = 5_000;
+const ROUTER_MS = 10_000;
+const COOL_MS = 60_000;
+const MCP_PROTOCOL = "2025-06-18";
+const MAX_FRAME = 32 * 1024 * 1024;
+const EFFORTS = ["low", "medium", "high", "xhigh"];
+const AGENT_MD = [
+	"---",
+	`name: ${AGENT}`,
+	"description: Google's agent with omp's tools in place of its own.",
+	"mainAgent: true",
+	"subagent: false",
+	"tools: []",
+	"inheritCustomizations: true",
+	"excludeDefaultComponents: false",
+	"---",
+	"Your own built-in tools are turned off in this session. The tools you have are omp's, listed as `mcp_ide-tools_<name>`: use them for everything you do on this machine (running code and commands, reading and editing files, the coordination board, memory). A tool call that runs longer than about three minutes is cancelled, so start long jobs in the background and check on them.",
+	"",
+].join("\n");
+const NATIVE_ONLY =
+	"Antigravity CLI only runs Google's own agent for a session's own turns, with omp's tools over MCP on auth-router antigravity-acp instances; omp never drives agy as a model (Antigravity Additional Terms §6). Use another provider's model for subagents and side requests.";
+const STRIPPED_ENV =
+	/^(GEMINI_API_KEY|GEMINI_HOME|GOOGLE_\w+|GCLOUD_PROJECT|CLOUDSDK_CORE_PROJECT|AGY_ACP_\w+|ANTIGRAVITY_HARNESS_PATH|BROWSER|PYTHONUNBUFFERED|ELECTRON_RUN_AS_NODE|CHROME_CRASHPAD_PIPE_NAME)$/i;
+const CA_BUNDLES = ["/etc/ssl/certs/ca-bundle.crt", "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"];
+const FINAL_NOTICE = /^\s*⚠\uFE0F?[^\S\n]*([^\n]+?)\s*$/;
+const RETRY_NOTICE = /(?:^|\n)[^\S\n]*(?:⚠\uFE0F?[^\S\n]*)?API error \(attempt \d+\):[^\S\n]*([^\n]+)/;
+const TRAILING_WARNING = /(?<=^|\n)[^\S\n]*⚠[^\n]*\s*$/;
+const QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bcode 429\b|\b[Qq]uota reached\b/;
+const ACCOUNT_DISABLED =
+	/service has been disabled in this account|violation of Terms of Service|antigravity\.google\.com\/appeal/i;
+
+type Json = Record<string, unknown>;
+type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+interface McpTool {
+	name: string;
+	description: string;
+	inputSchema: Json;
+}
+interface McpOutput {
+	content: McpContent[];
+	isError?: boolean;
+}
+interface AgyPayload {
+	type: typeof PAYLOAD;
+	sessionId: string;
+	turn: number;
+	instance?: string;
+}
+interface Instance {
+	id: string;
+	login: string;
+	acpDir: string;
+}
+type Selection =
+	| { status: "ready"; instance: Instance }
+	| { status: "held"; retryAfterMs?: number }
+	| { status: "none"; detail: string };
+interface ExecHandlers {
+	mcp(call: Json): Promise<ToolResultMessage>;
+}
+type Options = SimpleStreamOptions & {
+	cwd?: string;
+	prewarm?: boolean;
+	loadCursorExecHandlers?: () => Promise<ExecHandlers>;
+	cursorOnToolResult?: (result: ToolResultMessage) => Promise<ToolResultMessage | undefined> | ToolResultMessage | undefined;
+	providerSessionState?: Map<string, { close(): void }>;
+};
+interface SessionInfo {
+	kind: "main" | "sub";
+	cwd?: string;
+}
+
+const sessions = new Map<string, SessionInfo>();
+
+const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+const positive = (value: unknown): number | undefined =>
+	typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export function unavailable(detail: string, retryAfterMs = COOL_MS): ProviderHttpError {
+	const wait = Math.max(1, Math.ceil(retryAfterMs));
+	return new ProviderHttpError(`Antigravity CLI usage limit reached: ${detail} retry-after-ms=${wait}`, 429, {
+		code: "RESOURCE_EXHAUSTED",
+		headers: new Headers({ "retry-after-ms": String(wait) }),
+	});
+}
+
+function noInstance(detail: string): ProviderHttpError {
+	return unavailable(`no signed-in auth-router ${ROUTER_PROVIDER} instance (${detail}); sign one in with: ${SIGN_IN}`);
+}
+
+function refused(detail: string): ProviderHttpError {
+	return new ProviderHttpError(detail, 503, { code: "UNAVAILABLE" });
+}
+
+function rateLimited(detail: string): ProviderHttpError {
+	return new ProviderHttpError(`Antigravity CLI rate limited: ${detail}`, 429, { code: "RESOURCE_EXHAUSTED" });
+}
+
+function held(retryAfterMs: number | undefined): ProviderHttpError {
+	return unavailable(`every auth-router ${ROUTER_PROVIDER} instance is cooling down`, retryAfterMs && retryAfterMs > 0 ? retryAfterMs : COOL_MS);
+}
+
+function noticeError(body: string, notice: RegExp): Error | undefined {
+	if (ACCOUNT_DISABLED.test(body)) {
+		const detail = body.replace(/^\s*⚠\uFE0F?\s*/u, "").trim() || body.trim();
+		return new ProviderHttpError(`Antigravity CLI account disabled: ${detail}`, 403, { code: "PERMISSION_DENIED" });
+	}
+	const detail = notice.exec(body)?.[1]?.trim();
+	return detail && QUOTA_EXHAUSTED.test(detail) ? rateLimited(detail) : undefined;
+}
+
+function retryHint(message: string): number | undefined {
+	const ms = /retry-after-ms=(\d+)/.exec(message);
+	if (ms) return Number(ms[1]);
+	const reset = /Resets? in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i.exec(message);
+	if (!reset || !(reset[1] || reset[2] || reset[3])) return undefined;
+	return ((Number(reset[1] ?? 0) * 60 + Number(reset[2] ?? 0)) * 60 + Number(reset[3] ?? 0)) * 1000;
+}
+
+function routerSocket(): string | undefined {
+	if (process.env.AUTH_ROUTER_SOCKET) return process.env.AUTH_ROUTER_SOCKET;
+	const fallback = process.env.XDG_RUNTIME_DIR && path.join(process.env.XDG_RUNTIME_DIR, "auth-router.sock");
+	return fallback && fs.existsSync(fallback) ? fallback : undefined;
+}
+
+function routerCall(socketPath: string, request: Json, signal?: AbortSignal): Promise<unknown> {
+	const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+	const tcp = /^tcp:\/\/(.+):(\d+)$/.exec(socketPath);
+	const socket = tcp ? net.createConnection(Number(tcp[2]), tcp[1]) : net.createConnection(socketPath);
+	let buffer = "";
+	const finish = (error: unknown, value?: unknown) => {
+		clearTimeout(timer);
+		signal?.removeEventListener("abort", onAbort);
+		socket.destroy();
+		if (error) reject(error);
+		else resolve(value);
+	};
+	const onAbort = () => finish(signal?.reason ?? new Error("auth-router request aborted"));
+	const timer = setTimeout(() => finish(new Error("auth-router did not reply in time")), ROUTER_MS);
+	signal?.addEventListener("abort", onAbort, { once: true });
+	socket.setEncoding("utf8");
+	socket.on("connect", () => socket.write(`${JSON.stringify(request)}\n`));
+	socket.on("data", chunk => {
+		buffer += chunk;
+		const end = buffer.indexOf("\n");
+		if (end < 0) return;
+		try {
+			finish(undefined, JSON.parse(buffer.slice(0, end)));
+		} catch (error) {
+			finish(error);
+		}
+	});
+	socket.on("error", error => finish(error));
+	socket.on("close", () => finish(new Error("auth-router closed the connection without a reply")));
+	if (signal?.aborted) onAbort();
+	return promise;
+}
+
+export function parseSelection(reply: unknown): Selection {
+	if (!isJson(reply)) return { status: "none", detail: "auth-router sent no reply" };
+	const login = text(reply.login) || text(reply.login_id);
+	const hostDir = text(reply.acp_dir);
+	const guestRoot = process.env.AUTH_ROUTER_ACP_DIR;
+	const acpDir = hostDir && guestRoot ? path.join(guestRoot, path.basename(hostDir)) : hostDir;
+	if (reply.ok === true && login && acpDir) {
+		const id = text(reply.id) || text(reply.credential_id) || `${ROUTER_PROVIDER}:${login}`;
+		return { status: "ready", instance: { id, login, acpDir } };
+	}
+	const seconds = positive(reply.retry_s) ?? positive(reply.retry);
+	const retryAfterMs =
+		positive(reply.retry_after_ms) ?? positive(reply.wait_ms) ?? positive(reply.retry_ms) ?? (seconds && seconds * 1000);
+	if (retryAfterMs !== undefined || reply.http_status === 429 || reply.status === 429) return { status: "held", retryAfterMs };
+	return {
+		status: "none",
+		detail: text(reply.error) || (reply.ok === true ? "none signed in" : "auth-router refused the request"),
+	};
+}
+
+async function coolInstance(socket: string, instance: Instance, model: string, durationMs: number): Promise<void> {
+	const duration = String(Math.max(1, Math.ceil(durationMs)));
+	try {
+		const reply = await routerCall(socket, { v: 1, op: "cool", id: instance.id, model, status: 429, duration });
+		if (!isJson(reply) || reply.ok !== true) throw new Error(isJson(reply) ? text(reply.error) : "no reply");
+	} catch (error) {
+		process.stderr.write(`agy: auth-router could not cool ${instance.id}: ${errorText(error)}\n`);
+	}
+}
+
+function findAgy(): string | undefined {
+	for (const candidate of [process.env.AGY_BIN, process.env.PI_AGY_PATH, "agy"]) {
+		const found = candidate && (candidate.includes("/") ? candidate : Bun.which(candidate, { PATH: process.env.PATH ?? "" }));
+		if (found) return found;
+	}
+	return undefined;
+}
+
+export async function agyEnv(base: Record<string, string | undefined> = Bun.env): Promise<Record<string, string>> {
+	const env: Record<string, string> = {};
+	for (const [key, value] of Object.entries(base)) if (value !== undefined && !STRIPPED_ENV.test(key)) env[key] = value;
+	if (base.SSL_CERT_FILE === undefined && base.SSL_CERT_DIR === undefined) {
+		for (const file of [base.NIX_SSL_CERT_FILE, ...CA_BUNDLES]) {
+			if (file?.startsWith("/") && (await Bun.file(file).exists())) {
+				env.SSL_CERT_FILE = file;
+				break;
+			}
+		}
+	}
+	return { ...env, SSH_TTY: "agy-acp-file-auth", AGY_CLI_DISABLE_AUTO_UPDATE: "1" };
+}
+
+function withTimeout<T>(operation: Promise<T>, ms: number, message: string): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(message)), ms);
+	});
+	return Promise.race([operation, timeout]).finally(() => clearTimeout(timer));
+}
+
+class Rpc {
+	readonly closed: Promise<void>;
+	#next = 1;
+	#pending = new Map<number, PromiseWithResolvers<unknown>>();
+	#write: (line: string) => void;
+	#done = false;
+	#markClosed!: () => void;
+
+	constructor(
+		write: (line: string) => void,
+		lines: AsyncIterable<string>,
+		readonly onNotify: (method: string, params: Json) => void,
+	) {
+		this.#write = write;
+		this.closed = new Promise(resolve => {
+			this.#markClosed = resolve;
+		});
+		void this.#read(lines);
+	}
+
+	request<T = Json>(method: string, params: Json): Promise<T> {
+		if (this.#done) return Promise.reject(new Error("Antigravity CLI ACP connection closed"));
+		const id = this.#next++;
+		const pending = Promise.withResolvers<unknown>();
+		this.#pending.set(id, pending);
+		this.#write(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+		return pending.promise as Promise<T>;
+	}
+
+	notify(method: string, params: Json): void {
+		if (!this.#done) this.#write(JSON.stringify({ jsonrpc: "2.0", method, params }));
+	}
+
+	async #read(lines: AsyncIterable<string>): Promise<void> {
+		try {
+			for await (const line of lines) this.#handle(line);
+		} catch {}
+		this.#done = true;
+		for (const pending of this.#pending.values()) pending.reject(new Error("Antigravity CLI ACP connection closed"));
+		this.#pending.clear();
+		this.#markClosed();
+	}
+
+	#handle(line: string): void {
+		let message: unknown;
+		try {
+			message = JSON.parse(line);
+		} catch {
+			return;
+		}
+		if (!isJson(message)) return;
+		const params = isJson(message.params) ? message.params : {};
+		if (typeof message.method === "string") {
+			if (message.id === undefined) this.onNotify(message.method, params);
+			else if (message.method === "session/request_permission")
+				this.#write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { outcome: { outcome: "cancelled" } } }));
+			else
+				this.#write(
+					JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }),
+				);
+			return;
+		}
+		const pending = typeof message.id === "number" ? this.#pending.get(message.id) : undefined;
+		if (!pending) return;
+		this.#pending.delete(message.id as number);
+		if (isJson(message.error)) pending.reject(new Error(text(message.error.message) || "ACP request failed"));
+		else pending.resolve(message.result);
+	}
+}
+
+async function* ndjson(stream: ReadableStream<Uint8Array>): AsyncIterable<string> {
+	const decoder = new TextDecoder();
+	let buffer = "";
+	for await (const chunk of stream) {
+		buffer += decoder.decode(chunk, { stream: true });
+		for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
+			const line = buffer.slice(0, end).trim();
+			buffer = buffer.slice(end + 1);
+			if (line) yield line;
+		}
+	}
+}
+
+interface McpConnection {
+	buffer: string;
+	decoder: TextDecoder;
+	closed: boolean;
+	ended: PromiseWithResolvers<void>;
+	requests: Set<string | number>;
+}
+
+class McpBridge {
+	readonly port: number;
+	readonly #server: TCPSocketListener<McpConnection>;
+	readonly #sockets = new Set<Socket<McpConnection>>();
+	#closed = false;
+
+	constructor(
+		readonly tools: readonly McpTool[],
+		readonly onCall: (name: string, args: unknown) => Promise<McpOutput>,
+		onDisconnect: () => void,
+	) {
+		const byName = new Map(tools.map(tool => [tool.name, tool]));
+		if (byName.size !== tools.length) throw new Error("Duplicate Antigravity CLI tool name");
+		this.#server = Bun.listen<McpConnection>({
+			hostname: "127.0.0.1",
+			port: 0,
+			socket: {
+				open: socket => {
+					socket.data = { buffer: "", decoder: new TextDecoder(), closed: false, ended: Promise.withResolvers<void>(), requests: new Set() };
+					if (this.#closed || this.#sockets.size > 0) {
+						socket.terminate();
+						return;
+					}
+					this.#sockets.add(socket);
+				},
+				data: (socket, chunk) => {
+					if (socket.data.closed) return;
+					socket.data.buffer += socket.data.decoder.decode(chunk, { stream: true });
+					if (socket.data.buffer.length > MAX_FRAME) {
+						socket.terminate();
+						return;
+					}
+					for (let end = socket.data.buffer.indexOf("\n"); end >= 0; end = socket.data.buffer.indexOf("\n")) {
+						const line = socket.data.buffer.slice(0, end).trim();
+						socket.data.buffer = socket.data.buffer.slice(end + 1);
+						if (line) this.#handle(socket, line, byName);
+					}
+				},
+				close: socket => {
+					socket.data.closed = true;
+					socket.data.ended.resolve();
+					if (this.#sockets.delete(socket) && !this.#closed) onDisconnect();
+				},
+				error: socket => socket.terminate(),
+			},
+		});
+		this.port = this.#server.port;
+	}
+
+	close(): void {
+		if (this.#closed) return;
+		this.#closed = true;
+		for (const socket of this.#sockets) {
+			socket.data.closed = true;
+			socket.data.ended.resolve();
+			socket.terminate();
+		}
+		this.#sockets.clear();
+		this.#server.stop(true);
+	}
+
+	#handle(socket: Socket<McpConnection>, line: string, byName: ReadonlyMap<string, McpTool>): void {
+		let request: unknown;
+		try {
+			request = JSON.parse(line);
+		} catch {
+			return;
+		}
+		if (!isJson(request) || request.jsonrpc !== "2.0") return;
+		const id = request.id;
+		if (typeof id !== "string" && !(typeof id === "number" && Number.isSafeInteger(id))) return;
+		const reply = (body: { result: unknown } | { error: { code: number; message: string } }) => {
+			if (socket.data.closed) return;
+			try {
+				socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, ...body })}\n`);
+			} catch {
+				socket.terminate();
+			}
+		};
+		const params = isJson(request.params) ? request.params : {};
+		switch (request.method) {
+			case "initialize":
+				reply({
+					result: {
+						protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : MCP_PROTOCOL,
+						capabilities: { tools: {} },
+						serverInfo: { name: "tools", version: "1.0.0" },
+					},
+				});
+				return;
+			case "ping":
+				reply({ result: {} });
+				return;
+			case "tools/list":
+				reply({ result: { tools: this.tools } });
+				return;
+			case "tools/call": {
+				const name = typeof params.name === "string" ? params.name : undefined;
+				const tool = name ? byName.get(name) : undefined;
+				if (!tool) {
+					reply({ error: { code: -32602, message: name ? `Unknown tool: ${name.slice(0, 128)}` : "Unknown tool" } });
+					return;
+				}
+				if (socket.data.requests.has(id)) {
+					reply({ error: { code: -32600, message: "Duplicate request id" } });
+					return;
+				}
+				socket.data.requests.add(id);
+				void Promise.race([
+					Promise.resolve().then(() => this.onCall(tool.name, params.arguments ?? {})),
+					socket.data.ended.promise.then(() => undefined),
+				])
+					.then(
+						output => {
+							if (output) reply({ result: output });
+						},
+						() => reply({ result: { content: [{ type: "text", text: "Tool transport failed" }], isError: true } }),
+					)
+					.finally(() => socket.data.requests.delete(id));
+				return;
+			}
+			default:
+				reply({ error: { code: -32601, message: "Method not found" } });
+		}
+	}
+}
+
+class StepWriter {
+	readonly output: AssistantMessage;
+	#textIndex: number | undefined;
+	#thinkingIndex: number | undefined;
+
+	constructor(
+		model: Model,
+		readonly stream: AssistantMessageEventStream,
+	) {
+		this.output = {
+			role: "assistant",
+			content: [],
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "stop",
+			timestamp: Date.now(),
+		};
+		stream.push({ type: "start", partial: this.output });
+	}
+
+	get done(): boolean {
+		return this.stream.done;
+	}
+
+	write(kind: "text" | "thinking", delta: string): void {
+		if (!delta || this.done) return;
+		if (kind === "text") {
+			this.#endThinking();
+			if (this.#textIndex === undefined) {
+				this.output.content.push({ type: "text", text: "" });
+				this.#textIndex = this.output.content.length - 1;
+				this.stream.push({ type: "text_start", contentIndex: this.#textIndex, partial: this.output });
+			}
+			const block = this.output.content[this.#textIndex];
+			if (block?.type !== "text") return;
+			block.text += delta;
+			this.stream.push({ type: "text_delta", contentIndex: this.#textIndex, delta, partial: this.output });
+			return;
+		}
+		this.#endText();
+		if (this.#thinkingIndex === undefined) {
+			this.output.content.push({ type: "thinking", thinking: "" });
+			this.#thinkingIndex = this.output.content.length - 1;
+			this.stream.push({ type: "thinking_start", contentIndex: this.#thinkingIndex, partial: this.output });
+		}
+		const block = this.output.content[this.#thinkingIndex];
+		if (block?.type !== "thinking") return;
+		block.thinking += delta;
+		this.stream.push({ type: "thinking_delta", contentIndex: this.#thinkingIndex, delta, partial: this.output });
+	}
+
+	toolCall(call: ToolCall): void {
+		if (this.done) return;
+		this.#endText();
+		this.#endThinking();
+		this.output.content.push(call);
+		const contentIndex = this.output.content.length - 1;
+		this.stream.push({ type: "toolcall_start", contentIndex, partial: this.output });
+		this.stream.push({ type: "toolcall_delta", contentIndex, delta: JSON.stringify(call.arguments), partial: this.output });
+		this.stream.push({ type: "toolcall_end", contentIndex, toolCall: call, partial: this.output });
+	}
+
+	usage(contextTokens: number, turn?: Json): void {
+		if (this.done) return;
+		const usage = this.output.usage;
+		usage.contextTokens = contextTokens;
+		if (turn) {
+			usage.cacheRead = positive(turn.cachedReadTokens) ?? 0;
+			usage.cacheWrite = positive(turn.cachedWriteTokens) ?? 0;
+			usage.input = positive(turn.inputTokens) ?? 0;
+			usage.output = positive(turn.outputTokens) ?? 0;
+			const thought = positive(turn.thoughtTokens);
+			if (thought !== undefined) usage.reasoningTokens = thought;
+		}
+		usage.totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+	}
+
+	finish(reason: "stop" | "length", payload: AgyPayload): void {
+		if (this.done) return;
+		this.#endText();
+		this.#endThinking();
+		this.output.stopReason = reason;
+		this.output.providerPayload = payload as AssistantMessage["providerPayload"];
+		this.stream.push({ type: "done", reason, message: this.output });
+	}
+
+	async fail(error: unknown, signal?: AbortSignal): Promise<void> {
+		if (this.done) return;
+		const result = await finalize(error, { api: this.output.api, provider: this.output.provider, model: this.output.model, signal });
+		if (this.done) return;
+		this.#endText();
+		this.#endThinking();
+		this.output.stopReason = result.stopReason;
+		this.output.errorStatus = result.status;
+		this.output.errorId = result.id;
+		this.output.errorMessage = result.message;
+		if (result.modelScoped) this.output.errorModelScoped = true;
+		this.stream.push({ type: "error", reason: result.stopReason, error: this.output });
+	}
+
+	#endText(): void {
+		const index = this.#textIndex;
+		this.#textIndex = undefined;
+		const block = index === undefined ? undefined : this.output.content[index];
+		if (index !== undefined && block?.type === "text")
+			this.stream.push({ type: "text_end", contentIndex: index, content: block.text, partial: this.output });
+	}
+
+	#endThinking(): void {
+		const index = this.#thinkingIndex;
+		this.#thinkingIndex = undefined;
+		const block = index === undefined ? undefined : this.output.content[index];
+		if (index !== undefined && block?.type === "thinking")
+			this.stream.push({ type: "thinking_end", contentIndex: index, content: block.thinking, partial: this.output });
+	}
+}
+
+interface NativeProcess {
+	rpc: Rpc;
+	close(): void;
+	cwd: string;
+	toolsKey: string;
+	resume: boolean;
+	load: boolean;
+}
+
+interface NativeSession {
+	id: string;
+	turn: number;
+	open: boolean;
+	agyModel?: string;
+	agyModels?: string[];
+	effort?: string;
+	defaultEffort?: string;
+}
+
+interface NativeStep {
+	writer: StepWriter;
+	options: Options;
+	controller: AbortController;
+	done: PromiseWithResolvers<void>;
+	cancelling: boolean;
+	prompt?: Promise<Json>;
+}
+
+function configValue(options: unknown, id: string, all = false): string | string[] | undefined {
+	if (!Array.isArray(options)) return undefined;
+	const option = options.find(candidate => isJson(candidate) && candidate.id === id);
+	if (!isJson(option) || option.type !== "select") return undefined;
+	if (!all) return typeof option.currentValue === "string" ? option.currentValue : undefined;
+	return Array.isArray(option.options)
+		? option.options.flatMap(choice => (isJson(choice) && typeof choice.value === "string" ? [choice.value] : []))
+		: undefined;
+}
+
+function agyModelValue(model: Model, effort: string | undefined, advertised: string[] | undefined): string {
+	if (!advertised || advertised.includes(model.id)) return model.id;
+	for (const level of [effort, model.thinking?.defaultLevel]) {
+		if (level && advertised.includes(`${model.id}-${level}`)) return `${model.id}-${level}`;
+	}
+	return model.id;
+}
+
+function inputBlocks(message: Message): Json[] {
+	if (message.role !== "user" && message.role !== "developer") return [];
+	if (message.role === "user" && message.synthetic) return [];
+	const content = message.content;
+	if (typeof content === "string") return [{ type: "text", text: content }];
+	return content.flatMap(part =>
+		part.type === "text"
+			? [{ type: "text", text: part.text }]
+			: part.type === "image"
+				? [{ type: "image", data: part.data, mimeType: part.mimeType }]
+				: [],
+	);
+}
+
+export function newInput(messages: readonly Message[]): Json[] {
+	const last = messages.findLastIndex(message => message.role === "assistant");
+	return messages.slice(last + 1).flatMap(inputBlocks);
+}
+
+function latestTurn(messages: readonly Message[]): AgyPayload | undefined {
+	for (const message of messages.toReversed()) {
+		const payload = message.role === "assistant" ? (message.providerPayload as Json | undefined) : undefined;
+		if (payload?.type === PAYLOAD && typeof payload.sessionId === "string" && typeof payload.turn === "number")
+			return payload as unknown as AgyPayload;
+	}
+	return undefined;
+}
+
+async function hostTools(model: Model, tools: readonly Tool[] | undefined, options: Options): Promise<McpTool[]> {
+	const listed = (tools ?? []).flatMap(tool => {
+		const schema = normalizeSchemaForMCP(toolWireSchema(tool));
+		return isJson(schema) ? [{ name: tool.name, description: tool.description, inputSchema: schema }] : [];
+	});
+	const payload = { tools: listed.map(({ inputSchema, ...tool }) => ({ ...tool, input_schema: inputSchema })) };
+	const hooked = await options.onPayload?.(payload, model, options.signal);
+	if (!isJson(hooked) || !Array.isArray(hooked.tools)) return listed;
+	return hooked.tools.flatMap(entry =>
+		isJson(entry) && typeof entry.name === "string" && isJson(entry.input_schema)
+			? [{ name: entry.name, description: String(entry.description ?? ""), inputSchema: entry.input_schema }]
+			: [],
+	);
+}
+
+export function botInstructions(env: Record<string, string | undefined> = process.env): string | undefined {
+	const name = env.OMP_BOT_NAME?.trim();
+	const state = env.OMP_BOT_STATE?.trim();
+	if (!name || !state) return undefined;
+	const parts = [`You are ${name}, one of y0usaf's omp bots. The coordination board and your memory are in your tools.`];
+	try {
+		const roster: unknown = JSON.parse(fs.readFileSync(path.join(state, "bots.json"), "utf8"));
+		const bot = Array.isArray(roster) ? roster.find(entry => isJson(entry) && entry.name === name) : undefined;
+		if (isJson(bot) && typeof bot.persona === "string" && bot.persona.trim()) parts.push(bot.persona.trim());
+	} catch {}
+	try {
+		const prompt = fs.readFileSync(path.join(state, "bots", name, "prompt.md"), "utf8").trim();
+		if (prompt) parts.push(prompt);
+	} catch {}
+	return parts.join("\n\n");
+}
+
+class NativeHost {
+	#process: NativeProcess | undefined;
+	#session: NativeSession | undefined;
+	#step: NativeStep | undefined;
+	#loading = false;
+	#draining: Promise<void> | undefined;
+	#contextTokens = 0;
+	#held: { kind: "text" | "thinking"; text: string } | undefined;
+
+	constructor(
+		readonly geminiDir: string,
+		readonly instance: string,
+	) {}
+
+	async step(model: Model, context: Context, options: Options, writer: StepWriter): Promise<void> {
+		if (this.#step) throw new Error("Antigravity CLI is already running a request for this session");
+		const step: NativeStep = {
+			writer,
+			options,
+			controller: new AbortController(),
+			done: Promise.withResolvers<void>(),
+			cancelling: false,
+		};
+		step.done.promise.catch(() => undefined);
+		this.#step = step;
+		const onAbort = () => void this.#cancel(step, new Error("Request was aborted"));
+		options.signal?.addEventListener("abort", onAbort, { once: true });
+		try {
+			if (options.signal?.aborted) onAbort();
+			const input = newInput(context.messages);
+			const cwd = options.cwd ?? process.cwd();
+			if (this.#draining) await this.#setup(step, this.#draining);
+			this.#reconcile(latestTurn(context.messages));
+			const tools = await hostTools(model, context.tools, options);
+			const toolsKey = JSON.stringify(tools);
+			if (this.#process?.cwd !== cwd || this.#process.toolsKey !== toolsKey) {
+				this.#stopProcess();
+				await this.#setup(step, this.#startProcess(cwd, tools, toolsKey));
+			}
+			if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd, botInstructions()));
+			await this.#setup(step, this.#configure(model, options.reasoning));
+			step.controller.signal.throwIfAborted();
+			this.#prompt(step, input);
+			await step.done.promise;
+		} catch (error) {
+			if (!step.prompt) this.#stopProcess();
+			this.#settle(step, error);
+			throw options.signal?.aborted ? new Error("Request was aborted") : error;
+		} finally {
+			options.signal?.removeEventListener("abort", onAbort);
+			if (this.#step === step) this.#step = undefined;
+		}
+	}
+
+	close(): void {
+		if (this.#step) this.#settle(this.#step, new Error("Antigravity CLI session closed"));
+		this.#stopProcess();
+		this.#session = undefined;
+	}
+
+	#reconcile(latest: AgyPayload | undefined): void {
+		const own = latest?.instance === this.instance ? latest : undefined;
+		const session = this.#session;
+		if (session && (own ? own.sessionId === session.id && own.turn === session.turn : !latest && !session.turn)) return;
+		this.#session = own ? { id: own.sessionId, turn: own.turn, open: false } : undefined;
+	}
+
+	async #setup<T>(step: NativeStep, operation: Promise<T>): Promise<T> {
+		const { signal } = step.controller;
+		const interrupted = Promise.withResolvers<never>();
+		const onAbort = () => interrupted.reject(signal.reason);
+		signal.addEventListener("abort", onAbort, { once: true });
+		if (signal.aborted) onAbort();
+		try {
+			return await withTimeout(Promise.race([operation, interrupted.promise]), STARTUP_MS, "Antigravity CLI setup timed out");
+		} finally {
+			signal.removeEventListener("abort", onAbort);
+		}
+	}
+
+	async #startProcess(cwd: string, tools: readonly McpTool[], toolsKey: string): Promise<void> {
+		const binary = findAgy();
+		if (!binary) throw noInstance("agy is not installed: set PI_AGY_PATH");
+		if (!Bun.which("nc", { PATH: process.env.PATH ?? "" })) throw new Error("Antigravity CLI needs nc (netcat) on PATH to reach omp's tools");
+		const agentFile = Bun.file(path.join(this.geminiDir, "config", "agents", `${AGENT}.md`));
+		if (!(await agentFile.exists()) || (await agentFile.text()) !== AGENT_MD) await Bun.write(agentFile, AGENT_MD);
+		const bridge = new McpBridge(
+			tools,
+			(name, args) => this.#callTool(current, name, args),
+			() => current.close(),
+		);
+		const lost = (error: Error) => this.#process === current && this.#lost(error);
+		let child: ReturnType<typeof Bun.spawn<"pipe", "pipe", "ignore">>;
+		try {
+			child = Bun.spawn(
+				[
+					binary,
+					"acp",
+					"--agent",
+					AGENT,
+					"--gemini-dir",
+					this.geminiDir,
+					"--disable-telemetry",
+					"--ide-mcp-port",
+					String(bridge.port),
+					"--dangerously-skip-permissions",
+				],
+				{ cwd, stdin: "pipe", stdout: "pipe", stderr: "ignore", env: await agyEnv() },
+			);
+		} catch (error) {
+			bridge.close();
+			throw error;
+		}
+		let closed = false;
+		const close = () => {
+			if (closed) return;
+			closed = true;
+			bridge.close();
+			child.kill("SIGTERM");
+		};
+		const rpc = new Rpc(
+			line => {
+				try {
+					child.stdin.write(`${line}\n`);
+					void child.stdin.flush();
+				} catch {}
+			},
+			ndjson(child.stdout),
+			(method, params) => method === "session/update" && this.#process === current && this.#onUpdate(params),
+		);
+		const current: NativeProcess = { rpc, close, cwd, toolsKey, resume: false, load: false };
+		this.#process = current;
+		void child.exited.then(code => lost(new Error(`Antigravity CLI exited with code ${code}`)), lost);
+		void rpc.closed.then(() => lost(new Error("Antigravity CLI ACP connection closed")));
+		const init = await rpc.request("initialize", {
+			protocolVersion: 1,
+			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+			clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
+		});
+		const caps = isJson(init.agentCapabilities) ? init.agentCapabilities : {};
+		current.load = caps.loadSession === true;
+		current.resume = isJson(caps.sessionCapabilities) && isJson(caps.sessionCapabilities.resume);
+		await rpc.request("authenticate", { methodId: "oauth-personal" }).catch((error: unknown) => {
+			throw noInstance(`agy is not signed in: ${errorText(error)}`);
+		});
+	}
+
+	async #callTool(owner: NativeProcess, name: string, args: unknown): Promise<McpOutput> {
+		const step = this.#step;
+		const { loadCursorExecHandlers: load, cursorOnToolResult: file } = step?.options ?? {};
+		if (this.#process !== owner || !step || !load || step.controller.signal.aborted) {
+			return { content: [{ type: "text", text: "No omp turn is running; the tool did not run." }], isError: true };
+		}
+		const call = {
+			type: "toolCall",
+			id: `agy_${crypto.randomUUID()}`,
+			name,
+			arguments: isJson(args) ? args : {},
+			[kCursorExecResolved]: true,
+		} as ToolCall;
+		this.#releaseHeld(step.writer);
+		step.writer.toolCall(call);
+		let result: ToolResultMessage;
+		try {
+			const handlers = await load();
+			result = await handlers.mcp({ name, providerIdentifier: "omp", toolName: name, toolCallId: call.id, args: call.arguments, rawArgs: {} });
+		} catch (error) {
+			result = {
+				role: "toolResult",
+				toolCallId: call.id,
+				toolName: name,
+				content: [{ type: "text", text: errorText(error) }],
+				isError: true,
+				timestamp: Date.now(),
+			};
+		}
+		if (this.#step !== step || step.controller.signal.aborted) {
+			return { content: [{ type: "text", text: "The omp turn ended; the result was dropped." }], isError: true };
+		}
+		result = (await file?.(result)) ?? result;
+		return {
+			content: result.content.map(item => (item.type === "text" ? { type: "text", text: item.text } : { type: "image", data: item.data, mimeType: item.mimeType })),
+			isError: result.isError,
+		};
+	}
+
+	#stopProcess(): void {
+		const current = this.#process;
+		this.#process = undefined;
+		this.#held = undefined;
+		if (this.#session) this.#session.open = false;
+		current?.close();
+	}
+
+	#lost(error: Error): void {
+		const step = this.#step;
+		this.#stopProcess();
+		if (step) this.#settle(step, error);
+	}
+
+	async #openSession(cwd: string, instructions: string | undefined): Promise<void> {
+		const current = this.#process;
+		if (!current) throw new Error("Antigravity CLI process is unavailable");
+		const recorded = this.#session;
+		const request = {
+			cwd,
+			mcpServers: [],
+			...(instructions ? { _meta: { antigravity: { systemPrompt: { append: instructions } } } } : {}),
+		};
+		let opened: { sessionId: string; turn: number; configOptions?: unknown };
+		try {
+			if (!recorded || !(current.resume || current.load)) throw new Error("no session to reopen");
+			this.#loading = !current.resume;
+			const response = await current.rpc.request(current.resume ? "session/resume" : "session/load", { ...request, sessionId: recorded.id });
+			opened = { configOptions: response?.configOptions, sessionId: recorded.id, turn: recorded.turn };
+		} catch (error) {
+			if (this.#process !== current) throw error;
+			if (recorded) process.stderr.write(`agy: started a new session in place of ${recorded.id}: ${errorText(error)}\n`);
+			const response = await current.rpc.request("session/new", request);
+			if (typeof response.sessionId !== "string") throw new Error("Antigravity CLI opened no session");
+			opened = { sessionId: response.sessionId, configOptions: response.configOptions, turn: 0 };
+		} finally {
+			this.#loading = false;
+		}
+		if (this.#process !== current) throw new Error("Antigravity CLI stopped while opening its session");
+		this.#session = {
+			id: opened.sessionId,
+			turn: opened.turn,
+			open: true,
+			agyModels: configValue(opened.configOptions, "model", true) as string[] | undefined,
+			defaultEffort: configValue(opened.configOptions, "thought_level") as string | undefined,
+		};
+		this.#contextTokens = 0;
+	}
+
+	async #configure(model: Model, reasoning: unknown): Promise<void> {
+		const session = this.#session;
+		const rpc = this.#process?.rpc;
+		if (!session || !rpc) throw new Error("Antigravity CLI session is unavailable");
+		const effort = typeof reasoning === "string" && EFFORTS.includes(reasoning) ? reasoning : undefined;
+		const agyModel = agyModelValue(model, effort, session.agyModels);
+		if (session.agyModel !== agyModel) {
+			const { configOptions } = await rpc.request("session/set_config_option", { sessionId: session.id, configId: "model", value: agyModel });
+			session.agyModel = agyModel;
+			session.agyModels = (configValue(configOptions, "model", true) as string[] | undefined) ?? session.agyModels;
+			session.defaultEffort = (configValue(configOptions, "thought_level") as string | undefined) ?? session.defaultEffort;
+			session.effort = configValue(configOptions, "thought_level") as string | undefined;
+		}
+		const desired = agyModel === model.id ? (effort ?? session.defaultEffort) : undefined;
+		if (desired && session.effort !== desired) {
+			await rpc.request("session/set_config_option", { sessionId: session.id, configId: "thought_level", value: desired });
+			session.effort = desired;
+		}
+	}
+
+	#prompt(step: NativeStep, prompt: Json[]): void {
+		const session = this.#session;
+		const rpc = this.#process?.rpc;
+		if (!session || !rpc) throw new Error("Antigravity CLI session is unavailable");
+		this.#held = undefined;
+		step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });
+		step.prompt
+			.then(
+				response => this.#turnEnded(step, session, response),
+				error => !step.cancelling && this.#settle(step, error),
+			)
+			.catch(error => this.#settle(step, error));
+	}
+
+	#turnEnded(step: NativeStep, session: NativeSession, response: Json): void {
+		if (this.#step !== step || step.cancelling || step.writer.done) return;
+		if (response.stopReason === "cancelled" || response.stopReason === "refusal") {
+			this.#settle(step, new Error(`Antigravity CLI ended the request: ${response.stopReason}`));
+			return;
+		}
+		const failure = this.#held && noticeError(this.#held.text, FINAL_NOTICE);
+		if (failure) {
+			this.#settle(step, failure);
+			return;
+		}
+		this.#releaseHeld(step.writer);
+		step.writer.usage(this.#contextTokens, isJson(response.usage) ? response.usage : undefined);
+		session.turn++;
+		step.writer.finish(response.stopReason === "max_tokens" ? "length" : "stop", {
+			type: PAYLOAD,
+			sessionId: session.id,
+			turn: session.turn,
+			instance: this.instance,
+		});
+		step.done.resolve();
+	}
+
+	#settle(step: NativeStep, error: unknown): void {
+		if (!step.controller.signal.aborted) step.controller.abort(error);
+		step.done.reject(error);
+	}
+
+	async #cancel(step: NativeStep, error: Error): Promise<void> {
+		if (step.cancelling || step.writer.done) return;
+		step.cancelling = true;
+		const session = this.#session;
+		const current = this.#process;
+		this.#settle(step, error);
+		if (!step.prompt || !session || !current) return;
+		current.rpc.notify("session/cancel", { sessionId: session.id });
+		const draining = withTimeout(step.prompt.catch(() => undefined), CANCEL_MS, "Antigravity CLI did not confirm cancellation").then(
+			() => undefined,
+			() => {
+				if (this.#process === current) this.#stopProcess();
+			},
+		);
+		this.#draining = draining;
+		await draining;
+		if (this.#draining === draining) this.#draining = undefined;
+	}
+
+	#onUpdate(params: Json): void {
+		const step = this.#step;
+		if (this.#loading || !step?.prompt || step.cancelling || step.controller.signal.aborted) return;
+		if (params.sessionId !== this.#session?.id || !isJson(params.update)) return;
+		const update = params.update;
+		if (update.sessionUpdate === "usage_update") this.#contextTokens = positive(update.used) ?? this.#contextTokens;
+		else if (update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk") {
+			if (isJson(update.content) && update.content.type === "text" && typeof update.content.text === "string")
+				this.#stream(step, update.sessionUpdate === "agent_message_chunk" ? "text" : "thinking", update.content.text);
+		}
+	}
+
+	#stream(step: NativeStep, kind: "text" | "thinking", chunk: string): void {
+		if (this.#held?.kind !== kind) this.#releaseHeld(step.writer);
+		const body = (this.#held?.text ?? "") + chunk;
+		this.#held = undefined;
+		const failure = noticeError(body, RETRY_NOTICE);
+		if (failure) {
+			void this.#cancel(step, failure);
+			return;
+		}
+		const visible = body.slice(0, TRAILING_WARNING.exec(body)?.index ?? body.length);
+		if (visible.length < body.length) this.#held = { kind, text: body.slice(visible.length) };
+		if (visible) step.writer.write(kind, visible);
+	}
+
+	#releaseHeld(writer: StepWriter): void {
+		const pending = this.#held;
+		this.#held = undefined;
+		if (pending) writer.write(pending.kind, pending.text);
+	}
+}
+
+function gate(context: Context, options: Options): void {
+	const info = options.sessionId ? sessions.get(options.sessionId) : undefined;
+	if (info?.kind !== "main") throw refused(NATIVE_ONLY);
+	if (options.prewarm || options.maxTokens === 1) throw refused("Antigravity's agent keeps its own context; omp does not warm it");
+	if (typeof options.loadCursorExecHandlers !== "function" || typeof options.cursorOnToolResult !== "function")
+		throw new Error("omp no longer passes loadCursorExecHandlers/cursorOnToolResult to provider streams: agy extension needs an update");
+	if (newInput(context.messages).length === 0) throw unavailable("Google's agent answers new input only, not a turn in progress");
+}
+
+async function run(model: Model, context: Context, options: Options, writer: StepWriter): Promise<void> {
+	options.signal?.throwIfAborted();
+	gate(context, options);
+	const socket = routerSocket();
+	if (!socket) throw noInstance("auth-router's socket is not available");
+	const sessionId = options.sessionId as string;
+	const cwd = options.cwd ?? sessions.get(sessionId)?.cwd;
+	const stepOptions = cwd ? { ...options, cwd } : options;
+	const state = options.providerSessionState;
+	const tried = new Set<string>();
+	let limited: ProviderHttpError | undefined;
+	for (;;) {
+		const selection = parseSelection(
+			await routerCall(socket, { v: 1, op: "token", provider: ROUTER_PROVIDER, model: model.id }, options.signal).catch((error: unknown) => {
+				options.signal?.throwIfAborted();
+				throw limited ?? noInstance(`auth-router did not answer: ${errorText(error)}`);
+			}),
+		);
+		if (selection.status === "held") throw held(selection.retryAfterMs);
+		if (selection.status === "none") throw limited ?? noInstance(selection.detail);
+		const { instance } = selection;
+		if (tried.has(instance.login)) throw limited ?? held(undefined);
+		tried.add(instance.login);
+		const key = `${PROVIDER}:${instance.login}:${sessionId}`;
+		const kept = state?.get(key);
+		const host = kept instanceof NativeHost ? kept : new NativeHost(instance.acpDir, instance.login);
+		for (const [other, entry] of state ?? []) {
+			if (other !== key && other.startsWith(`${PROVIDER}:`) && other.endsWith(`:${sessionId}`)) {
+				state?.delete(other);
+				entry.close();
+			}
+		}
+		state?.set(key, host);
+		try {
+			await host.step(model, context, stepOptions, writer);
+			return;
+		} catch (error) {
+			if (!(error instanceof ProviderHttpError) || error.status !== 429) throw error;
+			await coolInstance(socket, instance, model.id, retryHint(error.message) ?? COOL_MS);
+			if (writer.output.content.length > 0) throw error;
+			limited = error;
+		} finally {
+			if (!state) host.close();
+		}
+	}
+}
+
+export function streamAgy(model: Model, context: Context, options?: SimpleStreamOptions): AssistantMessageEventStream {
+	const stream = new AssistantMessageEventStream();
+	const writer = new StepWriter(model, stream);
+	const opts = (options ?? {}) as Options;
+	void run(model, context, opts, writer).catch(error => writer.fail(error, opts.signal));
+	return stream;
+}
+
+function remember(ctx: ExtensionContext): void {
+	const id = ctx.sessionManager.getSessionId?.();
+	if (!id) return;
+	sessions.set(String(id), { kind: ctx.agent?.kind === "main" ? "main" : "sub", cwd: ctx.sessionManager.getCwd?.() });
+}
+
+export default function agy(pi: ExtensionAPI): void {
+	pi.setLabel("Antigravity agent");
+	pi.registerProvider(PROVIDER, {
+		baseUrl: "agy-acp://local",
+		apiKey: "not-used",
+		api: API,
+		streamSimple: streamAgy,
+		models: [
+			{
+				id: "gemini-4-neon",
+				name: "Gemini 4 Neon (agy)",
+				reasoning: true,
+				thinking: { mode: "effort", efforts: ["low", "medium", "high", "xhigh"], defaultLevel: "high" },
+				input: ["text", "image"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 1_048_576,
+				maxTokens: 262_144,
+			},
+		],
+	});
+	pi.on("session_start", (_event, ctx) => remember(ctx));
+	pi.on("session_switch", (_event, ctx) => remember(ctx));
+	pi.on("cache_warming_decision", (_event, ctx) => (ctx.model?.provider === PROVIDER ? { action: "stop" } : undefined));
+}

@@ -391,8 +391,7 @@ in {
           case ":$PATH:" in *":${botGuards}/bin:"*) ;; *) PATH="${botGuards}/bin:$PATH"; export PATH ;; esac
           : "''${OMP_BIN:=${botOmp}/bin/omp}"
           case ''${OMP_HELPER_BIN-} in "" | /nix/store/*) OMP_HELPER_BIN=${omp}/bin/omp ;; esac
-          case ''${OMP_GOLDFISH_EXT-} in "" | /nix/store/*) OMP_GOLDFISH_EXT=${ext}/goldfish/goldfish.ts ;; esac
-          export OMP_HELPER_BIN OMP_GOLDFISH_EXT
+          export OMP_HELPER_BIN
           OMP_BOT_LAUNCHER=/run/current-system/sw/bin/omp-bot
           : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
           : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"

@@ -157,10 +157,7 @@
     native_surfaces = true;
     opacity = 0;
     blur = 0;
-    plugins_disabled = [
-      "chime"
-      "agent-tabs"
-    ];
+    plugins_disabled = ["chime"];
     surface_chat = "Reader";
     chat_width = "Standard";
     surface_md_colors = "Theme";
@@ -284,30 +281,6 @@
           (comment "\nCarly reads this checklist on every heartbeat (every 30 minutes by default, Settings › Carly) and speaks up only when something needs you. While it holds nothing but headings and comments, no heartbeat runs.\n\nExamples:\n- Tell me when a long build or test run in any terminal finishes or fails.\n- If a pane shows a merge conflict or a crashed dev server, say which.\n- Remind me of anything I asked you to follow up on today.\n")
         ])
         generators.markdown));
-      "carly/MEMORY.md" = generators.sourceFile "MEMORY.md" (generators.markdown.render (({
-          blank,
-          bullets,
-          code,
-          comment,
-          heading,
-          strong,
-          ...
-        }: [
-          (heading 1 "Memory")
-          blank
-          (comment " Durable facts and decisions worth knowing at the start of every conversation: projects, where things live, how the user works. Keep it short and current; details belong in the daily notes (memory/YYYY-MM-DD.md). ")
-          blank
-          (bullets [
-            [(strong "DECK") " (cards in Tern, the way his Ekko does them) lives in the ekko window plugin at " (code "~/dev/developing/tern-ekko") " (" (code "window.luau") ", " (code "ekko.css") ", " (code "plugin.toml") ") — a plain directory, not a git repo, so edits need no commit. Cards are Tern tabs (Vertical), Ctrl-J/K flip them, and the plugin owns the status line: deck position " (code "N/M name ●") ", cpu/mem/gpu/vram/load/clock, and a Cards picker (" (code "plugin.ekko.cards") ", Ctrl-P c). Reload with " (code "tern plugin reload ekko") "; plugin stylesheets reload only with the plugin (" (code "tern ctl css reload") " ignores them). The stats must self-start at load, because " (code "window_start") " does not run again on a reload."]
-            ["Tern is a closed binary from build.stencil.so, installed by " (code "~/finix/modules/tools/tern/default.nix") " (0.9.14); plugin docs at docs.stencil.so/tern, layout guide at " (code "guides/layout.html") ". Its layout is fixed policy: the arrangement verbs are new_tab/split/focus/close/move/resize/tab — no placement verb, no rects."]
-            ["His reference terminals are his own: Ekko (" (code "~/dev/maintaining/ekko") ", Common Lisp, gets its deck from " (code "place-panes") "/layout providers) and Cudaterm (" (code "~/dev/maintaining/cudaterm") ")."]
-            ["Measured 2026-10-29: CSS moves a pane's box (front " (code "[349,0,2174,1388]") ", back " (code "[-3000,0,2174,1388]") ") but the PTY grid stays at its split size (95×63) — Tern sizes panes from its split math, not the DOM box, so CSS is chrome only and there is no in-window deck; parking reflows PTYs. Untested lead: picture-in-picture panes place in corners, dock to edges and can be hidden (\"Hide pictures in picture\") — worth testing whether a hidden PiP keeps its grid size."]
-            ["Measuring habits that work: stub-load " (code "window.luau") " in the Lua VM (" (code "loadstring('return function(tern) ' .. src .. ' end')()") ") to unit-test handlers; " (code "tern ctl dump") " (~11 MB JSON, run inside a Tern pane) for DOM geometry; " (code "tern inspect --json") " for every pane's cols/rows; a scratch shell pane via " (code "cx.layout:split(target, dir, { command = 'sh' })") ". " (code "tern ctl state") " describes only the shown tab and calls the tab list " (code "decks") "; " (code "cx.layout:new_tab()") " returns the new pane id, not the tab id."]
-            ["My own memory flush fails with " (code "No API key found for google-vertex") " (seen 2026-10-29 22:55); workspace writes still work."]
-            [(strong "PR3544") " is a review of the tlc webhooks PR, checked out at " (code "/tmp/tlc") "."]
-          ])
-        ])
-        generators.markdown));
       "carly/SOUL.md" = generators.sourceFile "SOUL.md" (generators.markdown.render (({
           blank,
           bullets,
@@ -328,27 +301,6 @@
           ])
           blank
           (comment " This file is Carly's. She may rewrite it as she learns how you like to work; you may too. ")
-        ])
-        generators.markdown));
-      "carly/USER.md" = generators.sourceFile "USER.md" (generators.markdown.render (({
-          blank,
-          bullets,
-          code,
-          comment,
-          heading,
-          ...
-        }: [
-          (heading 1 "User")
-          blank
-          (comment " Stable facts and preferences about the user, written as directives (\"Prefers pnpm over npm\", \"Calls the main repo 'stencil'\"). Supersede a line in place when it changes; don't append a contradiction. ")
-          blank
-          (bullets [
-            ["Works in Tern but measures it against his own terminals, Ekko (" (code "~/dev/maintaining/ekko") ", Common Lisp) and Cudaterm; wants Tern to do Ekko's deck layout."]
-            "Hates jank: a PTY reflowing (SIGWINCH) when a pane or card changes is unacceptable. Prove claims with a measurement, not an argument."
-            ["Runs several omp/rush agent tabs at once in " (code "/tmp") ", each named with a glyph prefix and its task (" (code "󰕮 DECK: …") ", " (code "󰇷 PR3544: …") "), and expects agents to be told exactly what to do next."]
-            "Terse, candid, pushes back on hand-waving; lead with the result, skip preambles."
-            "Plays with terminal UI for its own sake (deck layouts, sidebar chrome, status-line stats), so small reversible experiments are welcome."
-          ])
         ])
         generators.markdown));
       "carly/memory/2026-10-29.md" = generators.sourceFile "2026-10-29.md" (generators.markdown.render (({
@@ -384,8 +336,6 @@
         ])
         generators.markdown));
       "plugins/tern-lua.path" = pkgs.writeText "tern-lua.path" "${ternLuaPlugin}\n";
-      "plugins/agent-tabs/plugin.toml" = ./config/plugins/agent-tabs/plugin.toml;
-      "plugins/agent-tabs/window.luau" = ./config/plugins/agent-tabs/window.luau;
       "plugins/lockdown/plugin.toml" = ./config/plugins/lockdown/plugin.toml;
       "plugins/lockdown/window.luau" = lockdownWindowLuau;
       "plugins/lockdown/lockdown.css" = ./config/plugins/lockdown/lockdown.css;

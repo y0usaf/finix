@@ -1,0 +1,22 @@
+diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
+index 6cb4738fed..a37ddb416e 100644
+--- a/packages/coding-agent/src/session/agent-session.ts
++++ b/packages/coding-agent/src/session/agent-session.ts
+@@ -252,6 +252,7 @@ import { containsMagicKeyword } from "./magic-keywords";
+ import { parseTurnBudget } from "../modes/turn-budget";
+ import { computeNonMessageTokens, type SystemPromptSources } from "./context-usage";
+ import { type PlanApprovalDetails, resolveApprovedPlan } from "../plan-mode/approved-plan";
++import { cfgPlanEnabled } from "../plan-mode/settings";
+ import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
+ import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
+ import type { PlanModeState } from "../plan-mode/state";
+@@ -2628,8 +2629,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 				isHiddenUserCompanion(previous) && (isHiddenUserCompanion(next) || isUserQueuedMessage(next)),
+ 		);
+ 		this.sessionManager = config.sessionManager;
+ 		// Only a recorded approval may turn a draft file into an execution reference.
+-		for (const entry of this.sessionManager.getBranch().reverse()) {
++		for (const entry of cfgPlanEnabled.get(config.settings) ? this.sessionManager.getBranch().reverse() : []) {
+ 			if (entry.type !== "mode_change") continue;
+ 			if (entry.mode === "plan" || entry.mode === "plan_paused") break;
+ 			if (typeof entry.data?.approvedPlanFilePath === "string") {

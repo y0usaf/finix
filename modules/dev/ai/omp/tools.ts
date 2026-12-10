@@ -1,13 +1,6 @@
-import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
 const TOP_LEVEL: Record<string, true> = { eval: true, yield: true };
-
-const GOLDFISH_ALLOW: Record<string, true> = {
-	read: true,
-	grep: true,
-	find: true,
-	yield: true,
-};
 
 type Json = Record<string, unknown>;
 
@@ -110,12 +103,6 @@ function hideTools(payload: unknown): unknown {
 	return undefined;
 }
 
-async function pruneGoldfish(pi: ExtensionAPI, ctx?: ExtensionContext): Promise<void> {
-	if (ctx?.agent?.name !== "goldfish") return;
-	const active = pi.getActiveTools();
-	const kept = active.filter(name => name in GOLDFISH_ALLOW);
-	if (kept.length !== active.length) await pi.setActiveTools(kept);
-}
 const FAST_TIERS: Record<string, true> = { priority: true, ultrafast: true };
 
 function disableFastMode(pi: ExtensionAPI): void {
@@ -130,14 +117,8 @@ function disableFastMode(pi: ExtensionAPI): void {
 
 
 export default function tools(pi: ExtensionAPI): void {
-	pi.on("session_start", async (_event, ctx) => {
-		disableFastMode(pi);
-		await pruneGoldfish(pi, ctx);
-	});
+	pi.on("session_start", () => disableFastMode(pi));
 	pi.on("session_switch", () => disableFastMode(pi));
-	pi.on("before_agent_start", async (_event, ctx) => {
-		disableFastMode(pi);
-		await pruneGoldfish(pi, ctx);
-	});
+	pi.on("before_agent_start", () => disableFastMode(pi));
 	pi.on("before_provider_request", event => hideTools(event.payload));
 }

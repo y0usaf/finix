@@ -29,7 +29,7 @@ inputs: let
           ./dev/ai/omp/advisor-classifier-cot-extraction.patch
           ./dev/ai/omp/provider-image-count-budget.patch
           ./dev/ai/omp/fallback-transformed-context-fit.patch
-          ./dev/ai/omp/agy-mcp-acp.patch
+          ./dev/ai/omp/stale-plan-approval.patch
           ./dev/ai/omp/ctrl-o-reveal-hidden-tools.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
@@ -118,6 +118,8 @@ inputs: let
             ${stageExtCmds}
             export FINIX_OMP_CONFIG_YML=${configYml}
             export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
+            export FINIX_OMP_AGY_FAKE=${./dev/ai/omp/agy/fake-agy.ts}
+            export FINIX_OMP_AGY_PROBE=${./dev/ai/omp/agy/probe-ext.ts}
             export OMP_BOT_NAME=SmokeTest
             export OMP_BOT_STATE="$TMPDIR/omp-bot-state"
             bun --cwd=packages/collab-web run gen:export-viewer
