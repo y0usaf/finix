@@ -558,7 +558,7 @@
     if config.user.dev.omp.primaryModel != null
     then {
       model = config.user.dev.omp.primaryModel;
-      fallbacks = [catalog.advisorModel catalogDefault] ++ lib.remove catalog.advisorModel catalog.fallbackChains.default;
+      fallbacks = [catalogDefault] ++ lib.remove catalogDefault catalog.fallbackChains.default;
     }
     else {
       model = catalogDefault;

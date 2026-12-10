@@ -878,6 +878,25 @@
           apiKey: "!echo unused"
           models:
             - api: openai-completions
+              baseUrl: ${gatewayUrl}/v1
+              compat:
+                vercelGatewayRouting:
+                  only:
+                    - baseten
+                    - deepinfra
+                    - fireworks
+              contextWindow: 1000000
+              cost:
+                cacheRead: 0.04
+                cacheWrite: 0
+                input: 0.2
+                output: 0.4
+              id: deepseek/deepseek-v4-flash
+              input: [text]
+              maxTokens: 384000
+              name: DeepSeek V4 Flash
+              reasoning: true
+            - api: openai-completions
               baseUrl: ${gatewayUrl}
               contextWindow: 1048576
               cost:
@@ -1022,6 +1041,7 @@
         default: ${catalog.defaultProvider}/${catalog.defaultModel}
         judge: ${catalog.judgeModel}
         task: ${catalog.taskModel}
+        tiny: ${catalog.tinyModel}
       retry:
         fallbackOn: usage-limit
         fallbackChains: ${builtins.toJSON catalog.fallbackChains}
