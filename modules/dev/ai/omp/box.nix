@@ -835,6 +835,7 @@
       PI_CONFIG_DIR="''${state#"$HOME"/}"         XDG_DATA_HOME="$state/data"         XDG_STATE_HOME="$state/state"         XDG_CACHE_HOME="$state/cache"         TMPDIR="$state/tmp"         HISTFILE=/dev/null         OMP_ABLIT_BARE=1         OMP_ABLIT_SYSTEM_PROMPT="$prompt"         ${inputPackages.oh-my-pi.omp}/bin/omp         --no-session         --tools ""         --no-extensions         --no-skills         --no-rules         --no-context-files         --no-title         --no-lsp         --offline         -e "$seed/ext/ablit-system.ts"         --system-prompt "$prompt"         --model ${modelSpec}         --config "$seed/ablit.yml"         "$@"
     '';
   seedBin = {
+    omp = pkgs.writeShellScript "omp" ''exec ${inputPackages.oh-my-pi.omp}/bin/omp "$@"'';
     age = "${pkgs.age}/bin/age";
     age-keygen = "${pkgs.age}/bin/age-keygen";
     mint-ctl = "${inputPackages.mint.default}/bin/mint-ctl";
@@ -1143,7 +1144,6 @@
         sharesDir = "${state}/shares";
         authDir = "${state}/auth";
         nativesDir = "${state}/natives";
-        inherit (inputPackages.oh-my-pi) omp;
       };
       modules = [
         {
@@ -1579,6 +1579,10 @@ in {
       persist.directories = [".local/state/omp-box"];
       dev = {
         ompBoard.boxedBots = map (bot: bot.name) bots;
+        ompBot.boxSeed = {
+          path = "${seed}";
+          current = "${box.state}/seed/current";
+        };
         ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (_: {
           ports = [config.user.dev.ompBoard.port authRouterPort];
         });

@@ -347,7 +347,6 @@ in {
 
   environment = {
     systemPackages = [
-      ompBox.omp
       (import ../_agy.nix {inherit pkgs;})
       pkgs.libressl.nc
       pkgs.bindfs

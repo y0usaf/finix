@@ -172,7 +172,9 @@
       PATH=${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/${name} "$@"
     '';
   ompBot = pkgs.writeShellScriptBin "omp-bot" ''
-    PATH=${botGuards}/bin:${pkgs.lib.makeBinPath tools}:$PATH exec ${src}/bin/omp-bot "$@"
+    : "''${OMP_BOT_BASE_PATH:=$PATH}"
+    export OMP_BOT_BASE_PATH
+    PATH=${botGuards}/bin:${pkgs.lib.makeBinPath tools}:$OMP_BOT_BASE_PATH exec ${src}/bin/omp-bot "$@"
   '';
   ternPlugin = pkgs.runCommand "omp-bot-tern" {} ''
     mkdir -p $out/bin
@@ -216,10 +218,51 @@
         command = "/run/current-system/sw/bin/omp-bot-serve ${name}";
       })
     served);
+  boxSeed = config.user.dev.ompBot.boxSeed;
+  managed = lib.filterAttrs (name: file: file.source != null && (lib.hasPrefix ".omp/agent/" name || lib.hasPrefix ".config/omp-bot/" name)) config.manzil.users.${userName}.files;
+  restartKey = pkgs.writeText "omp-bot-restart-key" (builtins.toJSON {
+    src = "${src}";
+    omp = "${omp}";
+    ompBot = "${ompBot}";
+    botOmp = "${botOmp}";
+    ompBotHelper = "${ompBotHelper}";
+    files = lib.mapAttrs (_: file: "${file.source}") managed;
+    seed = boxSeed;
+  });
+  ompBotUpgrade = pkgs.writeShellScript "omp-bot-upgrade" ''
+    export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.jq]}
+    state=${home}/.local/state/omp-bot
+    key=${restartKey}
+    current() {
+      [ "$(readlink -f /run/current-system/sw/bin/omp-bot)" = ${ompBot}/bin/omp-bot ] &&
+        [ "$(readlink -f ${home}/.config/omp-bot/env)" = ${managed.".config/omp-bot/env".source} ]${lib.optionalString (boxSeed ? current) " &&\n    [ \"$(readlink ${boxSeed.current})\" = ${baseNameOf boxSeed.path} ]"}
+    }
+    [ "$(cat "$state/upgrade-key" 2>/dev/null)" != "$key" ] || exec sleep infinity
+    i=0
+    until current; do
+      i=$((i + 1))
+      [ "$i" -le 60 ] || { echo "omp-bot-upgrade: $key is not the live generation; leaving bots alone"; exec sleep infinity; }
+      sleep 1
+    done
+    [ ! -r "$state/bots.json" ] || jq -r '[.[] | objects | select(.name | strings) | {name, rank: (if .name == "Robert" then 3 elif .name == "Lloyd" then 2 elif .box == true then 0 else 1 end)}] | sort_by(.rank) | .[].name' "$state/bots.json" | while IFS= read -r bot; do
+      [ ! -e "$state/bots/$bot/hold-upgrade" ] || { echo "omp-bot-upgrade: $bot holds upgrades"; continue; }
+      said=$(${command "omp-bot-ctl"}/bin/omp-bot-ctl restart "$bot" 2>&1) || true
+      echo "omp-bot-upgrade: $said"
+      case $said in restarting*) sleep 3 ;; esac
+    done
+    printf '%s\n' "$key" >"$state/upgrade-key"
+    exec sleep infinity
+  '';
   ompBotBoxExec = command "omp-bot-box-exec";
   ompBoard = command "omp-board";
   ompBoardd = command "omp-boardd";
 in {
+  options.user.dev.ompBot.boxSeed = lib.mkOption {
+    type = lib.types.attrsOf lib.types.str;
+    default = {};
+    internal = true;
+    description = "The box seed bots load (path) and the link omp-box-seed points at it (current), so omp-bot-upgrade waits for it before restarting boxed bots.";
+  };
   options.user.dev.ompBot.served = lib.mkOption {
     type = lib.types.listOf lib.types.str;
     default = [];
@@ -262,7 +305,7 @@ in {
       ];
       directorySources = [persistPaths];
     };
-    finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd"] ++ map servedService served;
+    finix.persistence.homeServices = ["omp-bot-auto" "omp-boardd" "omp-bot-upgrade"] ++ map servedService served;
     finit = {
       tasks.omp-board-tokens = {
         description = "generate omp board tokens, ACLs, and per-bot token files";
@@ -314,6 +357,20 @@ in {
             };
             command = "${ompBotAuto}/bin/omp-bot-auto daemon";
           };
+          omp-bot-upgrade = {
+            description = "restart roster bots, each once its turn and jobs end, when an update changes what they load";
+            user = userName;
+            group = "users";
+            reload-signal = "none";
+            respawn = true;
+            log = true;
+            conditions = [config.user.runtimeDirReady];
+            environment = {
+              HOME = home;
+              XDG_RUNTIME_DIR = config.user.runtimeDir;
+            };
+            command = "${ompBotUpgrade}";
+          };
         };
     };
     environment.systemPackages = [
@@ -333,9 +390,10 @@ in {
         ".config/omp-bot/env".text = ''
           case ":$PATH:" in *":${botGuards}/bin:"*) ;; *) PATH="${botGuards}/bin:$PATH"; export PATH ;; esac
           : "''${OMP_BIN:=${botOmp}/bin/omp}"
-          : "''${OMP_HELPER_BIN:=${omp}/bin/omp}"
-          : "''${OMP_GOLDFISH_EXT:=${ext}/goldfish/goldfish.ts}"
+          case ''${OMP_HELPER_BIN-} in "" | /nix/store/*) OMP_HELPER_BIN=${omp}/bin/omp ;; esac
+          case ''${OMP_GOLDFISH_EXT-} in "" | /nix/store/*) OMP_GOLDFISH_EXT=${ext}/goldfish/goldfish.ts ;; esac
           export OMP_HELPER_BIN OMP_GOLDFISH_EXT
+          OMP_BOT_LAUNCHER=/run/current-system/sw/bin/omp-bot
           : "''${OMP_BOT_EXTENSION:=${ext}/crest-auth.ts}"
           : "''${OMP_BOT_CWD_EXTENSION:=${ext}/cwd.ts}"
           : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"

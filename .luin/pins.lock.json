@@ -719,13 +719,13 @@
       "narHash": "sha256-fpoq1P1DadSVx/3pMygQLu9ua8VlT9/ucfVBVcvrgVc="
     },
     "omp-bot": {
-      "lastModified": 1796926599,
+      "lastModified": 1796927045,
       "owner": "y0usaf",
       "pinType": "fetch",
       "repo": "omp-bot",
-      "rev": "f5feb7e701363f1818131a9fff5a0461756c0fc8",
+      "rev": "5cc402fb6a3641e47f52302bebcc6b776089776f",
       "type": "github",
-      "narHash": "sha256-Dw+6i/EOC3gf/RtfPCRMjh9zmZD3hX01NUWMgiMWo10="
+      "narHash": "sha256-AZatRGcEcnKOI89ZeYLrdHXOGvon578rKj77VAmQFh8="
     },
     "paseo": {
       "type": "github",
