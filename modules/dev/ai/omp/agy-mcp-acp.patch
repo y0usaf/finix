@@ -667,7 +667,7 @@ index 0000000000..e8b17db0da
 +				agent: AGENT,
 +				geminiDir: this.geminiDir,
 +				cwd,
-+				args: ["--ide-mcp-port", String(bridge.port)],
++				args: ["--disable-telemetry", "--ide-mcp-port", String(bridge.port)],
 +				env: await agyNativeEnv(),
 +				onUpdate: update => this.#process === current && this.#onUpdate(update),
 +			});
