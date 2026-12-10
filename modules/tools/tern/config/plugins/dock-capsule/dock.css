@@ -46,10 +46,10 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat {
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel:has(
 	~ nav#tabbar.tn-joined,
-	.tn-pane.on:not(.off) .sf-layer > .sf-picker:not(.pk-inline),
-	.tn-pane.on:not(.off) .sf-layer > .sf-prefs.sf-window,
-	.tn-pane.on:not(.off) .sf-layer > .sf-overlay:not(.at-caret) > .sf-ov-dim:not(.sf-hidden),
-	.tn-stage > .pf.sheet.on
+	> .tn-stage > .tn-pane.on:not(.off) > .tn-body > .tv > .tv-layer > .sf-layer > .sf-picker:not(.pk-inline),
+	> .tn-stage > .tn-pane.on:not(.off) > .tn-body > .tv > .tv-layer > .sf-layer > .sf-prefs.sf-window,
+	> .tn-stage > .tn-pane.on:not(.off) > .tn-body > .tv > .tv-layer > .sf-layer > .sf-overlay:not(.at-caret) > .sf-ov-dim:not(.sf-hidden),
+	> .tn-stage > .pf.sheet.on
 ) {
 	z-index: 35 !important;
 }
