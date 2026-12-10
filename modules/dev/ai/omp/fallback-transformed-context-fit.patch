@@ -15,7 +15,7 @@ index a1f51b1d6f..0053b8fafe 100644
 +		// from on-wire shrinking, so here the provider-reported size of the last
 +		// request is what a fallback would be sent.
 +		const compaction = this.#compactionSettings;
-+		if ((!compaction.enabled || compaction.strategy === "off") && providerTokens > 0) {
++		if (!compaction.enabled && providerTokens > 0) {
 +			return providerTokens <= fitBudget;
 +		}
  		const residualTokens = compactionContextTokens(

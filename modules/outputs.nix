@@ -31,6 +31,7 @@ inputs: let
           ./dev/ai/omp/provider-image-count-budget.patch
           ./dev/ai/omp/fallback-transformed-context-fit.patch
           ./dev/ai/omp/agy-native-multi-acp.patch
+          ./dev/ai/omp/agy-host-tools.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings
