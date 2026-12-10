@@ -17,7 +17,7 @@
   };
   luinitCtl = "${inputPackages.luin.luinit-ctl}/bin/luinit-ctl";
   luinitWireVer = let
-    m = builtins.match ".*\\(defconst LUINIT_WIRE_VER ([0-9]+)\\).*" (builtins.readFile "${flakeInputs.luin}/lib/luinit_proto.luin");
+    m = builtins.match ".*\\(defconsts? LUINIT_WIRE_VER ([0-9]+)[ )].*" (builtins.readFile "${flakeInputs.luin}/lib/luinit_proto.luin");
   in
     assert lib.assertMsg (m != null) "could not parse LUINIT_WIRE_VER from luin";
       builtins.head m;
