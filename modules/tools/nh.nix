@@ -194,11 +194,12 @@
             lock_finix
             echo "ship: luin-pin update $input" >&2
             luin-pin -C "$finix" update "$input" 9>&-
-            if git -C "$finix" diff --quiet -- .luin/pins.lock.json; then
+            if git -C "$finix" diff --quiet -- .luin/pins.lock.json .luin/default.nix; then
               echo "ship: .luin/pins.lock.json already pins $input at $rev" >&2
             else
-              git -C "$finix" commit -q -m "bump $input: $subject" -- .luin/pins.lock.json 9>&-
+              git -C "$finix" commit -q -m "bump $input: $subject" -- .luin/pins.lock.json .luin/default.nix 9>&-
             fi
+            [ -z "$(git -C "$finix" status --porcelain --untracked-files=no)" ] || die "luin-pin left uncommitted changes in $finix"
 
             switch_and_push_finix
             echo "ship: $input $rev -> finix $(git -C "$finix" rev-parse --short HEAD)"
