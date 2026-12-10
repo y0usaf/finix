@@ -603,7 +603,7 @@ in {
           generator = lib.generators.toYAML {};
           value = {
             defaultThinkingLevel = catalog.ompThinkingLevel;
-            disabledProviders = lib.subtractLists (map (lib.flip lib.pipe [(lib.splitString "/") lib.head]) extraFallbacks) ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli"];
+            disabledProviders = lib.subtractLists (map (lib.flip lib.pipe [(lib.splitString "/") lib.head]) ([hostPrimary.model] ++ extraFallbacks)) ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra"];
             power.sleepPrevention = "off";
             advisor.enabled = true;
             advisor.reviewMode = "agent-end";
@@ -641,7 +641,7 @@ in {
             eval = {
               autoBackground = {
                 enabled = true;
-                thresholdMs = 3600000;
+                thresholdMs = 120000;
               };
               js = false;
             };
@@ -655,20 +655,19 @@ in {
                 default = hostPrimary.model;
                 advisor = catalog.advisorModel;
                 judge = catalog.judgeModel;
-                task = hostPrimary.model;
+                task = catalog.taskModel;
                 tiny = catalog.tinyModel;
               }
               // lib.optionalAttrs config.hardware.nvidia.enable {
                 local = "${ablit.qwen4.provider}/${ablit.qwen4.id}";
               };
-            providers.antigravity-cli.agent = "native";
             retry.fallbackChains =
               catalog.fallbackChains
               // {
                 default = extraFallbacks ++ hostPrimary.fallbacks;
-                task = hostPrimary.fallbacks;
               };
             retry.fallbackOn = "usage-limit";
+            compaction.modelThresholds."anthropic/claude-opus-5-5" = "f300000";
             tier = {
               openai = "none";
               anthropic = "none";

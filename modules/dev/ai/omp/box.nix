@@ -11,13 +11,10 @@
   user = config.user.name;
   home = config.users.users.${user}.home;
   catalog = config.user.dev.modelCatalog;
-  cursor = let
-    c = config.user.dev.ompBoxCursor;
-    strays = lib.subtractLists (map (bot: bot.name) bots) c.bots;
-  in
-    lib.throwIf (strays != []) "user.dev.ompBoxCursor.bots names ${lib.concatStringsSep ", " strays}, not a bot in the box" c;
-  cursorOn = cursor.bots != [];
-  cursorOff = lib.subtractLists cursor.bots (map (bot: bot.name) bots);
+  catalogDefault = "${catalog.defaultProvider}/${catalog.defaultModel}";
+  primaryModel = lib.defaultTo catalogDefault config.user.dev.omp.primaryModel;
+  primaryFallbacks = [catalogDefault] ++ lib.remove catalogDefault catalog.fallbackChains.default;
+  authRouterPort = 9411;
   prompts = config.user.dev.ompPrompts;
   ompPython = pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]);
   shares = [];
@@ -941,9 +938,6 @@
         openai-codex:
           baseUrl: ${gatewayUrl}/openai-codex
           apiKey: "!echo crest"
-        cursor:
-          baseUrl: http://${hostAddress}:${toString cursor.port}
-          apiKey: "!echo crest"
         ablit:
           baseUrl: http://10.0.2.2:${toString ablit.port}/v1
           apiKey: "!echo unused"
@@ -1009,16 +1003,15 @@
       extensions: ${builtins.toJSON ["${inBox "ablit-system.ts"}"]}
     '';
     settings = pkgs.writeText "settings.json" (json {
-      inherit (catalog) defaultProvider defaultModel;
+      defaultProvider = lib.head (lib.splitString "/" primaryModel);
+      defaultModel = lib.concatStringsSep "/" (lib.tail (lib.splitString "/" primaryModel));
       defaultThinkingLevel = catalog.ompThinkingLevel;
       enabledModels = catalog.enabledModels ++ ["ablit/${ablit.id}" "ablit/${ablit.gemma.id}" "ablit-inkling/${ablit.inkling.id}"];
       packages = [];
     });
     config = pkgs.writeText "config.yml" ''
       setupVersion: 2
-      disabledProviders:
-        - antigravity-cli
-        - google-ai-ultra
+      disabledProviders: ${builtins.toJSON (lib.subtractLists [(lib.head (lib.splitString "/" primaryModel))] ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra"])}
       startup:
         setupWizard: false
         checkUpdate: false
@@ -1038,13 +1031,16 @@
         enabled: false
       modelRoles:
         advisor: ${catalog.advisorModel}
-        default: ${catalog.defaultProvider}/${catalog.defaultModel}
+        default: ${primaryModel}
         judge: ${catalog.judgeModel}
         task: ${catalog.taskModel}
         tiny: ${catalog.tinyModel}
       retry:
         fallbackOn: usage-limit
-        fallbackChains: ${builtins.toJSON catalog.fallbackChains}
+        fallbackChains: ${builtins.toJSON (catalog.fallbackChains // {default = primaryFallbacks;})}
+      compaction:
+        modelThresholds:
+          anthropic/claude-opus-5-5: f300000
       tier:
         openai: none
         anthropic: none
@@ -1052,12 +1048,10 @@
         devin: none
         subagent: none
         advisor: none
-      # A steer backgrounds a running cell so a message lands at once; the hour
-      # keeps omp from backgrounding long cells on its own.
       eval:
         autoBackground:
           enabled: true
-          thresholdMs: 3600000
+          thresholdMs: 120000
         js: false
       python:
         interpreter: ${ompPython}/bin/python3
@@ -1139,6 +1133,8 @@
       specialArgs.ompBox = {
         inherit user port seedMount bots;
         boardPort = config.user.dev.ompBoard.port;
+        inherit authRouterPort;
+        agyDir = "${home}/.local/share/omp/antigravity-acp";
         logins = "cubot";
         seedDir = "${state}/seed";
         metaDir = "${state}/meta";
@@ -1241,7 +1237,7 @@
       previous=$(recorded_failures)
       trap 'fail "setup failed at line $LINENO: $BASH_COMMAND (exit $?)"' ERR
 
-      mkdir -p ${state}/shares ${state}/grants ${state}/natives ${state}/auth ${state}/seed ${state}/meta ${home}/.omp/natives
+      mkdir -p ${state}/shares ${state}/grants ${state}/natives ${state}/auth ${state}/seed ${state}/meta ${home}/.omp/natives ${home}/.local/share/omp/antigravity-acp
       # The grants omp-box writes name the paths, and the guest needs the uid those paths' files belong to: that is
       # how omp-shares maps a granted folder to the bot it was granted to (see _box/guest.nix). This is the
       # service's own uid, since the box runs as the host user.
@@ -1567,22 +1563,6 @@ in {
         is refused at each port, because DevTools carries whatever that browser is signed in to.
       '';
     };
-    ompBoxCursor = {
-      bots = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [];
-        description = ''
-          Boxed bots that run Cursor models. Their cursor provider reaches a gateway on the host that sends every
-          request to Cursor with auth-router's Cursor login; every other box user has the provider off in its own
-          config.yml and is refused at its port.
-        '';
-      };
-      port = lib.mkOption {
-        type = lib.types.port;
-        default = 8898;
-        description = "Host loopback port of the Cursor gateway, reached from the box at 10.0.2.2.";
-      };
-    };
     ompBoxHostServices = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule {
         options.ports = lib.mkOption {
@@ -1599,8 +1579,8 @@ in {
       persist.directories = [".local/state/omp-box"];
       dev = {
         ompBoard.boxedBots = map (bot: bot.name) bots;
-        ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (name: {
-          ports = [config.user.dev.ompBoard.port] ++ lib.optional (lib.elem name cursor.bots) cursor.port;
+        ompBoxHostServices = lib.genAttrs (map (bot: bot.name) bots) (_: {
+          ports = [config.user.dev.ompBoard.port authRouterPort];
         });
       };
       files.".config/omp-bot/box.env".text = ''
@@ -1617,14 +1597,10 @@ in {
             })
           bots)))}
         unset OMP_BOT_EXTENSION
-        export OMP_BOT_MODEL=${catalog.defaultProvider}/${catalog.defaultModel}
+        export OMP_BOT_MODEL=${primaryModel}
       '';
     };
-    manzil.users.${user}.files = lib.genAttrs (map (name: ".local/state/omp-bot/bots/${name}/config.yml") cursorOff) (_: {
-      generator = lib.mkDefault (lib.generators.toYAML {});
-      value.disabledProviders = ["cursor" "antigravity-cli" "google-ai-ultra"];
-    });
-    finix.persistence.homeServices = ["omp-box" "omp-box-grants" "omp-box-proxy" "omp-box-seed"] ++ lib.optional cursorOn "omp-box-proxy-cursor";
+    finix.persistence.homeServices = ["omp-box" "omp-box-auth-router" "omp-box-grants" "omp-box-proxy" "omp-box-seed"];
     environment.systemPackages = [pkg];
     system.build.ompBoxRunner = box.runner;
     system.build.ompBoxSelftest = selftest;
@@ -1709,21 +1685,13 @@ in {
       };
       command = "${proxy}/bin/omp-gateway-proxy";
     };
-    finit.services.omp-box-proxy-cursor = lib.mkIf cursorOn {
-      description = "omp gateway proxy to Cursor for ${lib.concatStringsSep ", " cursor.bots}";
+    finit.services.omp-box-auth-router = {
+      description = "auth-router's restricted socket for the omp box";
       inherit user;
       reload-signal = "none";
       respawn = true;
       log = true;
-      environment = {
-        CREST_AUTH = "${inputPackages.auth-router.default}/bin/crest-auth";
-        AUTH_ROUTER_SOCKET = "${config.user.runtimeDir}/auth-router-restricted.sock";
-        HOME = home;
-        PORT = toString cursor.port;
-        CREST_ONLY = "cursor";
-        CREST_HOST = "api2.cursor.sh";
-      };
-      command = "${proxy}/bin/omp-gateway-proxy";
+      command = "${pkgs.socat}/bin/socat TCP-LISTEN:${toString authRouterPort},bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:${config.user.runtimeDir}/auth-router-restricted.sock";
     };
     finit.services.omp-box = {
       description = "omp NixOS microVM";

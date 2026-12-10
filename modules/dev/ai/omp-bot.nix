@@ -73,22 +73,13 @@
     install -m 600 "$state/tokens/${userName}" ${lib.escapeShellArg "${home}/.config/omp-board/token"}
   '';
   inherit (inputPackages.oh-my-pi) omp;
-  lloydConfig = pkgs.writeText "lloyd-advisor.yml" (lib.generators.toYAML {} {
-    advisor.enabled = true;
-    compaction.modelThresholds = {
-      "anthropic/claude-opus-5-5" = "f300000";
-    };
-  });
   askInboxBots = ["Lloyd"];
   askInboxArgs = lib.concatMapStrings (bot: "[ \"\${OMP_BOT_NAME-}\" != ${lib.escapeShellArg bot} ] || set -- \"$@\" -e ${./omp/ask-inbox.ts}\n") askInboxBots;
   botOmp = pkgs.writeShellScriptBin "omp" ''
     if [ -n "''${OMP_BOT_NAME-}" ] && [ -r ${lib.escapeShellArg "${board.stateDir}/tokens"}/"$OMP_BOT_NAME" ]; then
       export OMP_BOARD_TOKEN_FILE=${lib.escapeShellArg "${board.stateDir}/tokens"}/"$OMP_BOT_NAME"
     fi
-    ${askInboxArgs}if [ "''${OMP_BOT_NAME-}" = Lloyd ]; then
-      exec ${omp}/bin/omp "$@" --config ${lloydConfig}
-    fi
-    exec ${omp}/bin/omp "$@"
+    ${askInboxArgs}exec ${omp}/bin/omp "$@"
   '';
   src = flakeInputs.omp-bot;
   tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils pkgs.dtach pkgs.procps];

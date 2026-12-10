@@ -24,14 +24,12 @@ inputs: let
         (old.patches or [])
         ++ [
           ./dev/ai/omp/native-tail-queue-working.patch
-          ./dev/ai/omp/cursor-cleartext-http1.patch
           ./dev/ai/omp/fallback-incident.patch
           ./dev/ai/omp/silent-provider-abort.patch
           ./dev/ai/omp/advisor-classifier-cot-extraction.patch
           ./dev/ai/omp/provider-image-count-budget.patch
           ./dev/ai/omp/fallback-transformed-context-fit.patch
-          ./dev/ai/omp/agy-native-multi-acp.patch
-          ./dev/ai/omp/agy-host-tools.patch
+          ./dev/ai/omp/agy-mcp-acp.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings

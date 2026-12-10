@@ -26,6 +26,11 @@
     })
     bots;
   botNames = map (bot: bot.user) bots;
+  agyEnv = {
+    PI_AGY_PATH = "${import ../_agy.nix {inherit pkgs;}}/bin/agy";
+    AUTH_ROUTER_SOCKET = "tcp://10.0.2.2:${toString ompBox.authRouterPort}";
+    AUTH_ROUTER_ACP_DIR = "/run/omp-agy";
+  };
   botsOf = name: lib.findFirst (bot: bot.name == name) null bots;
   sweepBot = botsOf "Sweep";
   loginUser = ompBox.logins;
@@ -318,6 +323,12 @@ in {
           readOnly = true;
         }
         {
+          tag = "agy";
+          source = ompBox.agyDir;
+          mountPoint = "/run/omp-agy-host";
+          proto = "9p";
+        }
+        {
           tag = "seed";
           source = ompBox.seedDir;
           mountPoint = ompBox.seedMount;
@@ -337,6 +348,8 @@ in {
   environment = {
     systemPackages = [
       ompBox.omp
+      (import ../_agy.nix {inherit pkgs;})
+      pkgs.libressl.nc
       pkgs.bindfs
       pkgs.bun
       (pkgs.python3.withPackages (ps: [ps.pillow ps.numpy ps.pandas ps.fonttools]))
@@ -383,6 +396,7 @@ in {
       	directory = *
     '';
     pathsToLink = ["/share/postgresql"];
+    variables = agyEnv;
   };
   fonts.packages = [pkgs.noto-fonts-cjk-sans];
   documentation.enable = false;
@@ -433,7 +447,7 @@ in {
       settings = {
         PermitRootLogin = "no";
         PasswordAuthentication = false;
-        SetEnv = "OMP_BOARD_TCP=10.0.2.2:${toString ompBox.boardPort}";
+        SetEnv = lib.concatStringsSep " " (["OMP_BOARD_TCP=10.0.2.2:${toString ompBox.boardPort}"] ++ lib.mapAttrsToList (k: v: "${k}=${v}") agyEnv);
       };
       authorizedKeysFiles = ["/etc/ssh/omp-box/authorized_keys"];
     };
@@ -605,6 +619,20 @@ in {
                 fi
               '')
               bots}
+          '';
+        };
+        omp-agy = {
+          wantedBy = ["multi-user.target"];
+          before = ["sshd.service"];
+          unitConfig.RequiresMountsFor = ["/run/omp-agy-host"];
+          serviceConfig = {
+            Type = "forking";
+            Restart = "on-failure";
+          };
+          script = ''
+            mkdir -p /run/omp-agy
+            ${pkgs.bindfs}/bin/bindfs -o allow_other --force-group=users --perms=ug+rwX:o-rwx --create-for-group=users \
+              /run/omp-agy-host /run/omp-agy
           '';
         };
         omp-shares = {
