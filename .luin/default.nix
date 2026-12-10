@@ -1,326 +1,63 @@
 let
   luinPinManaged = true;
-  inherit (builtins)
-    attrNames
-    elemAt
-    fetchTree
-    fetchurl
-    foldl'
-    fromJSON
-    functionArgs
-    head
-    intersectAttrs
-    isAttrs
-    isFunction
-    isList
-    isString
-    length
-    listToAttrs
-    mapAttrs
-    pathExists
-    readFile
-    removeAttrs
-    stringLength
-    substring
-    tail
-    toString
-    ;
-
-  lock = fromJSON (readFile ./pins.lock.json);
-  lockNodes = lock.nodes or {};
-
-  formatEpoch = secs:
-    let
-      days = secs / 86400;
-      daySecs = secs - days * 86400;
-      shifted = days + 719468;
-      era = shifted / 146097;
-      dayOfEra = shifted - era * 146097;
-      yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
-      dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
-      marchMonth = (5 * dayOfYear + 2) / 153;
-      day = dayOfYear - (153 * marchMonth + 2) / 5 + 1;
-      month = if marchMonth < 10 then marchMonth + 3 else marchMonth - 9;
-      year = yearOfEra + era * 400 + (if month <= 2 then 1 else 0);
-      pad = n: if n < 10 then "0${toString n}" else toString n;
-    in
-    "${toString year}${pad month}${pad day}${pad (daySecs / 3600)}${pad (daySecs / 60 - daySecs / 3600 * 60)}${pad (daySecs - daySecs / 60 * 60)}";
-
-  fetchTreeKeys = {
-    type = null;
-    owner = null;
-    repo = null;
-    host = null;
-    url = null;
-    id = null;
-    ref = null;
-    rev = null;
-    narHash = null;
-    lastModified = null;
-    revCount = null;
-    submodules = null;
-    shallow = null;
-    allRefs = null;
-    name = null;
-    lfs = null;
-    exportIgnore = null;
-    unpack = null;
-  };
-
-  mkSrcInfo = locked: tree:
-    let
-      outPath = if isAttrs tree then tree.outPath else tree;
-      rev = if isAttrs tree && tree ? rev then tree.rev else (locked.rev or null);
-      lastModified =
-        if isAttrs tree && tree ? lastModified then tree.lastModified
-        else (locked.lastModified or null);
-      narHash =
-        if isAttrs tree && tree ? narHash then tree.narHash
-        else (locked.narHash or null);
-      revCount =
-        if isAttrs tree && tree ? revCount then tree.revCount
-        else (locked.revCount or null);
-    in
-    { inherit outPath; }
-    // (if rev != null then {
-      inherit rev;
-      shortRev = if stringLength rev >= 7 then substring 0 7 rev else rev;
-    } else {})
-    // (if lastModified != null then {
-      inherit lastModified;
-      lastModifiedDate = formatEpoch lastModified;
-    } else {})
-    // (if narHash != null then { inherit narHash; } else {})
-    // (if revCount != null then { inherit revCount; } else {});
-
-  fetchLocked = baseDir: locked:
-    let
-      t = locked.type or "tarball";
-      pinType = locked.pinType or "flake";
-    in
-    if t == "path" then
-      let
-        raw = locked.path;
-        resolvedPath =
-          if substring 0 1 raw == "/" then builtins.toPath raw
-          else baseDir + "/${raw}";
-      in
-      mkSrcInfo locked { outPath = resolvedPath; }
-    else if pinType == "fixed" && !(locked.unpack or true) then
-      let
-        f = fetchurl ({
-          url = locked.url;
-        } // (if locked ? narHash then { sha256 = locked.narHash; } else {}));
-      in
-      mkSrcInfo locked f
-    else if pinType == "fixed" then
-      let
-        args = {
-          type = "tarball";
-          url = locked.url;
-        } // (if locked ? narHash then { inherit (locked) narHash; } else {});
-      in
-      mkSrcInfo locked (fetchTree args)
-    else
-      let
-        rawArgs = intersectAttrs fetchTreeKeys locked;
-        args =
-          if (t == "github" || t == "gitlab" || t == "sourcehut") && rawArgs ? rev then
-            removeAttrs rawArgs [ "ref" ]
-          else
-            rawArgs;
-      in
-      mkSrcInfo locked (fetchTree args);
-
-  evalTree = { srcInfo, dir ? null, overrides ? {} }:
-    let
-      flakeDir = if dir != null && dir != "" then srcInfo.outPath + "/${dir}" else srcInfo.outPath;
-      hasLuin = pathExists (flakeDir + "/.luin/pins.lock.json") && pathExists (flakeDir + "/default.nix");
-      hasFlake = pathExists (flakeDir + "/flake.nix");
-    in
-    if hasLuin then
-      let
-        childPins = (import (flakeDir + "/.luin")) { inherit overrides; };
-        cleanPins = removeAttrs childPins [ "__functor" ];
-        imported = import (flakeDir + "/default.nix");
-        out =
-          if isFunction imported then
-            let
-              fargs = functionArgs imported;
-              passed = intersectAttrs fargs {
-                pins = childPins;
-                src = srcInfo;
-              };
-            in
-            imported passed
-          else
-            imported;
-        outPath = srcInfo.outPath;
-      in
-      out // srcInfo // {
-        inherit outPath;
-        inputs = cleanPins;
-        sourceInfo = srcInfo;
-      }
-    else if hasFlake then
-      let
-        flake = import (flakeDir + "/flake.nix");
-        lockPath = flakeDir + "/flake.lock";
-        hasLock = pathExists lockPath;
-        flock =
-          if hasLock then fromJSON (readFile lockPath)
-          else { root = "root"; nodes = { root = { inputs = {}; }; }; };
-        fnodes = flock.nodes or {};
-        rootKey = flock.root or "root";
-        rootSpecs = (fnodes.${rootKey} or {}).inputs or {};
-
-        walkVal = cur: steps:
-          if steps == [] then cur
-          else
-            let
-              k = head steps;
-              next =
-                if isAttrs cur && cur ? inputs && cur.inputs ? ${k} then cur.inputs.${k}
-                else if isAttrs cur && cur ? ${k} then cur.${k}
-                else throw "luin-pin: cannot resolve follow step '${k}'";
-            in
-            walkVal next (tail steps);
-
-        followInLock = nodeKey: steps:
-          if steps == [] then
-            if nodeKey == rootKey then self
-            else evalFlakeNode nodeKey
-          else
-            let
-              k = head steps;
-              rest = tail steps;
-            in
-            if nodeKey == rootKey && overrides ? ${k} then
-              walkVal overrides.${k} rest
-            else
-              let
-                nodeInputsSpec = (fnodes.${nodeKey} or {}).inputs or {};
-                nextRef =
-                  if nodeInputsSpec ? ${k} then nodeInputsSpec.${k}
-                  else throw "luin-pin: missing follow '${k}' in node '${nodeKey}'";
-              in
-              if isString nextRef then
-                followInLock nextRef rest
-              else if isList nextRef then
-                followPathFromRoot (nextRef ++ rest)
-              else
-                throw "luin-pin: invalid flake.lock ref";
-
-        followPathFromRoot = steps: followInLock rootKey steps;
-
-        resolveRef = ref:
-          if isString ref then
-            evalFlakeNode ref
-          else if isList ref then
-            followPathFromRoot ref
-          else
-            throw "luin-pin: invalid flake.lock ref";
-
-        evalFlakeNode = nodeName:
-          let
-            node = fnodes.${nodeName} or (throw "luin-pin: missing flake.lock node '${nodeName}'");
-            locked = node.locked or (throw "luin-pin: node '${nodeName}' has no locked attr");
-            nodeDir = locked.dir or ((node.original or {}).dir or null);
-            nodeSrc = fetchLocked flakeDir locked;
-            isFlake = node.flake or true;
-            nodeInputs = mapAttrs (_: resolveRef) (node.inputs or {});
-          in
-          if !isFlake then
-            nodeSrc
-          else
-            let
-              ndir = if nodeDir != null && nodeDir != "" then nodeSrc.outPath + "/${nodeDir}" else nodeSrc.outPath;
-              nodeHasLuin = pathExists (ndir + "/.luin/pins.lock.json") && pathExists (ndir + "/default.nix");
-              nodeHasFlake = pathExists (ndir + "/flake.nix");
-            in
-            if nodeHasLuin then
-              evalTree {
-                srcInfo = nodeSrc;
-                dir = nodeDir;
-                overrides = nodeInputs;
-              }
-            else if nodeHasFlake then
-              let
-                nf = import (ndir + "/flake.nix");
-                nout = nf.outputs (nodeInputs // { self = nself; });
-                nself = nout // nodeSrc // {
-                  inherit (nodeSrc) outPath;
-                  outputs = nout;
-                  inputs = nodeInputs;
-                  sourceInfo = nodeSrc;
-                  _type = "flake";
-                };
-              in
-              nself
-            else
-              nodeSrc;
-
-        declaredInputs = if hasLock then rootSpecs else (flake.inputs or {});
-        rootInputs = mapAttrs (name: ref:
-          if overrides ? ${name} then overrides.${name}
-          else if hasLock then resolveRef ref
-          else throw "luin-pin: unlocked input '${name}' in flake without flake.lock"
-        ) declaredInputs;
-
-        out = flake.outputs (rootInputs // { inherit self; });
-        self = out // srcInfo // {
-          inherit (srcInfo) outPath;
-          outputs = out;
-          inputs = rootInputs;
-          sourceInfo = srcInfo;
-          _type = "flake";
-        };
-      in
-      self
-    else
-      srcInfo;
-
-  resolve = { overrides ? {} }:
-    let
-      walkResolved = steps:
-        let
-          first = head steps;
-          start =
-            if resolved ? ${first} then resolved.${first}
-            else throw "luin-pin: unknown follow target '${first}'";
-          step = cur: k:
-            if isAttrs cur && cur ? inputs && cur.inputs ? ${k} then cur.inputs.${k}
-            else if isAttrs cur && cur ? ${k} then cur.${k}
-            else throw "luin-pin: cannot follow '${k}' in '${first}'";
-        in
-        foldl' step start (tail steps);
-
-      evalPin = name: node:
-        if overrides ? ${name} then
-          overrides.${name}
-        else if node ? followsOnly then
-          walkResolved node.followsOnly
-        else
-          let
-            pinType = node.pinType or "flake";
-            srcInfo = fetchLocked ./.. node;
-            dir = node.dir or null;
-            pinOverrides = mapAttrs (_: walkResolved) (node.follows or {});
-          in
-          if pinType == "flake" then
-            evalTree {
-              inherit srcInfo dir;
-              overrides = pinOverrides;
-            }
-          else
-            srcInfo;
-
-      resolved = mapAttrs evalPin lockNodes;
-    in
-    builtins.seq luinPinManaged (
-      resolved // {
-        __functor = _: args: resolve args;
-      }
-    );
-in
-resolve {}
+  inherit (builtins) elem fetchTree fetchurl foldl' fromJSON functionArgs head intersectAttrs
+    isAttrs isFunction isList isString mapAttrs pathExists readFile removeAttrs substring tail toString;
+  err = m: throw "luin-pin: ${m}"; subDir = b: d: if d != null && d != "" then b + "/${d}" else b;
+  hasLuinDir = d: pathExists (d + "/.luin/pins.lock.json") && pathExists (d + "/default.nix");
+  lockNodes = (fromJSON (readFile ./pins.lock.json)).nodes or {};
+  formatEpoch = secs: let
+    days = secs / 86400; ds = secs - days * 86400; z = days + 719468; era = z / 146097; doe = z - era * 146097;
+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    mp = (5 * doy + 2) / 153; d = doy - (153 * mp + 2) / 5 + 1; m = if mp < 10 then mp + 3 else mp - 9;
+    y = yoe + era * 400 + (if m <= 2 then 1 else 0); pad = n: "${if n < 10 then "0" else ""}${toString n}";
+  in "${toString y}${pad m}${pad d}${pad (ds / 3600)}${pad (ds / 60 - ds / 3600 * 60)}${pad (ds - ds / 60 * 60)}";
+  fetchTreeKeys = { type = 0; owner = 0; repo = 0; host = 0; url = 0; id = 0; ref = 0; rev = 0; narHash = 0;
+    lastModified = 0; revCount = 0; submodules = 0; shallow = 0; allRefs = 0; name = 0; lfs = 0; exportIgnore = 0; unpack = 0; };
+  mkSrcInfo = locked: tree: let
+    g = k: if isAttrs tree && tree ? ${k} then tree.${k} else locked.${k} or null;
+    opt = k: v: if v != null then { ${k} = v; } else {}; rev = g "rev"; lm = g "lastModified";
+  in { outPath = if isAttrs tree then tree.outPath else tree; } // opt "narHash" (g "narHash") // opt "revCount" (g "revCount")
+    // (if rev != null then { inherit rev; shortRev = substring 0 7 rev; } else {})
+    // (if lm != null then { lastModified = lm; lastModifiedDate = formatEpoch lm; } else {});
+  fetchLocked = baseDir: locked: let
+    t = locked.type or "tarball"; pt = locked.pinType or "flake"; raw = locked.path; rawArgs = intersectAttrs fetchTreeKeys locked;
+    optH = k: if locked ? narHash then { ${k} = locked.narHash; } else {};
+  in mkSrcInfo locked (if t == "path" then { outPath = if substring 0 1 raw == "/" then builtins.toPath raw else baseDir + "/${raw}"; }
+    else if pt == "fixed" && !(locked.unpack or true) then fetchurl ({ inherit (locked) url; } // optH "sha256")
+    else if pt == "fixed" then fetchTree ({ type = "tarball"; inherit (locked) url; } // optH "narHash")
+    else fetchTree (if elem t [ "github" "gitlab" "sourcehut" ] && rawArgs ? rev then removeAttrs rawArgs [ "ref" ] else rawArgs));
+  walkSteps = pfx: foldl' (c: k: if isAttrs c && c ? inputs && c.inputs ? ${k} then c.inputs.${k} else if isAttrs c && c ? ${k} then c.${k} else throw "${pfx} '${k}'");
+  callFlake = srcInfo: inputs: f: let out = f.outputs (inputs // { self = s; }); s = out // srcInfo // { outputs = out; inherit inputs; sourceInfo = srcInfo; _type = "flake"; }; in s;
+  evalTree = { srcInfo, dir ? null, overrides ? {} }: let flakeDir = subDir srcInfo.outPath dir; in
+    if hasLuinDir flakeDir then let
+      childPins = (import (flakeDir + "/.luin")) { inherit overrides; }; imported = import (flakeDir + "/default.nix");
+      out = if isFunction imported then imported (intersectAttrs (functionArgs imported) { pins = childPins; src = srcInfo; }) else imported;
+    in out // srcInfo // { inputs = removeAttrs childPins [ "__functor" ]; sourceInfo = srcInfo; }
+    else if pathExists (flakeDir + "/flake.nix") then let
+      flake = import (flakeDir + "/flake.nix"); lockPath = flakeDir + "/flake.lock"; hasLock = pathExists lockPath;
+      flock = if hasLock then fromJSON (readFile lockPath) else { root = "root"; nodes.root.inputs = {}; };
+      fnodes = flock.nodes or {}; rootKey = flock.root or "root"; rootSpecs = (fnodes.${rootKey} or {}).inputs or {};
+      followRef = rest: ref: if isString ref then followInLock ref rest else if isList ref then followInLock rootKey (ref ++ rest) else err "invalid flake.lock ref";
+      followInLock = nodeKey: steps:
+        if steps == [] then (if nodeKey == rootKey then self else nodeVals.${nodeKey})
+        else let k = head steps; rest = tail steps; in
+          if nodeKey == rootKey && overrides ? ${k} then walkSteps "luin-pin: cannot resolve follow step" overrides.${k} rest
+          else followRef rest (((fnodes.${nodeKey} or {}).inputs or {}).${k} or (err "missing follow '${k}' in node '${nodeKey}'"));
+      nodeVals = mapAttrs (nodeName: node: let
+        locked = node.locked or (err "node '${nodeName}' has no locked attr"); nodeDir = locked.dir or ((node.original or {}).dir or null);
+        nodeSrc = fetchLocked flakeDir locked; nodeInputs = mapAttrs (_: followRef []) (node.inputs or {}); ndir = subDir nodeSrc.outPath nodeDir;
+      in if !(node.flake or true) then nodeSrc
+        else if hasLuinDir ndir then evalTree { srcInfo = nodeSrc; dir = nodeDir; overrides = nodeInputs; }
+        else if pathExists (ndir + "/flake.nix") then callFlake nodeSrc nodeInputs (import (ndir + "/flake.nix")) else nodeSrc) fnodes;
+      rootInputs = mapAttrs (name: ref: if overrides ? ${name} then overrides.${name} else if hasLock then followRef [] ref else err "unlocked input '${name}' in flake without flake.lock")
+        (if hasLock then rootSpecs else flake.inputs or {});
+      self = callFlake srcInfo rootInputs flake;
+    in self else srcInfo;
+  resolve = { overrides ? {} }: let
+    walkResolved = steps: walkSteps "luin-pin: cannot follow" (resolved.${head steps} or (err "unknown follow target '${head steps}'")) (tail steps);
+    resolved = mapAttrs (name: node:
+      if overrides ? ${name} then overrides.${name} else if node ? followsOnly then walkResolved node.followsOnly
+      else let srcInfo = fetchLocked ./.. node; in
+        if (node.pinType or "flake") == "flake" then evalTree { inherit srcInfo; dir = node.dir or null; overrides = mapAttrs (_: walkResolved) (node.follows or {}); } else srcInfo) lockNodes;
+  in builtins.seq luinPinManaged (resolved // { __functor = _: resolve; });
+in resolve {}
