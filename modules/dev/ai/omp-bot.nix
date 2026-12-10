@@ -75,11 +75,14 @@
   inherit (inputPackages.oh-my-pi) omp;
   askInboxBots = ["Lloyd"];
   askInboxArgs = lib.concatMapStrings (bot: "[ \"\${OMP_BOT_NAME-}\" != ${lib.escapeShellArg bot} ] || set -- \"$@\" -e ${./omp/ask-inbox.ts}\n") askInboxBots;
+  advisorConfig = pkgs.writeText "bot-advisor.yml" (lib.generators.toYAML {} {advisor.enabled = true;});
+  advisorBots = ["Lloyd"];
+  advisorArgs = lib.concatMapStrings (bot: "[ \"\${OMP_BOT_NAME-}\" != ${lib.escapeShellArg bot} ] || set -- \"$@\" --config ${advisorConfig}\n") advisorBots;
   botOmp = pkgs.writeShellScriptBin "omp" ''
     if [ -n "''${OMP_BOT_NAME-}" ] && [ -r ${lib.escapeShellArg "${board.stateDir}/tokens"}/"$OMP_BOT_NAME" ]; then
       export OMP_BOARD_TOKEN_FILE=${lib.escapeShellArg "${board.stateDir}/tokens"}/"$OMP_BOT_NAME"
     fi
-    ${askInboxArgs}exec ${omp}/bin/omp "$@"
+    ${askInboxArgs}${advisorArgs}exec ${omp}/bin/omp "$@"
   '';
   src = flakeInputs.omp-bot;
   tools = [pkgs.bun pkgs.git pkgs.jq pkgs.util-linux pkgs.age pkgs.openssh pkgs.gnutar pkgs.gnused pkgs.bash pkgs.python3 pkgs.coreutils pkgs.dtach pkgs.procps];
