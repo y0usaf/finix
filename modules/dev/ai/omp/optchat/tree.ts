@@ -220,4 +220,42 @@ export class Tree {
 		}
 		return this.render(levels, at);
 	}
+
+	slice(from: number, upto: number): { upto: number; rows: string[] } {
+		const rows: string[] = [];
+		let at = from;
+		if (upto <= from) return { upto: from, rows };
+		const emit = (p: Part): boolean => {
+			if (end(p) <= from) return true;
+			if (start(p) >= upto) return false;
+			if (start(p) >= from && end(p) <= upto) {
+				if (!this.built(p)) return false;
+				rows.push(`${start(p)}+${2 ** p.l}|${flat(this.text(p))}`);
+				at = end(p);
+				return true;
+			}
+			if (p.l === 0) return false;
+			return emit({ l: p.l - 1, i: 2 * p.i }) && emit({ l: p.l - 1, i: 2 * p.i + 1 });
+		};
+		for (const p of this.small) {
+			if (start(p) >= upto) break;
+			if (!emit(p)) break;
+		}
+		return { upto: at, rows };
+	}
+
+	frontier(from = 0): number {
+		let bound = this.msgs.length;
+		for (let l = 0; l < this.nodes.length; l++) {
+			const span = 2 ** l;
+			const level = this.nodes[l];
+			for (let i = Math.floor(from / span); i < level.length; i++) {
+				if (level[i] !== "") continue;
+				const target = l > 0 ? (i + 1) * span : i;
+				if (target < bound) bound = target;
+				break;
+			}
+		}
+		return bound;
+	}
 }

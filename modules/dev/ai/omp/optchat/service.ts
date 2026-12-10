@@ -6,6 +6,7 @@ import * as path from "node:path";
 import {
 	CHUNK,
 	DIR,
+	EMPTY_VIEW,
 	type Entry,
 	type ImageRef,
 	type Message,
@@ -31,6 +32,8 @@ const KEYS: Record<string, string> = { anthropic: "sk-ant-oat-crest" };
 const EFFORT = "low";
 const JOBS = 8;
 const TRIES = 2;
+const SNAP = 16;
+const PRIME = 15_000;
 const RETRY = 10_000;
 const RETRY_MAX = 600_000;
 const RULER = "-".repeat(NODE);
@@ -154,6 +157,9 @@ class Memory {
 		if (!this.written.has(partKey(p))) this.pending.push({ l: p.l, i: p.i, text });
 	});
 	readonly chain: Model[];
+	prefix?: { boundary: number; upto: number; text: string };
+	primed = "";
+	priming?: { prefix: string; done: Promise<void> };
 	dirty = true;
 
 	quiet(): boolean {
@@ -317,26 +323,45 @@ class Memory {
 		this.dirty = false;
 	}
 
+	context(p: Part): { prefix: string; delta: string } {
+		const target = p.l > 0 ? end(p) : start(p);
+		const wrap = (rows: string[]) => (rows.length ? `<chat>\n${rows.join("\n")}\n</chat>` : EMPTY_VIEW);
+		if (this.prefix !== undefined && target < this.prefix.upto) {
+			const base = Math.floor(target / SNAP) * SNAP;
+			const snap = this.tree.slice(0, base);
+			const tail = this.tree.slice(snap.upto, target);
+			return { prefix: wrap(snap.rows), delta: tail.rows.join("\n") };
+		}
+		const floor = Math.floor(Math.min(target, this.tree.frontier(this.prefix?.boundary ?? 0)) / SNAP) * SNAP;
+		if (this.prefix === undefined || floor > this.prefix.boundary) {
+			const snap = this.tree.slice(0, floor);
+			this.prefix = { boundary: floor, upto: snap.upto, text: wrap(snap.rows) };
+		}
+		const tail = this.tree.slice(this.prefix.upto, target);
+		return { prefix: this.prefix.text, delta: tail.rows.join("\n") };
+	}
+
 	async summarize(p: Part): Promise<string> {
 		const a = { l: p.l - 1, i: 2 * p.i };
 		const b = { l: p.l - 1, i: 2 * p.i + 1 };
 		const ask = `at most ${NODE} bytes (about 70 words), the length of this ruler:\n${RULER}\n`;
 		let task: string;
 		if (p.l > 0) {
-			task = `Compaction: merge lines ${start(a)}+${2 ** a.l} and ${start(b)}+${2 ** b.l}, adjacent, into one line of ${ask}<chat> may hold their messages, ${start(p)} to ${end(p) - 1}, in more detail: take details of them from there too.\n<input>\n${flat(this.tree.text(a))}\n${flat(this.tree.text(b))}\n</input>`;
+			task = `Merge lines ${start(a)}+${2 ** a.l} and ${start(b)}+${2 ** b.l}, adjacent, into one line of ${ask}<chat> may hold their messages, ${start(p)} to ${end(p) - 1}, in more detail: take details of them from there too.\n<input>\n${flat(this.tree.text(a))}\n${flat(this.tree.text(b))}\n</input>`;
 		} else {
 			const message = this.messages.get(p.i);
 			if (message === undefined) throw new Error(`message ${p.i} is missing from ${STORE.main}`);
-			task = `Compaction: compress message ${p.i} into one line of ${ask}<input>\n${line(message)}\n</input>`;
+			task = `Compress message ${p.i} into one line of ${ask}<input>\n${line(message)}\n</input>`;
 		}
-		const view = this.tree.upTo(p.l > 0 ? end(p) : start(p));
+		const { prefix, delta } = this.context(p);
 		const now = Date.now();
+		const body = delta ? `Compaction into one line:\n<chat>\n${delta}\n</chat>\n${task}` : `Compaction into one line:\n${task}`;
 		const messages: Parameters<typeof completeSimple>[1]["messages"] = [
-			{ role: "user", content: [{ type: "text", text: view }, { type: "text", text: task }], timestamp: now },
+			{ role: "user", content: [{ type: "text", text: body }], timestamp: now },
 		];
 		const lines: string[] = [];
 		for (;;) {
-			const reply = await this.ask(p, messages);
+			const reply = await this.ask(p, prefix, messages);
 			const text = reply.content
 				.map((block) => (block.type === "text" ? block.text : ""))
 				.join("")
@@ -353,25 +378,47 @@ class Memory {
 		}
 	}
 
-	async ask(p: Part, messages: Parameters<typeof completeSimple>[1]["messages"]): Promise<Reply> {
-		const failed: string[] = [];
-		for (const model of this.chain) {
-			const name = `${model.provider}/${model.id}`;
-			try {
-				const reply = await completeSimple(
-					model,
-					{ systemPrompt: [COMPACT_PROMPT], messages },
-					{ apiKey: KEYS[model.provider] ?? "crest", reasoning: EFFORT, sessionId: "optchat" },
-				);
-				this.spend(p, reply);
-				if (reply.stopReason !== "error" && reply.stopReason !== "aborted") return reply;
-				failed.push(`${name} ${reply.stopReason}: ${reply.errorMessage ?? "no message"}`);
-			} catch (error) {
-				failed.push(`${name} threw: ${describe(error)}`);
+	async ask(p: Part, prefix: string, messages: Parameters<typeof completeSimple>[1]["messages"]): Promise<Reply> {
+		const isCached = this.prefix?.text === prefix;
+		let release: (() => void) | undefined;
+		if (isCached && prefix !== this.primed) {
+			if (this.priming?.prefix === prefix) {
+				await Promise.race([this.priming.done, Bun.sleep(PRIME)]);
+			} else {
+				const gate = Promise.withResolvers<void>();
+				this.priming = { prefix, done: gate.promise };
+				release = gate.resolve;
 			}
-			report(`summary of ${start(p)}+${2 ** p.l}: ${failed.at(-1)}`);
 		}
-		throw new Error(`every model failed: ${failed.join("; ")}`);
+		const systemPrompt = prefix === EMPTY_VIEW ? [COMPACT_PROMPT] : [COMPACT_PROMPT, prefix];
+		const failed: string[] = [];
+		try {
+			for (const model of this.chain) {
+				const name = `${model.provider}/${model.id}`;
+				try {
+					const reply = await completeSimple(
+						model,
+						{ systemPrompt, messages },
+						{ apiKey: KEYS[model.provider] ?? "crest", reasoning: EFFORT, sessionId: "optchat" },
+					);
+					this.spend(p, reply);
+					if (reply.stopReason !== "error" && reply.stopReason !== "aborted") {
+						if (this.prefix?.text === prefix) this.primed = prefix;
+						return reply;
+					}
+					failed.push(`${name} ${reply.stopReason}: ${reply.errorMessage ?? "no message"}`);
+				} catch (error) {
+					failed.push(`${name} threw: ${describe(error)}`);
+				}
+				report(`summary of ${start(p)}+${2 ** p.l}: ${failed.at(-1)}`);
+			}
+			throw new Error(`every model failed: ${failed.join("; ")}`);
+		} finally {
+			if (release) {
+				if (this.priming?.prefix === prefix) this.priming = undefined;
+				release();
+			}
+		}
 	}
 
 	spend(p: Part, reply: Reply): void {

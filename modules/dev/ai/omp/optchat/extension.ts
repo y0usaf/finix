@@ -30,6 +30,8 @@ const COMPLETED = /<task-result id="([^"]+)"[^>]*status="completed"[^>]*>/g;
 const BOT = process.env.OPTCHAT_BOT;
 const BOTS = process.env.OPTCHAT_BOTS;
 const RAW = 128_000;
+const RAW_LARGE = 384_000;
+const LARGE_CONTEXT = 500_000;
 const IMAGE = 4_800;
 
 const SECRETS: [RegExp, string][] = [
@@ -622,7 +624,7 @@ export default function optchat(pi: ExtensionAPI): void {
 		return at;
 	}
 
-	function window(messages: Logged[]): number {
+	function window(messages: Logged[], raw: number): number {
 		if (snap === undefined) return -1;
 		const anchor = snap.anchor;
 		let at =
@@ -639,7 +641,7 @@ export default function optchat(pi: ExtensionAPI): void {
 		if (mark !== snap.turn && at < turnStart(messages)) {
 			let size = 0;
 			for (let k = at; k < messages.length; k++) size += sized(messages[k]);
-			if (size > RAW) return -1;
+			if (size > raw) return -1;
 		}
 		snap.turn = mark;
 		return at;
@@ -680,9 +682,9 @@ export default function optchat(pi: ExtensionAPI): void {
 	}
 
 	function bot(messages: Logged[], session: string, ctx: ExtensionContext): Logged[] {
-		let at = window(messages);
-		if (at < 0) at = repin(messages, session, 0);
 		const span = ctx.model?.contextWindow ?? 0;
+		let at = window(messages, span >= LARGE_CONTEXT ? RAW_LARGE : RAW);
+		if (at < 0) at = repin(messages, session, 0);
 		if (span <= 0) return frame(messages, at);
 		const limit = span - Math.min(ctx.model.maxTokens ?? span, span / 4);
 		const system = tokensOf(ctx.getSystemPrompt() ?? "");

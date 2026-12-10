@@ -268,5 +268,281 @@ want(
 	"out-of-order timestamp before anchor does not shift window on next step",
 	`${oooStep1.messages.length} -> ${oooStep2.messages.length}`,
 );
+const largeCtx = { ...fakeCtx, model: { provider: "google-ai-ultra", id: "gemini-4-neon", contextWindow: 1_000_000, maxTokens: 64_000 } };
+await hooks.session_start({}, largeCtx);
+const largeHistory: Record<string, unknown>[] = [
+	{ role: "user", content: [{ type: "text", text: "large turn 1" }], timestamp: hour(20, 0) },
+	{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "e".repeat(150_000) }], timestamp: hour(20, 1) },
+];
+const largeStep1 = (await hooks.context({ messages: largeHistory }, largeCtx)) as { messages: Record<string, unknown>[] };
+largeHistory.push({ role: "user", content: [{ type: "text", text: "large turn 2" }], timestamp: hour(20, 2) });
+const largeStep2 = (await hooks.context({ messages: largeHistory }, largeCtx)) as { messages: Record<string, unknown>[] };
+want(
+	largeStep2.messages.length === largeStep1.messages.length + 1 &&
+		JSON.stringify(largeStep2.messages.slice(0, largeStep1.messages.length)) === JSON.stringify(largeStep1.messages),
+	"1M-context model stays pinned past 128KB without repinning",
+	`${largeStep1.messages.length} -> ${largeStep2.messages.length}`,
+);
+largeHistory.push(
+	{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "f".repeat(150_000) }], timestamp: hour(20, 3) },
+	{ role: "user", content: [{ type: "text", text: "large turn 3" }], timestamp: hour(20, 4) },
+);
+const largeStep3 = (await hooks.context({ messages: largeHistory }, largeCtx)) as { messages: Record<string, unknown>[] };
+want(
+	largeStep3.messages.length === largeStep2.messages.length + 2 &&
+		JSON.stringify(largeStep3.messages.slice(0, largeStep2.messages.length)) === JSON.stringify(largeStep2.messages),
+	"1M-context model stays pinned around 300KB below 384KB ceiling",
+	`${largeStep2.messages.length} -> ${largeStep3.messages.length}`,
+);
+largeHistory.push(
+	{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "g".repeat(120_000) }], timestamp: hour(20, 5) },
+	{ role: "user", content: [{ type: "text", text: "large turn 4" }], timestamp: hour(20, 6) },
+);
+const largeStep4 = (await hooks.context({ messages: largeHistory }, largeCtx)) as { messages: Record<string, unknown>[] };
+want(
+	largeStep4.messages.length < largeHistory.length &&
+		largeStep4.messages.length <= 2 &&
+		JSON.stringify(largeStep4.messages.at(-1)).includes("large turn 4"),
+	"1M-context model repins past 384KB and trims back to compact tail",
+	`${largeHistory.length} -> ${largeStep4.messages.length}`,
+);
+const mid200kCtx = { ...fakeCtx, model: { provider: "anthropic", id: "claude-sonnet-4-5", contextWindow: 200_000, maxTokens: 16_000 } };
+await hooks.session_start({}, mid200kCtx);
+const midHistory: Record<string, unknown>[] = [
+	{ role: "user", content: [{ type: "text", text: "mid turn 1" }], timestamp: hour(21, 0) },
+	{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "h".repeat(150_000) }], timestamp: hour(21, 1) },
+];
+await hooks.context({ messages: midHistory }, mid200kCtx);
+midHistory.push({ role: "user", content: [{ type: "text", text: "mid turn 2" }], timestamp: hour(21, 2) });
+const midStep2 = (await hooks.context({ messages: midHistory }, mid200kCtx)) as { messages: Record<string, unknown>[] };
+want(
+	midStep2.messages.length < midHistory.length && JSON.stringify(midStep2.messages.at(-1)).includes("mid turn 2"),
+	"200k-context model retains 128KB repin ceiling",
+	`${midHistory.length} -> ${midStep2.messages.length}`,
+);
+
+const svcDir = path.join(lloyd.dir, "optchat");
+fs.rmSync(svcDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(svcDir, "main"), { recursive: true });
+fs.mkdirSync(path.join(svcDir, "log"), { recursive: true });
+const longText = (i: number) => `msg-${i} ${"x".repeat(560)}`;
+const seedMsgs = Array.from({ length: 20 }, (_, i) => ({
+	i,
+	kind: i % 2 === 0 ? "user" : "talk",
+	text: longText(i),
+	time: hour(10, 0) + i * 1000,
+	name: "Lloyd",
+	session: "svc",
+	src: i,
+}));
+fs.writeFileSync(path.join(svcDir, "main", "000000.jsonl"), seedMsgs.map((m) => `${JSON.stringify(m)}\n`).join(""));
+const seedNodes: { l: number; i: number; text: string }[] = [];
+for (let i = 0; i < 20; i++) seedNodes.push({ l: 0, i, text: `user[Lloyd]: s0-${i}` });
+for (let i = 0; i < 10; i++) seedNodes.push({ l: 1, i, text: `user[Lloyd]: s1-${i}` });
+for (let i = 0; i < 5; i++) seedNodes.push({ l: 2, i, text: `user[Lloyd]: s2-${i}` });
+for (let i = 0; i < 2; i++) seedNodes.push({ l: 3, i, text: `user[Lloyd]: s3-${i}` });
+seedNodes.push({ l: 4, i: 0, text: `user[Lloyd]: s4-0` });
+fs.writeFileSync(path.join(svcDir, "tree.jsonl"), seedNodes.map((n) => `${JSON.stringify(n)}\n`).join(""));
+const svcCalls: {
+	systemPrompt: string[];
+	firstUser: string;
+	messages: unknown[];
+	inFlightAtStart: number;
+	wave: string;
+}[] = [];
+let svcInFlight = 0;
+let svcWave = "wave1";
+let svcFirstDelay = true;
+let svcRetryOnce = true;
+Bun.plugin({
+	name: "optchat-e2e-mock",
+	setup(build) {
+		build.module("@oh-my-pi/pi-ai", () => ({
+			loader: "object",
+			exports: {
+				completeSimple: async (
+					model: { provider: string; id: string },
+					context: { systemPrompt: string[]; messages: { role: string; content: unknown }[] },
+				) => {
+					svcInFlight++;
+					const inFlightAtStart = svcInFlight;
+					const firstMsg = context.messages[0];
+					const firstUser =
+						typeof firstMsg?.content === "string"
+							? firstMsg.content
+							: Array.isArray(firstMsg?.content)
+								? ((firstMsg.content as { type: string; text?: string }[]).find((b) => b.type === "text" && b.text?.trim())?.text ?? "")
+								: "";
+					svcCalls.push({
+						systemPrompt: [...context.systemPrompt],
+						firstUser,
+						messages: structuredClone(context.messages),
+						inFlightAtStart,
+						wave: svcWave,
+					});
+					const delay = svcFirstDelay ? 25 : 5;
+					svcFirstDelay = false;
+					await Bun.sleep(delay);
+					svcInFlight--;
+					const needRetry = svcRetryOnce && context.messages.length === 1 && JSON.stringify(context.messages[0]).includes("message 20");
+					if (needRetry) svcRetryOnce = false;
+					const text = needRetry ? `talk[Lloyd]: ${"r".repeat(540)}` : `talk[Lloyd]: ok-${svcCalls.length} ${"s".repeat(280)}`;
+					return {
+						role: "assistant",
+						provider: model.provider,
+						model: model.id,
+						stopReason: "stop",
+						content: [{ type: "text", text }],
+						usage: { input: 10, cacheRead: 100, cacheWrite: 0, output: 10, cost: { total: 0 } },
+					};
+				},
+			},
+		}));
+		build.module("@oh-my-pi/pi-catalog/models", () => ({
+			loader: "object",
+			exports: { getBundledModels: () => [] },
+		}));
+	},
+});
+process.env.OPTCHAT_IDLE_MS = "0";
+const { default: optchatd } = await import(path.join(ext, "service.ts"));
+let svcStart: ((e: unknown, c: unknown) => Promise<void>) | undefined;
+let svcTick: (() => void) | undefined;
+optchatd({
+	on(ev: string, fn: (e: unknown, c: unknown) => Promise<void>) {
+		if (ev === "session_start") svcStart = fn;
+	},
+} as never);
+await svcStart!(
+	{},
+	{
+		agent: { kind: "main" },
+		models: {
+			resolve: (name: string) => {
+				const slash = name.indexOf("/");
+				return { provider: name.slice(0, slash), id: name.slice(slash + 1), baseUrl: "https://example.invalid/v1" };
+			},
+		},
+		setInterval(fn: () => void) {
+			svcTick = fn;
+		},
+	},
+);
+const appendLog = (from: number, count: number) => {
+	const lines = Array.from({ length: count }, (_, k) =>
+		JSON.stringify({ kind: (from + k) % 2 === 0 ? "user" : "talk", text: longText(from + k), time: hour(10, 0) + (from + k) * 1000, name: "Lloyd" }),
+	);
+	fs.appendFileSync(path.join(svcDir, "log", "live.jsonl"), `${lines.join("\n")}\n`);
+};
+const drain = async (maxRounds = 12) => {
+	for (let r = 0; r < maxRounds; r++) {
+		const beforeCount = svcCalls.length;
+		svcTick!();
+		await Bun.sleep(40);
+		while (svcInFlight > 0) await Bun.sleep(10);
+		await Bun.sleep(10);
+		if (svcCalls.length === beforeCount) break;
+	}
+};
+const parseRows = (text: string) =>
+	[...text.matchAll(/^(\d+)\+(\d+)\|/gm)].map((m) => ({ start: Number(m[1]), end: Number(m[1]) + Number(m[2]) }));
+const targetOf = (userText: string) => {
+	const merge = /merge lines (\d+)\+(\d+) and (\d+)\+(\d+)/i.exec(userText);
+	if (merge) return Number(merge[3]) + Number(merge[4]);
+	const leaf = /compress message (\d+)/i.exec(userText);
+	if (leaf) return Number(leaf[1]);
+	throw new Error(`unrecognized task: ${userText.slice(0, 120)}`);
+};
+appendLog(20, 4);
+await drain();
+const wave1 = svcCalls.filter((c) => c.wave === "wave1");
+want(wave1.length >= 6, "wave1 summarized leaves, retries, and parent merges", String(wave1.length));
+const wave1Prefixes = new Set(wave1.map((c) => JSON.stringify(c.systemPrompt)));
+want(
+	wave1.every((c) => c.systemPrompt.length === 2 && c.systemPrompt[1].startsWith("<chat>\n")) && wave1Prefixes.size === 1,
+	"all concurrent and sequential wave1 jobs share one cached systemPrompt prefix",
+	`prompts=${wave1Prefixes.size}, lens=${wave1.map((c) => c.systemPrompt.length).join(",")}`,
+);
+want(
+	wave1[0].inFlightAtStart === 1 && wave1[1].inFlightAtStart === 1 && Math.max(...wave1.slice(1).map((c) => c.inFlightAtStart)) >= 2,
+	"cold prefix primes with one single request before releasing concurrent siblings",
+	wave1.map((c) => c.inFlightAtStart).join(","),
+);
+const fingerprints = new Set(wave1.map((c) => [4, 7, 20].map((i) => c.firstUser[i] ?? "0").join("")));
+want(
+	fingerprints.size === 1,
+	"Anthropic billing-header user-text fingerprint stays invariant across leaf, merge, and delta jobs",
+	[...fingerprints].join(","),
+);
+for (const c of wave1) {
+	const target = targetOf(c.firstUser);
+	const rows = [...parseRows(c.systemPrompt[1] ?? ""), ...parseRows(c.firstUser)];
+	want(rows.length > 0 && rows[0].start === 0, "context rows start at message 0", JSON.stringify(rows));
+	for (let k = 1; k < rows.length; k++) {
+		want(rows[k].start === rows[k - 1].end, "context rows are contiguous without gaps or overlaps", JSON.stringify(rows));
+	}
+	want(rows.at(-1)!.end <= target, "context never exposes future messages past job target", `${rows.at(-1)!.end} > ${target}`);
+}
+const retryPair = wave1.filter((c) => c.firstUser.includes("message 20"));
+want(
+	retryPair.length === 2 &&
+		JSON.stringify(retryPair[0].systemPrompt) === JSON.stringify(retryPair[1].systemPrompt) &&
+		JSON.stringify(retryPair[0].messages[0]) === JSON.stringify(retryPair[1].messages[0]),
+	"byte-limit retry preserves exact systemPrompt and initial user message",
+	String(retryPair.length),
+);
+svcWave = "wave2";
+appendLog(24, 12);
+await drain(25);
+const wave2 = svcCalls.filter((c) => c.wave === "wave2");
+const wave2Prefixes = new Set(wave2.map((c) => c.systemPrompt[1]));
+want(
+	wave2Prefixes.size === 2 &&
+		wave2.some((c) => parseRows(c.systemPrompt[1]).at(-1)?.end === 16) &&
+		wave2.some((c) => parseRows(c.systemPrompt[1]).at(-1)?.end === 32),
+	"advancing across message 32 snaps cleanly once from boundary 16 to 32",
+	`unique=${wave2Prefixes.size}`,
+);
+const crossBoundary = wave2.filter((c) => /compress message (30|31|32|33)\b/i.test(c.firstUser));
+want(
+	crossBoundary.length === 4 && new Set(crossBoundary.map((c) => c.systemPrompt[1])).size === 1,
+	"a concurrent wave straddling boundary 32 stays on one shared prefix",
+	crossBoundary.map((c) => parseRows(c.systemPrompt[1]).at(-1)?.end).join(","),
+);
+for (const c of wave2) {
+	const target = targetOf(c.firstUser);
+	const rows = [...parseRows(c.systemPrompt[1] ?? ""), ...parseRows(c.firstUser)];
+	want(rows.length > 0 && rows[0].start === 0 && rows.at(-1)!.end <= target, "wave2 context preserves ordering and never leaks future messages", JSON.stringify(rows.slice(-3)));
+	for (let k = 1; k < rows.length; k++) {
+		want(rows[k].start === rows[k - 1].end, "wave2 context rows stay contiguous", JSON.stringify(rows));
+	}
+}
+const { Tree } = await import(path.join(ext, "tree.ts"));
+const t = new Tree(() => {});
+for (let i = 0; i < 32; i++) t.add({ time: i, session: "s" }, `m-${i} ${"z".repeat(450)}`);
+for (let l = 1; l <= 5; l++) {
+	for (let i = 0; i < 32 / 2 ** l; i++) t.set({ l, i }, `p-${l}-${i} ${"q".repeat(450)}`);
+}
+t.small = [{ l: 5, i: 0 }];
+const straddle = t.slice(16, 26);
+const straddleRows = parseRows(straddle.rows.join("\n"));
+want(
+	straddle.upto === 26 &&
+		straddleRows.length === 2 &&
+		straddleRows[0].start === 16 &&
+		straddleRows[0].end === 24 &&
+		straddleRows[1].start === 24 &&
+		straddleRows[1].end === 26,
+	"Tree.slice descends cleanly through a parent node straddling both from and upto",
+	JSON.stringify(straddle),
+);
+const t2 = new Tree(() => {});
+for (let i = 0; i < 36; i++) t2.add({ time: i, session: "s" }, `x-${i} ${"y".repeat(560)}`);
+for (let i = 0; i < 32; i++) t2.set({ l: 0, i }, `l0-${i} ${"w".repeat(300)}`);
+for (let i = 0; i < 12; i++) t2.set({ l: 1, i }, `l1-${i} ${"w".repeat(300)}`);
+want(t2.frontier(16) === 20, "Tree.frontier holds at unbuilt l=2 node 16+4", String(t2.frontier(16)));
+for (let i = 0; i < 6; i++) t2.set({ l: 2, i }, `l2-${i} ${"w".repeat(300)}`);
+for (let i = 0; i < 3; i++) t2.set({ l: 3, i }, `l3-${i} ${"w".repeat(300)}`);
+want(t2.frontier(16) === 26, "Tree.frontier advances to earliest remaining unbuilt node 24+2", String(t2.frontier(16)));
 fs.rmSync(root, { recursive: true, force: true });
 console.log("optchat zoom e2e: ok");
