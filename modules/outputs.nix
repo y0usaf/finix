@@ -30,6 +30,7 @@ inputs: let
           ./dev/ai/omp/provider-image-count-budget.patch
           ./dev/ai/omp/fallback-transformed-context-fit.patch
           ./dev/ai/omp/agy-mcp-acp.patch
+          ./dev/ai/omp/ctrl-o-reveal-hidden-tools.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings

@@ -1,0 +1,116 @@
+diff --git a/packages/coding-agent/src/modes/controllers/input-controller.ts b/packages/coding-agent/src/modes/controllers/input-controller.ts
+index e97cf9c531..182aa8062f 100644
+--- a/packages/coding-agent/src/modes/controllers/input-controller.ts
++++ b/packages/coding-agent/src/modes/controllers/input-controller.ts
+@@ -3879,10 +3879,12 @@ export class InputController {
+ 	}
+ 
+ 	toggleToolOutputExpansion(): void {
+-		if (this.ctx.toolActivity === "hidden") {
+-			const visibilityKey = actionKey("app.tools.toggleVisibility", this.ctx.keybindings);
+-			const visibilityHint = visibilityKey ? `${visibilityKey} or /settings` : "/settings";
+-			this.ctx.showStatus(`Tool activity is hidden — show it with ${visibilityHint} before expanding`);
++		if (cfgDisplayToolActivity.get(this.ctx.settings) === "hidden") {
++			const show = this.ctx.toolActivity === "hidden";
++			this.ctx.toolActivity = show ? "detailed" : "hidden";
++			this.ctx.toolOutputExpanded = false;
++			this.ctx.shell.host?.replayHistory();
++			this.ctx.showStatus(`Tool activity: ${show ? "shown" : "hidden"}`);
+ 			return;
+ 		}
+ 		this.setToolsExpanded(!this.ctx.toolOutputExpanded);
+diff --git a/packages/coding-agent/src/ui/transcript/tool-block.tsx b/packages/coding-agent/src/ui/transcript/tool-block.tsx
+index f939a9a44c..a57bf11af9 100644
+--- a/packages/coding-agent/src/ui/transcript/tool-block.tsx
++++ b/packages/coding-agent/src/ui/transcript/tool-block.tsx
+@@ -659,7 +659,7 @@ export class ToolCall {
+ 			presentation: () => {
+ 				const presentation = this.#presentation();
+ 				// A concise row the user unfolds (Ctrl+O, or natively) opens into its full card.
+-				if (this.#expanded() || (presentation === "concise" && this.#fold() === false)) return "full";
++				if (this.#expanded() || (presentation !== "hidden" && this.#fold() === false)) return "full";
+ 				return presentation;
+ 			},
+ 			activity: () => this.activity(),
+diff --git a/packages/coding-agent/test/modes/controllers/input-controller-tool-expansion.test.ts b/packages/coding-agent/test/modes/controllers/input-controller-tool-expansion.test.ts
+index 37c1ffb143..ee64dc2b58 100644
+--- a/packages/coding-agent/test/modes/controllers/input-controller-tool-expansion.test.ts
++++ b/packages/coding-agent/test/modes/controllers/input-controller-tool-expansion.test.ts
+@@ -6,20 +6,43 @@ import { cfgDisplayToolActivity } from "@oh-my-pi/pi-coding-agent/modes/settings
+ import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+ 
+ describe("InputController tool output expansion", () => {
+-	it.each([
+-		["flips the reactive expansion flag", "detailed", true, "Tool output expansion: enabled"],
+-		["does not expand hidden tool activity and explains why", "hidden", false, expect.stringContaining("/settings")],
+-	])("%s", (_name, toolActivity, expanded, status) => {
++	it("flips the reactive expansion flag", () => {
+ 		const showStatus = vi.fn();
+ 		const ctx = {
+-			toolActivity,
++			toolActivity: "detailed",
+ 			toolOutputExpanded: false,
++			settings: Settings.isolated(),
+ 			keybindings: KeybindingsManager.inMemory(),
+ 			showStatus,
+ 		} as unknown as InteractiveModeContext;
+ 		new InputController(ctx).toggleToolOutputExpansion();
+-		expect(ctx.toolOutputExpanded).toBe(expanded);
+-		expect(showStatus).toHaveBeenCalledWith(status);
++		expect(ctx.toolOutputExpanded).toBe(true);
++		expect(showStatus).toHaveBeenCalledWith("Tool output expansion: enabled");
++	});
++
++	it("shows and rehides hidden tool activity for the session without persisting it", () => {
++		const settings = Settings.isolated();
++		cfgDisplayToolActivity.set(settings, "hidden");
++		const replayHistory = vi.fn();
++		const showStatus = vi.fn();
++		const ctx = {
++			toolActivity: "hidden",
++			toolOutputExpanded: true,
++			settings,
++			shell: { host: { replayHistory } },
++			keybindings: KeybindingsManager.inMemory(),
++			showStatus,
++		} as unknown as InteractiveModeContext;
++		const controller = new InputController(ctx);
++
++		for (const [index, [mode, word]] of ([["detailed", "shown"], ["hidden", "hidden"]] as const).entries()) {
++			controller.toggleToolOutputExpansion();
++			expect(ctx.toolActivity).toBe(mode);
++			expect(ctx.toolOutputExpanded).toBe(false);
++			expect(cfgDisplayToolActivity.get(settings)).toBe("hidden");
++			expect(replayHistory).toHaveBeenCalledTimes(index + 1);
++			expect(showStatus).toHaveBeenLastCalledWith(`Tool activity: ${word}`);
++		}
+ 	});
+ });
+ 
+diff --git a/packages/coding-agent/test/ui/transcript/tool-native-unfold.test.ts b/packages/coding-agent/test/ui/transcript/tool-native-unfold.test.ts
+new file mode 100644
+index 0000000000..a8fa1d61fd
+--- /dev/null
++++ b/packages/coding-agent/test/ui/transcript/tool-native-unfold.test.ts
+@@ -0,0 +1,21 @@
++import { describe, expect, it } from "bun:test";
++import { ToolCall } from "../../../src/ui/transcript/tool-block";
++
++describe("ToolCall native unfold", () => {
++	it.each([[{ compact: {} }], ["compact"], ["concise"]] as const)("opens a %p row into its full card", presentation => {
++		const call = new ToolCall({ id: "call-1", name: "bash", args: { command: "ls" } });
++		call.setPresentation(presentation);
++		expect(call.facts.presentation()).toEqual(presentation);
++		call.toggle(false);
++		expect(call.facts.presentation()).toBe("full");
++		call.toggle(true);
++		expect(call.facts.presentation()).toEqual(presentation);
++	});
++
++	it("keeps a hidden row hidden", () => {
++		const call = new ToolCall({ id: "call-1", name: "bash", args: { command: "ls" } });
++		call.setPresentation("hidden");
++		call.toggle(false);
++		expect(call.facts.presentation()).toBe("hidden");
++	});
++});
