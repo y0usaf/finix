@@ -1,0 +1,52 @@
+diff --git a/packages/coding-agent/src/session/session-maintenance.ts b/packages/coding-agent/src/session/session-maintenance.ts
+index a1f51b1d6f..0053b8fafe 100644
+--- a/packages/coding-agent/src/session/session-maintenance.ts
++++ b/packages/coding-agent/src/session/session-maintenance.ts
+@@ -5542,13 +5542,20 @@ export class SessionMaintenance {
+ 			replayedReasoningShift =
+ 				tokenizer.replayedReasoningTokens(retained) - this.#tokenizer.replayedReasoningTokens(retained);
+ 		}
++		const providerTokens = Math.max(
++			0,
++			(this.#host.getContextUsage({ contextWindow })?.tokens ?? 0) - providerExcludedTokens + replayedReasoningShift,
++		);
++		// With compaction off, an extension owns the context (e.g. a memory view
++		// that rewrites every request). The stored floor only guards compaction
++		// from on-wire shrinking, so here the provider-reported size of the last
++		// request is what a fallback would be sent.
++		const compaction = this.#compactionSettings;
++		if ((!compaction.enabled || compaction.strategy === "off") && providerTokens > 0) {
++			return providerTokens <= fitBudget;
++		}
+ 		const residualTokens = compactionContextTokens(
+-			Math.max(
+-				0,
+-				(this.#host.getContextUsage({ contextWindow })?.tokens ?? 0) -
+-					providerExcludedTokens +
+-					replayedReasoningShift,
+-			),
++			providerTokens,
+ 			Math.max(
+ 				0,
+ 				this.#estimateStoredContextTokens(
+diff --git a/packages/coding-agent/src/session/turn-recovery.ts b/packages/coding-agent/src/session/turn-recovery.ts
+index 41061cc6a9..f835120e09 100644
+--- a/packages/coding-agent/src/session/turn-recovery.ts
++++ b/packages/coding-agent/src/session/turn-recovery.ts
+@@ -3502,6 +3502,7 @@ export class TurnRecovery {
+ 		if (!switchedCredential && !switchedModel && (billingCap || exceedsDelayCap(delayMs))) {
+ 			const attempt = this.#retryAttempt;
+ 			this.#retryAttempt = 0;
++			if (fitSkipped) message.errorMessage = withFitSkipped(errorMessage);
+ 			await this.#closeRetrySaga(
+ 				{
+ 					success: false,
+@@ -3509,7 +3510,7 @@ export class TurnRecovery {
+ 					// A billing cap has no wait to report — the account is out of
+ 					// money — so the message the user acts on is the provider's own.
+ 					finalError: billingCap
+-						? errorMessage
++						? withFitSkipped(errorMessage)
+ 						: `${delayMs === parsedRetryAfterMs ? "Provider requested" : "Retry requires"} ${Math.ceil(delayMs)}ms wait, exceeds retry.maxDelayMs (${maxDelayMs}ms).${fitSkipped ? ` ${fitSkipped}` : ""} Original error: ${errorMessage}`,
+ 				},
+ 				{ terminalTurn: message },

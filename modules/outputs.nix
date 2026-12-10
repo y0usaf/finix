@@ -29,6 +29,7 @@ inputs: let
           ./dev/ai/omp/silent-provider-abort.patch
           ./dev/ai/omp/advisor-classifier-cot-extraction.patch
           ./dev/ai/omp/provider-image-count-budget.patch
+          ./dev/ai/omp/fallback-transformed-context-fit.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings
