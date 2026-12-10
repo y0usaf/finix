@@ -408,7 +408,7 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.skip"] {
 	position: fixed !important;
 	top: auto !important;
-	bottom: calc(68px * var(--tn-zoom, 1) + 27px) !important;
+	bottom: calc(85px + 10px / var(--tn-zoom, 1)) !important;
 	right: calc(50% - var(--cc-col) / 2 + 8px) !important;
 	left: auto !important;
 	z-index: 15 !important;
@@ -441,6 +441,22 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	background: light-dark(#ff3b30, #ff453a) !important;
 	color: #fff !important;
 	font-size: 0 !important;
+}
+
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.editor"] {
+	padding-right: 8px !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.bar"] {
+	position: static !important;
+	width: auto !important;
+	height: auto !important;
+	padding: 0 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.send"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.stop"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.composer.skip"] {
+	position: static !important;
+	margin-left: auto;
 }
 
 @keyframes cc-dock-roll-in {
