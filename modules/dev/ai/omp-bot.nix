@@ -73,7 +73,12 @@
     install -m 600 "$state/tokens/${userName}" ${lib.escapeShellArg "${home}/.config/omp-board/token"}
   '';
   inherit (inputPackages.oh-my-pi) omp;
-  lloydConfig = pkgs.writeText "lloyd-advisor.yml" (lib.generators.toYAML {} {advisor.enabled = true;});
+  lloydConfig = pkgs.writeText "lloyd-advisor.yml" (lib.generators.toYAML {} {
+    advisor.enabled = true;
+    compaction.modelThresholds = {
+      "anthropic/claude-opus-5-5" = "f300000";
+    };
+  });
   askInboxBots = ["Lloyd"];
   askInboxArgs = lib.concatMapStrings (bot: "[ \"\${OMP_BOT_NAME-}\" != ${lib.escapeShellArg bot} ] || set -- \"$@\" -e ${./omp/ask-inbox.ts}\n") askInboxBots;
   botOmp = pkgs.writeShellScriptBin "omp" ''

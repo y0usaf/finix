@@ -27,7 +27,19 @@ inputs: let
           ./dev/ai/omp/cursor-cleartext-http1.patch
           ./dev/ai/omp/fallback-incident.patch
           ./dev/ai/omp/silent-provider-abort.patch
+          ./dev/ai/omp/advisor-classifier-cot-extraction.patch
+          ./dev/ai/omp/provider-image-count-budget.patch
         ];
+      buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
+        builtins.replaceStrings
+        [''echo "Compiling OMP"'']
+        [
+          ''
+            bun --cwd=packages/catalog run gen:compat
+            echo "Compiling OMP"
+          ''
+        ]
+        old.buildPhase;
     });
   optchatZoomE2e = pkgs.runCommand "optchat-zoom-e2e" {nativeBuildInputs = [pkgs.bun];} ''
     HOME="$TMPDIR" bun ${./dev/ai/omp/optchat.e2e.ts} ${./dev/ai/omp/optchat}
