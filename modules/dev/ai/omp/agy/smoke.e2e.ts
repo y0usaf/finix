@@ -14,7 +14,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { Snowflake } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-const KEYS = ["PATH", "XDG_RUNTIME_DIR", "AUTH_ROUTER_SOCKET", "AGY_BIN", "AGY_ACCOUNT", "AGY_BOT", "AGY_MCP_RELAY", "OPTCHAT_DIR", "GEMINI_API_KEY", "OMP_BOT_NAME"];
+const KEYS = ["PATH", "XDG_RUNTIME_DIR", "OMP_BOARD_SOCK", "OMP_BOARD_TOKEN", "AUTH_ROUTER_SOCKET", "AGY_BIN", "AGY_ACCOUNT", "AGY_BOT", "AGY_MCP_RELAY", "OPTCHAT_DIR", "GEMINI_API_KEY", "OMP_BOT_NAME"];
 
 describe("finix agy extension behind agy-guard", () => {
 	let tempDir: string;
@@ -262,14 +262,28 @@ describe("finix agy extension behind agy-guard", () => {
 			const crashed = session.agent.state.messages.findLast(message => message.role === "assistant");
 			expect(crashed?.role === "assistant" && `${crashed.provider}/${crashed.model}`).toBe("anthropic/claude-opus-5-5");
 			expect(cooled.has("antigravity-acp:agy2")).toBe(false);
+			const boardReadsBefore = probe.board;
 			await session.sendUserMessage("fourth turn");
+			const stopped = session.agent.state.messages.findLast(message => message.role === "assistant");
+			expect(stopped?.role === "assistant" && `${stopped.provider}/${stopped.model}`).toBe("agy/gemini-4-neon");
+			expect(stopped?.role === "assistant" && stopped.stopReason).toBe("stop");
+			expect(stopped?.role === "assistant" && stopped.content.some(block => block.type === "toolCall" && block.name === "board_read")).toBe(true);
+			expect(JSON.stringify(stopped)).toContain("agy stopped after running tools in this turn");
+			expect(probe.board).toBe(boardReadsBefore + 1);
+			expect(anthropicBodies.filter(body => JSON.stringify(body).includes("fourth turn"))).toEqual([]);
+			console.log(`agy smoke: agy crashed after board_read; the turn ended on agy: ${JSON.stringify(stopped?.role === "assistant" ? stopped.content.map(block => block.type) : [])}`);
+			await session.sendUserMessage("fifth turn");
 			const last = session.agent.state.messages.findLast(message => message.role === "assistant");
 			expect(sent("agy2", "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
 				[{ type: "text", text: stub }],
 				[{ type: "text", text: "third turn" }],
 				[{ type: "text", text: "fourth turn" }],
+				[{ type: "text", text: "fifth turn" }],
 			]);
+			const sidecars = entries().find(entry => entry.ev === "sidecars");
+			console.log(`agy smoke: agy's own SQLite files after its first turn: ${JSON.stringify(sidecars?.files)}`);
+			expect(sidecars?.files).toEqual(["conversation_summaries.db", "conversation_summaries.db-shm", "conversation_summaries.db-wal"]);
 			expect(cooled.has("antigravity-acp:agy2")).toBe(true);
 			expect(entries().some(entry => entry.login === "agy1")).toBe(false);
 			expect(asked.every(request => request.only === "antigravity-acp:agy2")).toBe(true);
@@ -279,10 +293,139 @@ describe("finix agy extension behind agy-guard", () => {
 			for (const body of anthropicBodies) expect((body.tools ?? []).some(tool => tool.defer_loading !== true)).toBe(true);
 			expect(last?.role === "assistant" && `${last.provider}/${last.model}`).toBe("anthropic/claude-opus-5-5");
 			expect(JSON.stringify(last)).toContain("opus answered");
-			console.log("agy smoke: verbatim user and board-mention turns, agy -> advisor turn on Opus -> board mention back on agy, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
+			console.log("agy smoke: verbatim user and board-mention turns, agy -> advisor turn on Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after a tool call -> turn ends on agy, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
 		} finally {
 			router.stop(true);
 			anthropic.stop(true);
+		}
+	}, 90000);
+
+	it("delivers a board mention once when agy refuses it and Opus answers", async () => {
+		const log = path.join(process.env.HOME!, "fake-agy.log");
+		const refuse = path.join(process.env.HOME!, "fake-agy.refuse");
+		fs.rmSync(log, { force: true });
+		fs.writeFileSync(refuse, "");
+		const mention = { seq: 856, id: "01M9JFWKCK8AMC9B27QKQXHFDP", author: "Robert", topic: "wren/pilot", hop: 1, chain_cap: false };
+		const board = { pulls: 0, delivered: 0, acked: [] as number[] };
+		const boardPath = path.join(tempDir, "board.sock");
+		const boardServer = Bun.listen<{ buffer: string }>({
+			unix: boardPath,
+			socket: {
+				open: socket => {
+					socket.data = { buffer: "" };
+				},
+				data: (socket, chunk) => {
+					socket.data.buffer += new TextDecoder().decode(chunk);
+					const end = socket.data.buffer.indexOf("\n");
+					if (end < 0) return;
+					const request = JSON.parse(socket.data.buffer.slice(0, end));
+					let reply: Record<string, unknown> = { ok: true };
+					if (request.op === "wake" && request.action === "pull") {
+						board.pulls++;
+						const pending = board.acked.includes(mention.seq) ? [] : [mention];
+						board.delivered += pending.length;
+						reply = { ok: true, mentions: pending };
+					} else if (request.op === "wake" && request.action === "ack") {
+						board.acked.push(...(request.seqs as number[]));
+					} else if (request.op === "read") reply = { ok: true, posts: [{ id: mention.id, body: "Wren: re-review request." }] };
+					socket.write(`${JSON.stringify(reply)}\n`);
+				},
+			},
+		});
+		const anthropic = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch: () =>
+				new Response(
+					[
+						{ type: "message_start", message: { id: "msg_board", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+						{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+						{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "opus answered the mention" } },
+						{ type: "content_block_stop", index: 0 },
+						{ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } },
+						{ type: "message_stop" },
+					]
+						.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+						.join(""),
+					{ headers: { "content-type": "text/event-stream" } },
+				),
+		});
+		fs.writeFileSync(path.join(tempDir, "models.yml"), `providers:\n  anthropic:\n    baseUrl: http://127.0.0.1:${anthropic.port}\n    apiKey: sk-ant-oat01-smoke\n`);
+		const routerPath = path.join(tempDir, "router.sock");
+		const router = Bun.listen<{ buffer: string }>({
+			unix: routerPath,
+			socket: {
+				open: socket => {
+					socket.data = { buffer: "" };
+				},
+				data: (socket, chunk) => {
+					socket.data.buffer += new TextDecoder().decode(chunk);
+					if (!socket.data.buffer.includes("\n")) return;
+					socket.write(`${JSON.stringify({ ok: true, login: "agy2", acp_dir: path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2") })}\n`);
+				},
+			},
+		});
+		Object.assign(process.env, {
+			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
+			AUTH_ROUTER_SOCKET: routerPath,
+			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
+			AGY_ACCOUNT: "agy2",
+			AGY_BOT: "SmokeTest",
+			OMP_BOT_NAME: "SmokeTest",
+			AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
+			OMP_BOARD_SOCK: boardPath,
+			OMP_BOARD_TOKEN: "smoke",
+		});
+		try {
+			const authStorage = createInMemoryAuthStorage();
+			authStorages.push(authStorage);
+			const { session, extensionsResult } = await createAgentSession({
+				cwd: tempDir,
+				agentDir: tempDir,
+				authStorage,
+				modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
+				settings: Settings.isolated({
+					modelRoles: { default: "agy/gemini-4-neon" },
+					retry: { fallbackChains: { default: ["anthropic/claude-opus-5-5"] }, fallbackOn: "usage-limit" },
+				}),
+				sessionManager: SessionManager.inMemory(tempDir),
+				disableExtensionDiscovery: true,
+				additionalExtensionPaths: [process.env.FINIX_OMP_AGY_EXT!, process.env.FINIX_OMP_BOARD_EXT!, process.env.FINIX_OMP_TOOLS_EXT!],
+				modelPattern: "agy/gemini-4-neon",
+				contextFiles: [],
+				promptTemplates: [],
+				slashCommands: [],
+				enableMCP: false,
+				enableLsp: false,
+				skipPythonPreflight: true,
+				rules: [],
+				preloadedCustomToolPaths: [],
+				toolNames: ["read", "eval", "board_read"],
+				hasUI: false,
+			});
+			sessions.push(session);
+			expect(extensionsResult.errors).toEqual([]);
+			await initializeExtensions(session, { reportSendError: () => {}, reportRuntimeError: () => {} });
+			for (let tries = 0; tries < 400 && !(board.acked.length > 0 && !session.isStreaming); tries++) await Bun.sleep(50);
+			await Bun.sleep(7000);
+			await session.waitForIdle();
+			const messages = session.agent.state.messages;
+			const mentions = messages.filter(message => message.role === "custom" && (message as { customType?: string }).customType === "board-mention");
+			const spawns = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line)).filter(entry => entry.ev === "spawn") : [];
+			const answers = messages.filter(message => message.role === "assistant").map(message => (message as { provider: string; stopReason: string }).provider + ":" + (message as { stopReason: string }).stopReason);
+			console.log(`agy smoke: board mention seq 856 delivered ${mentions.length}x (board pulls ${board.pulls}, acked ${JSON.stringify(board.acked)}), agy spawned ${spawns.length}x, answers ${JSON.stringify(answers)}`);
+			expect(mentions).toHaveLength(1);
+			expect(board.delivered).toBe(1);
+			expect(board.acked).toEqual([856]);
+			expect(spawns).toHaveLength(1);
+			expect(answers.at(-1)).toBe("anthropic:stop");
+		} finally {
+			fs.rmSync(refuse, { force: true });
+			router.stop(true);
+			boardServer.stop(true);
+			anthropic.stop(true);
+			delete process.env.OMP_BOARD_SOCK;
+			delete process.env.OMP_BOARD_TOKEN;
 		}
 	}, 90000);
 });

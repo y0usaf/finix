@@ -8,6 +8,7 @@
   agy = import ../../dev/ai/omp/_agy.nix {
     inherit pkgs;
     identities = lib.mapAttrs' (name: bot: lib.nameValuePair bot.account (identity name bot)) config.user.dev.omp.agyBots;
+    accountsDir = "${config.user.homeDirectory}/.local/share/omp/antigravity-acp";
   };
   interactiveAccount = null;
 in {

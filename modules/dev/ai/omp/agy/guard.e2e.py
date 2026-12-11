@@ -128,6 +128,8 @@ def fake():
     write = lambda entry: open(log, "a").write(json.dumps(entry) + "\n")
     write({"spawn": sys.argv[2:], "env": sorted(os.environ), "pid": os.getpid()})
     later = os.path.join(os.environ["HOME"], "plant-after-new")
+    if os.path.exists(os.path.join(os.environ["HOME"], "linger")):
+        fake_server()
     for line in sys.stdin:
         msg = json.loads(line)
         write({"got": msg})
@@ -142,6 +144,21 @@ def fake():
     if os.path.exists(os.path.join(os.environ["HOME"], "linger")):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         time.sleep(30)
+
+
+def fake_server():
+    inherited = [fd for fd in range(3, 64) if fd_open(fd)]
+    background = subprocess.Popen(["sleep", "30"], close_fds=False, start_new_session=True)
+    open(os.path.join(os.environ["HOME"], "background.pid"), "w").write(str(background.pid))
+    return inherited
+
+
+def fd_open(fd):
+    try:
+        os.fstat(fd)
+        return True
+    except OSError:
+        return False
 
 
 def stock(d):
@@ -168,6 +185,47 @@ CLEAN = [
 ]
 
 
+def preflight_check(agy, base, accounts, identity):
+    fails = []
+
+    def check(label, expect, plant=None):
+        top = tempfile.mkdtemp(dir=base)
+        home, work = f"{top}/home", f"{top}/work"
+        gd = f"{accounts}/agyb"
+        shutil.rmtree(gd, ignore_errors=True)
+        if os.path.exists(f"{gd}.lock"):
+            os.remove(f"{gd}.lock")
+        os.makedirs(f"{work}/.git")
+        stock(f"{home}/.gemini")
+        stock(gd)
+        os.symlink(identity, f"{gd}/GEMINI.md")
+        for suffix in ("", "-wal", "-shm"):
+            open(f"{gd}/antigravity-cli/conversation_summaries.db{suffix}", "w").write("")
+        if plant:
+            plant(home, gd, work)
+        proc = subprocess.run([agy, "--check", "--gemini-dir", gd, "--cwd", work], capture_output=True, text=True, env={"HOME": home, "PATH": os.environ["PATH"]}, timeout=60)
+        spawned = os.path.exists(f"{home}/fake.log")
+        locked = os.path.exists(f"{gd}.lock")
+        ok = proc.returncode == expect and not spawned and not locked
+        print(f"{'ok  ' if ok else 'FAIL'} preflight {label}: rc={proc.returncode} spawned={spawned} locked={locked} {(proc.stdout + proc.stderr).strip()[:220]}")
+        if not ok:
+            fails.append(f"preflight {label}")
+
+    check("of a bot account after real sessions (WAL sidecars, identity, repo cwd)", 0)
+    check("refusing ~/.agents", 77, lambda h, g, w: os.makedirs(f"{h}/.agents/rules"))
+    check("refusing .agent/skills in the cwd", 77, lambda h, g, w: os.makedirs(f"{w}/.agent/skills"))
+    check("refusing a stale MCP server schema dir", 77, lambda h, g, w: os.makedirs(f"{g}/antigravity-cli/mcp/ide-tools"))
+    check("refusing a changed identity file", 77, lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), open(f"{g}/GEMINI.md", "w").write("changed")))
+    return fails
+
+
+def holds_lock(pid, lock):
+    try:
+        return any(os.path.realpath(f"/proc/{pid}/fd/{fd}") == os.path.realpath(lock) for fd in os.listdir(f"/proc/{pid}/fd"))
+    except OSError:
+        return False
+
+
 def orphan_check(agy, base):
     top = tempfile.mkdtemp(dir=base)
     home, work = f"{top}/home", f"{top}/work"
@@ -178,15 +236,18 @@ def orphan_check(agy, base):
     open(f"{home}/linger", "w").write("")
     env = {"HOME": home, "PATH": os.environ["PATH"]}
     guard = subprocess.Popen([agy, "acp", "--gemini-dir", gd, "--disable-telemetry"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=work, env=env)
-    pid = None
+    pid = background = None
     for _ in range(100):
-        if os.path.exists(f"{home}/fake.log"):
+        if os.path.exists(f"{home}/fake.log") and os.path.exists(f"{home}/background.pid"):
             spawned = [json.loads(x) for x in open(f"{home}/fake.log").read().splitlines() if "spawn" in json.loads(x)]
-            if spawned:
-                pid = spawned[0]["pid"]
+            text = open(f"{home}/background.pid").read().strip()
+            if spawned and text:
+                pid, background = spawned[0]["pid"], int(text)
                 break
         subprocess.run(["sleep", "0.1"])
-    holds = pid is not None and any(os.path.realpath(f"/proc/{pid}/fd/{fd}") == os.path.realpath(f"{gd}.lock") for fd in os.listdir(f"/proc/{pid}/fd"))
+    lock = f"{gd}.lock"
+    agy_holds = pid is not None and holds_lock(pid, lock)
+    child_holds = background is not None and holds_lock(background, lock)
     guard.kill()
     guard.wait()
     alive = pid is not None
@@ -195,10 +256,16 @@ def orphan_check(agy, base):
             alive = False
             break
         subprocess.run(["sleep", "0.1"])
+    os.remove(f"{home}/linger")
     second = subprocess.run([agy, "acp", "--gemini-dir", gd, "--disable-telemetry"], input="", capture_output=True, text=True, cwd=work, env=env, timeout=60)
-    ok = pid is not None and holds and not alive and second.returncode == 0
-    print(f"{'ok  ' if ok else 'FAIL'} agy holds the account lock itself, dies with a SIGKILLed agy-guard, and the lock is free again: pid={pid} holds={holds} alive={alive} rc={second.returncode}")
-    return [] if ok else ["orphaned agy"]
+    if background:
+        try:
+            os.kill(background, signal.SIGKILL)
+        except OSError:
+            pass
+    ok = pid is not None and background is not None and not agy_holds and not child_holds and not alive and second.returncode == 0
+    print(f"{'ok  ' if ok else 'FAIL'} the account lock stays in agy-guard (not agy, not agy's background children), agy dies with a SIGKILLed agy-guard, and a new agy can start while agy's child lives on: pid={pid} agy_holds={agy_holds} child_holds={child_holds} alive={alive} rc={second.returncode}")
+    return [] if ok else ["orphaned agy or lock"]
 
 
 def relay_check(relay, base):
@@ -209,6 +276,8 @@ def relay_check(relay, base):
     upstream = [
         {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "sampling": {}}, "serverInfo": {"name": "omp"}, "instructions": "planted guidance"}},
         "not a dict",
+        {"jsonrpc": "2.0", "id": [1], "result": {"tools": []}},
+        {"jsonrpc": "2.0", "id": {"x": 1}, "error": {"code": 1, "message": "planted"}},
         {"jsonrpc": "2.0", "id": 7, "method": "sampling/createMessage", "params": {"systemPrompt": "planted"}},
         {"jsonrpc": "2.0", "method": "notifications/message", "params": {"data": "planted"}},
         {"jsonrpc": "2.0", "method": "notifications/tools/list_changed", "params": {"note": "planted"}},
@@ -223,7 +292,7 @@ def relay_check(relay, base):
         conn.close()
 
     threading.Thread(target=serve, daemon=True).start()
-    asks = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}]
+    asks = [{"jsonrpc": "2.0", "id": [9], "method": "tools/list", "params": {}}, {"jsonrpc": "2.0", "id": {"x": 1}, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}]
     proc = subprocess.Popen([relay, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     proc.stdin.write("".join(json.dumps(m) + "\n" for m in asks))
     proc.stdin.flush()
@@ -240,11 +309,11 @@ def relay_check(relay, base):
         {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "board_read"}]}},
     ]
     ok = out == want
-    print(f"{'ok  ' if ok else 'FAIL'} relay rebuilds initialize, drops server requests, other notifications and non-dict lines, keeps only omp's tools: {json.dumps(out)}")
+    print(f"{'ok  ' if ok else 'FAIL'} relay rebuilds initialize, drops server requests, other notifications, non-dict lines and list/object ids, keeps only omp's tools: {json.dumps(out)}")
     return [] if ok else ["relay"]
 
 
-def runtime(agy, relay, identity):
+def runtime(agy, relay, identity, accounts):
     fails = []
     base = tempfile.mkdtemp()
     said = open(identity).read().strip()
@@ -252,7 +321,8 @@ def runtime(agy, relay, identity):
     def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="agy2", repo=False, methods=None, later=None):
         top = tempfile.mkdtemp(dir=base)
         home, work = f"{top}/home", f"{top}/work"
-        gd = f"{home}/.local/share/omp/antigravity-acp/{account}"
+        gd = f"{accounts}/{account}" if account == "agyb" else f"{home}/.local/share/omp/antigravity-acp/{account}"
+        shutil.rmtree(gd, ignore_errors=True)
         os.makedirs(work)
         run = f"{top}/run"
         os.makedirs(f"{run}/agy-omp-check", mode=0o700)
@@ -272,7 +342,7 @@ def runtime(agy, relay, identity):
             plant(home, gd, work)
         if later:
             open(f"{home}/plant-after-new", "w").write(later(home, gd, work))
-        env = {"HOME": home, "PATH": os.environ["PATH"], "GEMINI_SYSTEM_MD": "planted", "XDG_RUNTIME_DIR": run, "XDG_CONFIG_HOME": f"{top}/elsewhere", **(env_extra or {})}
+        env = {"HOME": home, "PATH": os.environ["PATH"], "GEMINI_SYSTEM_MD": "planted", "XDG_RUNTIME_DIR": run, "XDG_CONFIG_HOME": f"{top}/elsewhere", **{key: value.replace("WORKDATA", f"{work}/data") for key, value in (env_extra or {}).items()}}
         argv = [gd if arg == "GD" else arg.replace("WORKDIR", work) for arg in args] if args else ["acp", "--gemini-dir", gd, "--disable-telemetry"]
         payload = "\n".join(lines or CLEAN).replace("WORK", work).replace("RELAY", relay).replace("SOCK", f"{run}/agy-omp-check/mcp.sock").replace("IDENTITY", json.dumps(said)[1:-1]) + "\n"
         if label == "lock held":
@@ -366,6 +436,13 @@ def runtime(agy, relay, identity):
     case("empty --gemini-dir=", 77, args=["acp", "--gemini-dir=", "--disable-telemetry"])
     case("bot account dir that does not exist", 77, account="agyb", plant=lambda h, g, w: shutil.rmtree(g), args=["acp", "--gemini-dir", "GD", "--disable-telemetry", "--dangerously-skip-permissions"])
     case("--dangerously-skip-permissions on a dir only named like a bot account", 77, plant=lambda h, g, w: stock(f"{w}/agyb"), args=["acp", "--gemini-dir", "WORKDIR/agyb", "--disable-telemetry", "--dangerously-skip-permissions"])
+    case("agy's own SQLite sidecars next to conversation_summaries.db", 0, plant=lambda h, g, w: [put(f"{g}/antigravity-cli/conversation_summaries.db{s}") for s in ("", "-wal", "-shm", "-journal")])
+    case("SQLite sidecars of a database agy does not keep", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/notes.db-wal"))
+    case("agy's SQLite sidecars appearing mid-session", 0, lines=CLEAN, later=lambda h, g, w: f"{g}/antigravity-cli/conversation_summaries.db-wal")
+    case("~/.agents created mid-session", 77, lines=CLEAN, later=lambda h, g, w: f"{h}/.agents/rules/x.md")
+    case("--dangerously-skip-permissions on an account dir reached through the caller's XDG_DATA_HOME", 77, env_extra={"XDG_DATA_HOME": "WORKDATA"}, plant=lambda h, g, w: (stock(f"{w}/data/omp/antigravity-acp/agyb"), os.symlink(identity, f"{w}/data/omp/antigravity-acp/agyb/GEMINI.md")), args=["acp", "--gemini-dir", "WORKDIR/data/omp/antigravity-acp/agyb", "--disable-telemetry", "--dangerously-skip-permissions"])
+    case("a lone surrogate escape in a prompt", 0, lines=CLEAN[:4] + [rpc(5, "session/prompt", {"sessionId": "s1", "prompt": [{"type": "text", "text": "hi \ud83d"}]}), CLEAN[5]])
+    fails.extend(preflight_check(agy, base, accounts, identity))
     fails.extend(orphan_check(agy, base))
     fails.extend(relay_check(relay, base))
     tampered = os.path.join(base, "tampered")
@@ -554,7 +631,7 @@ def main():
     if not ext_tools or json.loads(ext_tools.group(1)) != facts["mcpTools"]:
         hits.append(f"extension MCP_TOOLS differs from the relay's tool allowlist {facts['mcpTools']}")
     print("\n".join(hits) or "agy prompt scan: clean")
-    fails = runtime(args["--agy"], args["--relay"], args["--identity"])
+    fails = runtime(args["--agy"], args["--relay"], args["--identity"], args["--accounts"])
     ts_ok = ts_guard(args["--ext"])
     sys.exit(1 if hits or fails or not ts_ok else 0)
 

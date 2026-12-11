@@ -587,11 +587,35 @@ function stepText(type: number, payload: Uint8Array): string {
 	return type === 17 ? "agy step failed" : `agy ran ${called || `step type ${type}`}`;
 }
 
+function walSalt(file: string): string {
+	try {
+		const fd = fs.openSync(file, "r");
+		try {
+			const head = Buffer.alloc(8);
+			return fs.readSync(fd, head, 0, 8, 16) === 8 ? head.toString("hex") : "";
+		} finally {
+			fs.closeSync(fd);
+		}
+	} catch {
+		return "";
+	}
+}
+
+function snapshot(file: string, copy: string): void {
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const before = walSalt(`${file}-wal`);
+		fs.rmSync(path.join(copy, "store.db-wal"), { force: true });
+		if (fs.existsSync(`${file}-wal`)) fs.copyFileSync(`${file}-wal`, path.join(copy, "store.db-wal"));
+		fs.copyFileSync(file, path.join(copy, "store.db"));
+		if (walSalt(`${file}-wal`) === before) return;
+	}
+}
+
 export function agySteps(file: string, after: number): { idx: number; text: string }[] {
 	let db: Database | undefined;
 	const copy = fs.mkdtempSync(path.join(os.tmpdir(), "agy-store-"));
 	try {
-		for (const suffix of ["", "-wal"]) if (fs.existsSync(file + suffix)) fs.copyFileSync(file + suffix, path.join(copy, `store.db${suffix}`));
+		snapshot(file, copy);
 		db = new Database(path.join(copy, "store.db"), { readonly: true });
 		const rows = db.query("SELECT idx, step_type, step_payload FROM steps WHERE idx > ? ORDER BY idx").all(after) as {
 			idx: number;
@@ -638,6 +662,15 @@ class StepWriter {
 
 	get done(): boolean {
 		return this.stream.done;
+	}
+
+	endAfterTools(notice: string): void {
+		if (this.done) return;
+		this.write("text", notice);
+		this.#endText();
+		this.#endThinking();
+		this.output.stopReason = "stop";
+		this.stream.push({ type: "done", reason: "stop", message: this.output });
 	}
 
 	retractText(): boolean {
@@ -1271,16 +1304,19 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 		await host.step(model, context, stepOptions, writer);
 	} catch (error) {
 		if (error instanceof NotVerbatimError) throw error;
-		writer.retractText();
-		if (!(error instanceof ProviderHttpError)) {
+		const ranTools = !writer.retractText();
+		const status = error instanceof ProviderHttpError ? error.status : undefined;
+		if (status === 403) await coolInstance(socket, instance, "", DISABLED_COOL_MS);
+		if (status === 429) await coolInstance(socket, instance, model.id, retryHint(error instanceof Error ? error.message : "") ?? COOL_MS);
+		if (ranTools && !options.signal?.aborted) {
+			writer.endAfterTools(`\n\n[agy stopped after running tools in this turn: ${errorText(error)}. The turn ends here so nothing runs twice; the next turn may go to another model.]`);
+			return;
+		}
+		if (status === undefined) {
 			options.signal?.throwIfAborted();
 			throw unavailable(`agy failed (${errorText(error)}); this turn goes to the next model`, ONE_TURN_MS);
 		}
-		if (error.status === 403) {
-			await coolInstance(socket, instance, "", DISABLED_COOL_MS);
-			throw unavailable(`${instance.login} is disabled by Google (${error.message}); agy stops for this turn`, DISABLED_COOL_MS);
-		}
-		if (error.status === 429) await coolInstance(socket, instance, model.id, retryHint(error.message) ?? COOL_MS);
+		if (status === 403) throw unavailable(`${instance.login} is disabled by Google (${errorText(error)}); agy stops for this turn`, DISABLED_COOL_MS);
 		throw error;
 	} finally {
 		if (!state) host.close();

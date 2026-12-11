@@ -17,6 +17,10 @@ def send(message):
         sys.stdout.buffer.flush()
 
 
+def valid_id(value):
+    return isinstance(value, str) or isinstance(value, int) and not isinstance(value, bool)
+
+
 def upstream_message(message):
     if not isinstance(message, dict) or "method" in message and message.get("method") != "notifications/tools/list_changed":
         return None
@@ -25,6 +29,8 @@ def upstream_message(message):
     if "id" not in message or ("result" in message) == ("error" in message):
         return None
     request = message["id"]
+    if not valid_id(request):
+        return None
     if "error" in message:
         error = message["error"] if isinstance(message["error"], dict) else {}
         return {"jsonrpc": "2.0", "id": request, "error": {"code": error.get("code", -32603) if isinstance(error.get("code"), int) else -32603, "message": str(error.get("message", "error"))}}
@@ -66,7 +72,7 @@ def main():
             message = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(message, dict):
+        if not isinstance(message, dict) or "id" in message and not valid_id(message["id"]):
             continue
         method = message.get("method")
         if method == "tools/list":

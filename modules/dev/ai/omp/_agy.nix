@@ -1,6 +1,7 @@
 {
   pkgs,
   identities ? {},
+  accountsDir ? "",
 }: let
   inherit (pkgs) lib;
   version = "1.5.27";
@@ -53,7 +54,8 @@
         --subst-var-by sha256 "$(sha256sum ${binary} | cut -d' ' -f1)" \
         --subst-var-by identities "$ids" \
         --subst-var-by mcp "$mcp" \
-        --subst-var-by tools "${lib.concatStringsSep " " mcpTools}"
+        --subst-var-by tools "${lib.concatStringsSep " " mcpTools}" \
+        --subst-var-by accounts "${accountsDir}"
       chmod +x $out/bin/agy
     '';
 in

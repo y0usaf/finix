@@ -104,6 +104,7 @@ inputs: let
     smokeAgy = import ./dev/ai/omp/_agy.nix {
       inherit pkgs;
       identities.agy2 = smokeIdentity;
+      accountsDir = "/build/home/.local/share/omp/antigravity-acp";
     };
     fakeAgy = smokeAgy.guarded (pkgs.writeShellScript "fake-agy" ''exec ${pkgs.bun}/bin/bun ${./dev/ai/omp/agy/fake-agy.ts} "$@"'');
     stageExtCmds = lib.concatStringsSep "\n" (lib.mapAttrsToList (rel: entry: ''
@@ -128,6 +129,7 @@ inputs: let
             export FINIX_OMP_CONFIG_YML=${configYml}
             export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
             export FINIX_OMP_TOOLS_EXT=${./dev/ai/omp/tools.ts}
+            export FINIX_OMP_BOARD_EXT=${hosts.y0usaf-desktop.config.user.dev.ompBoard.extension}
             export FINIX_OMP_AGY_GUARDED=${fakeAgy}/bin/agy
             export FINIX_OMP_AGY_RELAY=${smokeAgy.relay}
             export FINIX_OMP_AGY_IDENTITY=${smokeIdentity}
@@ -152,6 +154,7 @@ inputs: let
     agy = import ./dev/ai/omp/_agy.nix {
       inherit pkgs;
       identities.agyb = testIdentity;
+      accountsDir = "/build/agy-accounts";
     };
     fake = pkgs.writeShellScript "fake-agy" ''exec ${pkgs.python3}/bin/python3 ${./dev/ai/omp/agy/guard.e2e.py} fake "$@"'';
     desktop = hosts.y0usaf-desktop.config;
@@ -183,7 +186,7 @@ inputs: let
       python3 ${./dev/ai/omp/agy/guard.e2e.py} check --src ${src} --facts ${facts} \
         --config ${desktop.manzil.users.y0usaf.files.".omp/agent/config.yml".source} \
         --agy ${agy.guarded fake}/bin/agy --ext ${./dev/ai/omp/agy/extension.ts} \
-        --relay ${agy.relay} --identity ${testIdentity}
+        --relay ${agy.relay} --identity ${testIdentity} --accounts /build/agy-accounts
       touch $out
     '';
   omp = pkgs.symlinkJoin {

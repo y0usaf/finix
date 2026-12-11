@@ -17,9 +17,11 @@ FLAGS = {"--disable-telemetry": 0, "--dangerously-skip-permissions": 0, "--gemin
 MCP = json.loads(r"""@mcp@""")
 IDENTITIES = json.loads(r"""@identities@""")
 TOOLS = set("@tools@".split())
+ACCOUNTS_DIR = "@accounts@"
 ENV = {"HOME", "PATH", "LANG", "LANGUAGE", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "SSH_TTY", "AGY_CLI_DISABLE_AUTO_UPDATE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 TOP = {"antigravity-cli", "config", "crest-login.json", "installation_id", "tmp", "history", "projects.json", "state.json"}
 APP = {"annotations", "antigravity-oauth-token", "brain", "builtin", "cache", "cli.log", "conversation_summaries.db", "conversations", "crashes", "history.jsonl", "implicit", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt", "log", "mcp", "plugin_data"}
+APP |= {f"{db}{suffix}" for db in APP if db.endswith(".db") for suffix in ("-wal", "-shm", "-journal")}
 CONFIG = {".migrated", "config.json", "mcp_config.json", "projects", "plugins"}
 STOCK_CONFIG = [{}, {"plugins": {"swarm": {"enabled": True}}}]
 WORKSPACE = {"AGENTS.md", "GEMINI.md", ".agents", ".agent", "_agents", "_agent", ".gemini"}
@@ -41,6 +43,7 @@ IDENTITY_TEXTS = []
 DIRS = []
 CWDS = set()
 ACCOUNTS = {}
+HOME = []
 HIDDEN = re.compile(r"^_|system.?prompt|instruction|persona|rules?$|agents?$|skills?$|hooks?$", re.I)
 
 
@@ -69,9 +72,8 @@ def sha256_file(path):
         return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
-def account_dirs(home):
-    base = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share"), "omp", "antigravity-acp")
-    return {os.path.realpath(os.path.join(base, account)): account for account in IDENTITIES}
+def account_dirs():
+    return {os.path.realpath(os.path.join(ACCOUNTS_DIR, account)): account for account in IDENTITIES} if ACCOUNTS_DIR else {}
 
 
 def check_identity(d):
@@ -229,9 +231,15 @@ def response_problem(msg):
     return "a response that is not a permission outcome"
 
 
+def check_global_agents(home):
+    if os.path.lexists(os.path.join(home, ".agents")):
+        refuse(f"{home}/.agents holds global agy customizations")
+
+
 def recheck():
     for d in DIRS:
         check_gemini_dir(d, identity=d == DIRS[-1])
+    check_global_agents(HOME[0])
     check_workspace(os.getcwd(), ALLOWED)
     for cwd in sorted(CWDS):
         check_workspace(cwd, ALLOWED)
@@ -282,15 +290,48 @@ def acp_problem(line):
     return None
 
 
+def preflight(argv):
+    gemini_dir, cwds, i = None, [], 0
+    while i < len(argv):
+        if argv[i] not in ("--gemini-dir", "--cwd") or i + 1 >= len(argv) or not argv[i + 1]:
+            refuse("usage: agy --check [--gemini-dir DIR] [--cwd DIR]...", 2)
+        if argv[i] == "--gemini-dir":
+            gemini_dir = os.path.abspath(argv[i + 1])
+        else:
+            cwds.append(argv[i + 1])
+        i += 2
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    with open(REAL, "rb") as fh:
+        digest = hashlib.file_digest(fh, "sha256").hexdigest()
+    if digest != SHA256:
+        refuse(f"{REAL} sha256 {digest} is not the build-time {SHA256}")
+    ACCOUNTS.update(account_dirs())
+    dirs = [os.path.join(home, ".gemini")] + ([gemini_dir] if gemini_dir else [])
+    DIRS.extend(dirs)
+    HOME.append(home)
+    ALLOWED.update(os.path.realpath(d) for d in dirs)
+    CWDS.update(os.path.realpath(cwd) for cwd in cwds)
+    for d in dirs:
+        check_gemini_dir(d, identity=d == gemini_dir)
+    check_global_agents(home)
+    for cwd in sorted(CWDS):
+        check_workspace(cwd, ALLOWED)
+    account = ACCOUNTS.get(os.path.realpath(gemini_dir)) if gemini_dir else None
+    print(f"agy-guard: check passed: {', '.join(dirs)}{' (bot account ' + account + ')' if account else ''}; ~/.agents absent; workspaces {', '.join(sorted(CWDS)) or 'none'}")
+    sys.exit(0)
+
+
 def main():
     argv = sys.argv[1:]
+    if argv[:1] == ["--check"]:
+        preflight(argv[1:])
     gemini_dir = parse_args(argv)
     home = os.environ.get("HOME") or os.path.expanduser("~")
     with open(REAL, "rb") as fh:
         digest = hashlib.file_digest(fh, "sha256").hexdigest()
     if digest != SHA256:
         refuse(f"{REAL} sha256 {digest} is not the build-time {SHA256}")
-    ACCOUNTS.update(account_dirs(home))
+    ACCOUNTS.update(account_dirs())
     if "--dangerously-skip-permissions" in argv and os.path.realpath(gemini_dir or "/") not in ACCOUNTS:
         refuse("--dangerously-skip-permissions is only for a bot's own agy account")
     for entry in IDENTITIES.values():
@@ -302,8 +343,8 @@ def main():
     DIRS.extend(dirs)
     for d in dirs:
         check_gemini_dir(d, identity=d == gemini_dir)
-    if os.path.lexists(os.path.join(home, ".agents")):
-        refuse(f"{home}/.agents holds global agy customizations")
+    HOME.append(home)
+    check_global_agents(home)
     ALLOWED.update(os.path.realpath(d) for d in dirs)
     check_workspace(os.getcwd(), ALLOWED)
     lock = open(f"{gemini_dir or dirs[0]}.lock", "a")
@@ -313,7 +354,14 @@ def main():
         refuse(f"{lock.name} is held by another agy", 75)
     env = {k: v for k, v in os.environ.items() if k in ENV or k.startswith("LC_") or k == "XDG_RUNTIME_DIR"}
     libc = ctypes.CDLL(None, use_errno=True)
-    child = subprocess.Popen([REAL, *argv], stdin=subprocess.PIPE, env=env, pass_fds=(lock.fileno(),), preexec_fn=lambda: libc.prctl(1, signal.SIGKILL))
+    guard = os.getpid()
+
+    def die_with_guard():
+        libc.prctl(1, signal.SIGKILL)
+        if os.getppid() != guard:
+            os._exit(1)
+
+    child = subprocess.Popen([REAL, *argv], stdin=subprocess.PIPE, env=env, preexec_fn=die_with_guard)
     CHILD.append(child)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, lambda *_: child.terminate())
@@ -325,7 +373,7 @@ def main():
         if problem:
             refuse(f"ACP message with non-stock {problem}")
         try:
-            child.stdin.write(json.dumps(parse(line), ensure_ascii=False).encode() + b"\n")
+            child.stdin.write(json.dumps(parse(line), ensure_ascii=True).encode() + b"\n")
             child.stdin.flush()
         except BrokenPipeError:
             break

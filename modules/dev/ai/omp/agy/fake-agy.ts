@@ -61,6 +61,16 @@ const field = (n: number, body: Uint8Array | string) => {
 };
 const join = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap(part => [...part]));
 
+let summary: Database | undefined;
+
+function summaries(): void {
+	summary = new Database(path.join(geminiDir, "antigravity-cli", "conversation_summaries.db"));
+	summary.run("PRAGMA journal_mode=WAL");
+	summary.run("CREATE TABLE IF NOT EXISTS summaries (id TEXT PRIMARY KEY, text TEXT)");
+	summary.run("INSERT OR REPLACE INTO summaries VALUES ('fake', 'a summary')");
+	log({ ev: "sidecars", files: fs.readdirSync(path.join(geminiDir, "antigravity-cli")).filter(name => name.startsWith("conversation_summaries.db")).sort() });
+}
+
 function store(sessionId: string, said: string, result: string): void {
 	const dir = path.join(geminiDir, "antigravity-cli", "conversations");
 	fs.mkdirSync(dir, { recursive: true });
@@ -84,6 +94,10 @@ async function handle(message: any): Promise<void> {
 	}
 	if (method === "session/set_config_option") return send({ id, result: { configOptions: options } });
 	if (method === "session/prompt") {
+		if (fs.existsSync(path.join(process.env.HOME!, "fake-agy.refuse"))) {
+			log({ ev: "refused" });
+			process.exit(77);
+		}
 		const counter = path.join(process.env.HOME!, "fake-agy.count");
 		prompts = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
 		fs.writeFileSync(counter, String(prompts));
@@ -91,6 +105,12 @@ async function handle(message: any): Promise<void> {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "partial answer before agy dies" } });
 			setTimeout(() => process.exit(9), 50);
 			return;
+		}
+		if (prompts === 4) {
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reading the board before I die" } });
+			const { result } = await mcp();
+			log({ ev: "mcp-then-crash", result });
+			process.exit(9);
 		}
 		if (prompts > 2) {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "⚠ Individual quota reached (RESOURCE_EXHAUSTED). Resets in 1s." } });
@@ -104,6 +124,7 @@ async function handle(message: any): Promise<void> {
 		const { tools, result, refused } = await mcp();
 		log({ ev: "mcp", tools, result, refused });
 		store(params.sessionId, params.prompt[0].text, result);
+		summaries();
 		update(params.sessionId, { sessionUpdate: "usage_update", used: 1234, size: 1048576 });
 		update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `done: ${result}` } });
 		return send({ id, result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5 } } });

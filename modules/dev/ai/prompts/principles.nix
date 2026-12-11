@@ -17,7 +17,7 @@
     ## Rules
     - No code comments; no markdown besides README.md and AGENTS.md.
     - No tests unless asked, except e2e tests of the built artifact under `nix flake check`.
-    - Never change agy's system prompt: no _meta/prompt fields, custom agents, rules, skills, plugins, hooks or AGENTS.md files, and every message is sent verbatim; the only allowed prompt material is a GEMINI.md in a bot's own --gemini-dir holding that bot's identity text.
+    - Never change agy's system prompt: no _meta/prompt fields, custom agents, rules, skills, plugins, hooks or AGENTS.md files, and every message is sent verbatim; the only allowed prompt material is a GEMINI.md in a bot's own --gemini-dir holding that bot's identity text; agy-guard rechecks these files before every prompt, not between agy's own model steps.
     - Ship requested changes (commit, push, bump ~/finix pin, switch, restart affected services); ask before deleting untracked files, rewriting pushed history, or external actions.
   '';
   hostSection = lib.optionalString (host != []) ''
