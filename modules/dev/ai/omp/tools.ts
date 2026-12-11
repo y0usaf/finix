@@ -95,7 +95,14 @@ function hideTools(payload: unknown): unknown {
 		return { ...container, tools: narrow(container.tools, keep) };
 	};
 	const top = visit(payload);
-	if (top) return Array.isArray(top.messages) ? { ...top, messages: unreference(top.messages, keep) } : top;
+	if (top) {
+		const shown = Array.isArray(top.tools) ? top.tools : [];
+		const allDeferred = shown.length > 0 && shown.every(entry => isJson(entry) && entry.defer_loading === true);
+		const tools = allDeferred ? shown.map(entry => (isJson(entry) ? Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "defer_loading")) : entry)) : shown;
+		const named = new Set(shown.map(toolName).filter((name): name is string => name !== undefined));
+		const visible = allDeferred ? (name: string) => keep(name) && !named.has(name) : keep;
+		return Array.isArray(top.messages) ? { ...top, tools, messages: unreference(top.messages, visible) } : { ...top, tools };
+	}
 	for (const key of ["config", "toolConfig"]) {
 		const nested = visit(payload[key]);
 		if (nested) return { ...payload, [key]: nested };

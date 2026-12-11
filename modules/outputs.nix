@@ -112,16 +112,18 @@ inputs: let
           lib.head parts
           + ''
             cp ${./dev/ai/omp/extensions-smoke.e2e.ts} packages/coding-agent/test/finix-extensions-smoke.e2e.test.ts
+            cp ${./dev/ai/omp/tools-defer.e2e.ts} packages/coding-agent/test/finix-tools-defer.e2e.test.ts
             export HOME="$TMPDIR/home"
             mkdir -p "$HOME"
             export PATH="${crestStub}/bin:$PATH"
             ${stageExtCmds}
             export FINIX_OMP_CONFIG_YML=${configYml}
             export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
+            export FINIX_OMP_TOOLS_EXT=${./dev/ai/omp/tools.ts}
             export OMP_BOT_NAME=SmokeTest
             export OMP_BOT_STATE="$TMPDIR/omp-bot-state"
             bun --cwd=packages/collab-web run gen:export-viewer
-            bun --cwd="$PWD/packages/coding-agent" test test/finix-extensions-smoke.e2e.test.ts
+            bun --cwd="$PWD/packages/coding-agent" test test/finix-extensions-smoke.e2e.test.ts test/finix-tools-defer.e2e.test.ts
             runHook postBuild
           '';
         installPhase = ''
