@@ -464,12 +464,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1797008114,
-      "narHash": "sha256-c1AAQKgTCsQ0RF1LCCnBD3ibgkcttyw+BktMYTD9i+M=",
+      "lastModified": 1797009223,
+      "narHash": "sha256-Km3qRLARwMxWKAfu0OpuEc2j4IqOCXrKYU6r7JboJHQ=",
       "pinType": "flake",
-      "ref": "refs/heads/robert/gen7-fixes",
-      "rev": "1a5068a78c033b6ad2c2d7a86f89eb7c574eff1c",
-      "revCount": 162,
+      "ref": "refs/heads/robert/gen8",
+      "rev": "74649e7aef7d2e501eb431b1d542195a09d8802d",
+      "revCount": 167,
       "type": "git",
       "url": "ssh://git@github.com/y0usaf/luin.git"
     },
