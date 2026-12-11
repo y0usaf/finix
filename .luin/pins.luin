@@ -28,6 +28,10 @@
   (input cleanker
     (url "github:y0usaf/cleanker")
   )
+  (input cu-workbench
+    (url "git+file:///home/y0usaf/cu-workbench?ref=main")
+    (type fetch)
+  )
   (input cudaterm
     (url "github:y0usaf/cudaterm")
     (exclude-follow nixpkgs)

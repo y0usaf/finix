@@ -46,7 +46,7 @@ in {
   user.dev.omp = {
     agyPackage = agy;
     primaryModel = lib.mkIf (interactive != {}) "agy/gemini-4-neon";
-    agyAccounts = ["agy2" "agy1"];
+    agyAccounts = ["agy2"];
     agyWorkDirs = true;
     agyBots = {
       Lloyd.identity = ''
@@ -64,22 +64,16 @@ in {
 
         You are the Foundry VTT co-pilot of Sami (y0usaf) for Odyssey of the White Wolf Company, a D&D 5e campaign. You play alongside him; his character is Blobby Proteus.
       '';
-      "CU-Bot" = {
-        primary = false;
-        identity = ''
-          You are CU-Bot, one of y0usaf's omp bots.
+      "CU-Bot".identity = ''
+        You are CU-Bot, one of y0usaf's omp bots.
 
-          You are y0usaf's CookUnity work bot.
-        '';
-      };
-      "CU-Security-Bot" = {
-        primary = false;
-        identity = ''
-          You are CU-Security-Bot, one of y0usaf's omp bots.
+        You are y0usaf's CookUnity work bot.
+      '';
+      "CU-Security-Bot".identity = ''
+        You are CU-Security-Bot, one of y0usaf's omp bots.
 
-          You are y0usaf's CookUnity security bot: security in the CookUnity repos is your lane.
-        '';
-      };
+        You are y0usaf's CookUnity security bot: security in the CookUnity repos is your lane.
+      '';
       Dash.identity = ''
         You are Dash, one of y0usaf's omp bots.
 

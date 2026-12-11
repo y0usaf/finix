@@ -1,9 +1,11 @@
 {
   config,
   lib,
+  flakeInputs,
   ...
 }: let
   inherit (config.user.dev.prompts.agentsMd) host portable;
+  cuWorkbench = builtins.readFile "${flakeInputs.cu-workbench}/AGENTS.md";
   dev = ''
     # ~/dev
 
@@ -104,8 +106,8 @@ in {
         Robert = [host robert];
         Wren = [dev prompts.Wren];
         Foundry = [host prompts.Foundry];
-        "CU-Bot" = [portable prompts."CU-Bot"];
-        "CU-Security-Bot" = [portable];
+        "CU-Bot" = [portable cuWorkbench prompts."CU-Bot"];
+        "CU-Security-Bot" = [portable cuWorkbench];
       }
       // lib.genAttrs ["Dash" "Mint" "Regal" "Sweep" "baobot"] (bot: [portable prompts.${bot}]);
   };

@@ -404,7 +404,7 @@ in {
           : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
           : "''${OMP_BOT_PERSIST:=${persist}}"
           case ''${name-} in
-          ${lib.concatStrings (lib.mapAttrsToList (bot: agy: "${bot}) OMP_BOT_MODEL=agy/gemini-4-neon; export PI_AGY_BOT=${bot} PI_AGY_ACCOUNTS=${lib.concatStringsSep "," config.user.dev.omp.agyAccounts} PI_AGY_DIRS=${lib.concatMapStringsSep "," (account: "${account}:${agy.dirs.${account}}") config.user.dev.omp.agyAccounts} PI_AGY_PATH=${config.user.dev.omp.agyPackage}/bin/agy PI_AGY_MCP_RELAY=${config.user.dev.omp.agyPackage.relay}${lib.optionalString config.user.dev.omp.agyWorkDirs " PI_AGY_WORK=1"} ;;\n") (lib.filterAttrs (_: agy: agy.primary) config.user.dev.omp.agyBots))}
+          ${lib.concatStrings (lib.mapAttrsToList (bot: agy: "${bot}) OMP_BOT_MODEL=agy/gemini-4-neon; export PI_AGY_BOT=${bot} PI_AGY_ACCOUNTS=${lib.concatStringsSep "," config.user.dev.omp.agyAccounts} PI_AGY_DIRS=${lib.concatMapStringsSep "," (account: "${account}:${agy.dirs.${account}}") config.user.dev.omp.agyAccounts} PI_AGY_PATH=${config.user.dev.omp.agyPackage}/bin/agy PI_AGY_MCP_RELAY=${config.user.dev.omp.agyPackage.relay}${lib.optionalString config.user.dev.omp.agyWorkDirs " PI_AGY_WORK=1"} ;;\n") config.user.dev.omp.agyBots)}
           esac
           : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
         '';

@@ -100,30 +100,23 @@ inputs: let
     crestStub = pkgs.writeShellScriptBin "crest-auth" ''
       printf '{"logins":[]}\n'
     '';
+    inherit (hosts.y0usaf-desktop.config.user.dev.omp) agyAccounts;
+    desktopUser = hosts.y0usaf-desktop.config.user.name;
     smokeIdentity = pkgs.writeText "agy-gemini-SmokeTest" "You are SmokeTest, the bot the agy smoke check runs as.\n\n# Principles\n- Lead with the conclusion.\n";
     smokePeerIdentity = pkgs.writeText "agy-identity-SmokePeer" "You are SmokePeer, the second bot the agy smoke check runs on the same Google account.\n";
     smokeAgy = import ./dev/ai/omp/_agy.nix {
       inherit pkgs;
       bots = {
         SmokeTest = {
-          dirs = {
-            agy2 = "agy2-smoketest";
-            agy1 = "agy1-smoketest";
-          };
+          dirs = lib.genAttrs agyAccounts (account: "${account}-smoketest");
           identity = smokeIdentity;
         };
         SmokePeer = {
-          dirs = {
-            agy2 = "agy2-smokepeer";
-            agy1 = "agy1-smokepeer";
-          };
+          dirs = lib.genAttrs agyAccounts (account: "${account}-smokepeer");
           identity = smokePeerIdentity;
         };
       };
-      interactive = {
-        agy2 = "agy2-y0usaf";
-        agy1 = "agy1-y0usaf";
-      };
+      interactive = lib.genAttrs agyAccounts (account: "${account}-${desktopUser}");
       accountsDir = "/build/home/.local/share/omp/antigravity-acp";
     };
     fakeAgy = smokeAgy.guarded (pkgs.writeShellScript "fake-agy" ''exec ${pkgs.bun}/bin/bun ${./dev/ai/omp/agy/fake-agy.ts} "$@"'');
@@ -154,6 +147,8 @@ inputs: let
             export FINIX_OMP_AGY_RELAY=${smokeAgy.relay}
             export FINIX_OMP_AGY_IDENTITY=${smokeIdentity}
             export FINIX_OMP_AGY_PEER_IDENTITY=${smokePeerIdentity}
+            export FINIX_OMP_AGY_ACCOUNTS=${lib.concatStringsSep "," agyAccounts}
+            export FINIX_OMP_AGY_INTERACTIVE_DIRS=${hosts.y0usaf-desktop.config.environment.variables.PI_AGY_DIRS}
             export FINIX_OMP_AGY_EXT=${./dev/ai/omp/agy/extension.ts}
             export FINIX_OMP_MSG_TIMESTAMPS=${./dev/ai/omp/msg-timestamps.ts}
             export FINIX_OMP_AGY_PROBE=${./dev/ai/omp/agy/probe-ext.ts}
@@ -216,10 +211,11 @@ inputs: let
       interactiveDirs = desktop.environment.variables.PI_AGY_DIRS or "";
       inherit (desktop.user.dev.omp) agyAccounts;
       inherit (desktop.user.dev.ompBot) context;
+      cuWorkbench = builtins.readFile "${inputs.cu-workbench}/AGENTS.md";
       botPrompts = lib.mapAttrs' (key: entry: lib.nameValuePair (lib.elemAt (lib.splitString "/" key) 4) entry.text) (lib.filterAttrs (key: _: builtins.match "[.]local/state/omp-bot/bots/[^/]+/prompt[.]md" key != null) desktop.manzil.users.y0usaf.files);
       agyBots =
         lib.mapAttrs (name: bot: {
-          inherit (bot) dirs rules primary;
+          inherit (bot) dirs rules;
           identityText = bot.identity;
           identity = "${import ./dev/ai/omp/_agy-identity.nix {inherit pkgs;} name bot}";
         })

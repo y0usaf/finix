@@ -28,6 +28,8 @@ BUILDERS = ("function llmBlocks(", "export function turnInput(", "#prompt(step: 
 STRING_OPS = re.compile(r"""`|\.concat\(|\.join\(|\.replace(?:All)?\(|\.trim\w*\(|\.pad(?:Start|End)\(|\.repeat\(|\.unshift\(|\.splice\(|\+\s*["'`]|["'`]\s*\+|\btext\s*\+|\+\s*[\w.]*text\b|\.\.\.\s*\[""")
 LITERALS = {"text", "image", "string", "assistant", "user", "Antigravity CLI session is unavailable"}
 SEND = 'step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });'
+ONE_ACCOUNT = ["agy2"]
+CU_BOTS = ["CU-Bot", "CU-Security-Bot"]
 
 
 def block(text, start):
@@ -101,6 +103,9 @@ def facts_problems(facts, config):
         source = facts["geminiFiles"].get(key)
         if source is None or os.path.realpath(source) != os.path.realpath(identity) or open(source, "rb").read() != open(identity, "rb").read():
             hits.append(f"{key} is not exactly the bot identity finix generated ({identity})")
+    for name in CU_BOTS:
+        if name not in bots or facts["cuWorkbench"] not in bots[name]["rules"]:
+            hits.append(f"{name} is not on agy with ~/cu-workbench/AGENTS.md, which omp gives it, in its GEMINI.md")
     for name, bot in sorted(bots.items()):
         prompt = facts["botPrompts"].get(name)
         if prompt is not None and prompt not in bot["rules"]:
@@ -112,8 +117,8 @@ def facts_problems(facts, config):
     dirs = [d for bot in bots.values() for d in bot["dirs"].values()] + list(interactive.values())
     if len(set(dirs)) != len(dirs):
         hits.append(f"bots or interactive sessions share an agy dir: {sorted(dirs)}")
-    if len(set(order)) != len(order):
-        hits.append(f"agy accounts repeat: {order}")
+    if order != ONE_ACCOUNT:
+        hits.append(f"agy bots and y0usaf's sessions use Google accounts {order}, not only {ONE_ACCOUNT}: a usage limit or ban on it goes to Opus, never to another account")
     if interactive and (list(interactive) != order or facts["interactiveAccounts"] != ",".join(order)):
         hits.append(f"interactive sessions do not walk the agy accounts in order {order}: {facts['interactiveAccounts']!r} / {interactive}")
     for name, bot in sorted(bots.items()):
@@ -134,9 +139,8 @@ def facts_problems(facts, config):
     if re.search(r"OMP_BOT_MODEL:=agy/", facts["botEnv"]):
         hits.append("host bots default to agy")
     switched = dict(re.findall(r"^\s*(\S+)\) (OMP_BOT_MODEL=agy/.*)$", facts["botEnv"], re.M))
-    primary = sorted(name for name, bot in bots.items() if bot["primary"])
-    if sorted(switched) != primary:
-        hits.append(f"bots on agy {sorted(switched)} are not exactly the primary agy bots {primary}")
+    if sorted(switched) != sorted(bots):
+        hits.append(f"bots on agy {sorted(switched)} are not exactly the agy bots {sorted(bots)}")
     for name, line in sorted(switched.items()):
         bot = bots.get(name)
         want = bot and f"PI_AGY_ACCOUNTS={','.join(order)} PI_AGY_DIRS={','.join(a + ':' + bot['dirs'][a] for a in order)} "

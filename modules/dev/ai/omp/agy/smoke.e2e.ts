@@ -14,6 +14,8 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { Snowflake } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
+const ACCOUNTS = process.env.FINIX_OMP_AGY_ACCOUNTS!;
+const dirsOf = (owner: string) => ACCOUNTS.split(",").map(account => `${account}:${account}-${owner}`).join(",");
 const KEYS = ["PATH", "XDG_RUNTIME_DIR", "OMP_BOARD_SOCK", "OMP_BOARD_TOKEN", "AUTH_ROUTER_SOCKET", "AGY_BIN", "PI_AGY_ACCOUNTS", "PI_AGY_DIRS", "PI_AGY_WORK", "PI_AGY_BOT", "PI_AGY_MCP_RELAY", "OPTCHAT_DIR", "GEMINI_API_KEY", "OMP_BOT_NAME"];
 
 describe("finix agy extension behind agy-guard", () => {
@@ -147,8 +149,8 @@ describe("finix agy extension behind agy-guard", () => {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: routerPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
-			PI_AGY_ACCOUNTS: "agy2",
-			PI_AGY_DIRS: "agy2:agy2-smoketest",
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
 			PI_AGY_BOT: "SmokeTest",
 			OMP_BOT_NAME: "SmokeTest",
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
@@ -399,8 +401,8 @@ describe("finix agy extension behind agy-guard", () => {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: routerPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
-			PI_AGY_ACCOUNTS: "agy2",
-			PI_AGY_DIRS: "agy2:agy2-smoketest",
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
 			PI_AGY_BOT: "SmokeTest",
 			OMP_BOT_NAME: "SmokeTest",
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
@@ -505,8 +507,8 @@ describe("finix agy extension behind agy-guard", () => {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: routerPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
-			PI_AGY_ACCOUNTS: "agy2",
-			PI_AGY_DIRS: "agy2:agy2-smoketest",
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
 			PI_AGY_BOT: "SmokeTest",
 			OMP_BOT_NAME: "SmokeTest",
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
@@ -740,7 +742,7 @@ describe("finix agy extension behind agy-guard", () => {
 	const setMode = (dir: string, mode: string) => fs.writeFileSync(path.join(process.env.HOME!, `fake-agy.mode.${dir}`), mode);
 	const loginToken = (login: string) => fs.readFileSync(path.join(process.env.HOME!, ".local/share/omp/antigravity-acp", login, "antigravity-cli", "antigravity-oauth-token"), "utf8");
 
-	it("runs agy2 first, agy1 only while agy2 is usage-limited and back to agy2 once it clears; both limited -> Opus; a disabled agy2 -> Opus with agy1 untouched", async () => {
+	it("runs only agy2: a usage limit on it -> Opus, never agy1 though its login is on disk, back to agy2 once it clears; a disabled agy2 -> Opus", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
@@ -749,67 +751,64 @@ describe("finix agy extension behind agy-guard", () => {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: router.socketPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
-			PI_AGY_ACCOUNTS: "agy2,agy1",
-			PI_AGY_DIRS: "agy2:agy2-smoketest,agy1:agy1-smoketest",
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
 			PI_AGY_BOT: "SmokeTest",
 			OMP_BOT_NAME: "SmokeTest",
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
 			OPTCHAT_DIR: optchat,
 		});
+		const agy1 = () => fakeLog().filter(entry => String(entry.login).startsWith("agy1"));
 		try {
+			expect(fs.existsSync(path.join(root, "agy1", "antigravity-cli", "antigravity-oauth-token"))).toBe(true);
 			const first = await botSession(anthropic.port);
 			setMode("agy2-smoketest", "quota:1s");
 			setMode("agy1-smoketest", "ok");
 			expect((await first.turn("one")).by).toBe("anthropic/claude-opus-5-5");
 			expect(router.cools.map(cool => [cool.id, cool.model, cool.status, cool.duration, cool.reason])).toEqual([["antigravity-acp:agy2", "gemini-4-neon", 429, "1000", undefined]]);
-			const second = await first.turn("two");
-			expect(second.by).toBe("agy/gemini-4-neon");
-			expect(second.said).toContain("agy1-smoketest answered");
-			const spawned = fakeLog().filter(entry => entry.ev === "spawn");
-			expect(spawned.map(entry => entry.login)).toEqual(["agy2-smoketest", "agy1-smoketest"]);
-			expect(spawned[1].token).toBe(loginToken("agy1"));
-			expect(spawned[0].token).toBe(loginToken("agy2"));
-			await Bun.sleep(Math.max(0, router.holds.get("antigravity-acp:agy2")!.until - Date.now()) + 50);
-			setMode("agy2-smoketest", "ok");
-			const third = await first.turn("three");
-			expect(third.said).toContain("agy2-smoketest answered");
 			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 15 * 60_000, disabled: false });
-			const hooked = await first.turn("four");
-			expect(hooked.said).toContain("agy1-smoketest answered");
 			const before = fakeLog().filter(entry => entry.ev === "spawn").length;
-			router.holds.set("antigravity-acp:agy1", { until: Date.now() + 15 * 60_000, disabled: false });
-			expect((await first.turn("five")).by).toBe("anthropic/claude-opus-5-5");
+			expect((await first.turn("two")).by).toBe("anthropic/claude-opus-5-5");
 			expect(fakeLog().filter(entry => entry.ev === "spawn").length).toBe(before);
-			expect(router.replies.at(-1)).toMatchObject({ only: "antigravity-acp:agy2,antigravity-acp:agy1", http_status: 429, login_id: "" });
+			expect(router.replies.at(-1)).toMatchObject({ only: "antigravity-acp:agy2", http_status: 429, login_id: "" });
 			router.holds.clear();
 			setMode("agy2-smoketest", "ok");
-			expect((await first.turn("six")).said).toContain("agy2-smoketest answered");
+			const third = await first.turn("three");
+			expect(third.by).toBe("agy/gemini-4-neon");
+			expect(third.said).toContain("agy2-smoketest answered");
+			const spawned = fakeLog().filter(entry => entry.ev === "spawn");
+			expect(spawned.length).toBeGreaterThan(0);
+			for (const spawn of spawned) {
+				expect(spawn.login).toBe("agy2-smoketest");
+				expect(spawn.token).toBe(loginToken("agy2"));
+			}
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
+			expect(agy1()).toEqual([]);
 			console.log(`agy smoke: accounts ${JSON.stringify(router.replies.map(reply => reply.login ?? `held ${reply.reason ?? "usage-limit"}`))}`);
 
 			router.holds.clear();
 			router.cools.length = 0;
 			await closeSession(first);
-			const second2 = await botSession(anthropic.port);
+			const second = await botSession(anthropic.port);
 			setMode("agy2-smoketest", "disabled");
-			setMode("agy1-smoketest", "ok");
-			const agy1Before = fakeLog().filter(entry => entry.ev === "spawn" && entry.login === "agy1-smoketest").length;
-			expect((await second2.turn("banned?")).by).toBe("anthropic/claude-opus-5-5");
+			expect((await second.turn("banned?")).by).toBe("anthropic/claude-opus-5-5");
 			expect(router.cools.map(cool => [cool.id, cool.model, cool.duration, cool.reason])).toEqual([["antigravity-acp:agy2", "", String(24 * 3600 * 1000), "disabled"]]);
-			expect((await second2.turn("still?")).by).toBe("anthropic/claude-opus-5-5");
-			const loud = fs.readFileSync(path.join(optchat, "log", `${second2.session.sessionManager.getSessionId()}.agy.jsonl`), "utf8");
+			expect((await second.turn("still?")).by).toBe("anthropic/claude-opus-5-5");
+			const loud = fs.readFileSync(path.join(optchat, "log", `${second.session.sessionManager.getSessionId()}.agy.jsonl`), "utf8");
 			expect(loud).toContain("Google account agy2 is DISABLED");
 			router.holds.clear();
 			setMode("agy2-smoketest", "ok");
-			expect((await second2.turn("forgiven")).said).toContain("agy2-smoketest answered");
+			expect((await second.turn("forgiven")).said).toContain("agy2-smoketest answered");
 			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 24 * 3600 * 1000, disabled: true });
-			expect((await second2.turn("banned again")).by).toBe("anthropic/claude-opus-5-5");
+			expect((await second.turn("banned again")).by).toBe("anthropic/claude-opus-5-5");
 
-			await closeSession(second2);
+			await closeSession(second);
 			const third3 = await botSession(anthropic.port);
 			expect((await third3.turn("after the ban")).by).toBe("anthropic/claude-opus-5-5");
 			expect(router.replies.at(-1)).toMatchObject({ reason: "disabled", held_id: "antigravity-acp:agy2" });
-			expect(fakeLog().filter(entry => entry.ev === "spawn" && entry.login === "agy1-smoketest").length).toBe(agy1Before);
-			console.log(`agy smoke: a disabled agy2 kept every turn on Opus, agy1 untouched; cool sent ${JSON.stringify(router.cools)}`);
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
+			expect(agy1()).toEqual([]);
+			console.log(`agy smoke: agy2 limited or disabled kept turns on Opus, agy1 never asked for or spawned; cool sent ${JSON.stringify(router.cools)}`);
 		} finally {
 			router.stop();
 			anthropic.stop(true);
@@ -824,8 +823,8 @@ describe("finix agy extension behind agy-guard", () => {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: router.socketPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
-			PI_AGY_ACCOUNTS: "agy2,agy1",
-			PI_AGY_DIRS: "agy2:agy2-smoketest,agy1:agy1-smoketest",
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
 			PI_AGY_BOT: "SmokeTest",
 			OMP_BOT_NAME: "SmokeTest",
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
@@ -896,8 +895,8 @@ describe("finix agy extension behind agy-guard", () => {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: router.socketPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
-			PI_AGY_ACCOUNTS: "agy2,agy1",
-			PI_AGY_DIRS: "agy2:agy2-smoketest,agy1:agy1-smoketest",
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
 			PI_AGY_BOT: "SmokeTest",
 			OMP_BOT_NAME: "SmokeTest",
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
@@ -924,7 +923,7 @@ describe("finix agy extension behind agy-guard", () => {
 		}
 	}, 90000);
 
-	it("walks y0usaf's own interactive sessions through agy2, then agy1 while agy2 is usage-limited, then back, in their own dirs without --dangerously-skip-permissions", async () => {
+	it("keeps y0usaf's own interactive sessions on agy2 in their own dir without --dangerously-skip-permissions, on Opus while agy2 is usage-limited, never agy1", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
@@ -932,8 +931,8 @@ describe("finix agy extension behind agy-guard", () => {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: router.socketPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
-			PI_AGY_ACCOUNTS: "agy2,agy1",
-			PI_AGY_DIRS: "agy2:agy2-y0usaf,agy1:agy1-y0usaf",
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: process.env.FINIX_OMP_AGY_INTERACTIVE_DIRS,
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
 		});
 		delete process.env.OMP_BOT_NAME;
@@ -944,16 +943,15 @@ describe("finix agy extension behind agy-guard", () => {
 			const own = await botSession(anthropic.port);
 			expect((await own.turn("mine")).said).toContain("agy2-y0usaf answered");
 			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 15 * 60_000, disabled: false });
-			expect((await own.turn("agy2 limited")).said).toContain("agy1-y0usaf answered");
-			router.holds.set("antigravity-acp:agy1", { until: Date.now() + 15 * 60_000, disabled: false });
-			expect((await own.turn("both limited")).by).toBe("anthropic/claude-opus-5-5");
+			expect((await own.turn("agy2 limited")).by).toBe("anthropic/claude-opus-5-5");
 			router.holds.clear();
 			expect((await own.turn("cleared")).said).toContain("agy2-y0usaf answered");
 			const spawns = fakeLog().filter(entry => entry.ev === "spawn");
-			expect(spawns.map(entry => entry.login)).toEqual(["agy2-y0usaf", "agy1-y0usaf", "agy2-y0usaf"]);
+			expect(spawns.map(entry => entry.login)).toEqual(["agy2-y0usaf"]);
 			for (const spawn of spawns) expect(spawn.argv).not.toContain("--dangerously-skip-permissions");
-			expect(spawns[1].token).toBe(loginToken("agy1"));
-			console.log("agy smoke: y0usaf's interactive session went agy2 -> agy1 -> Opus -> agy2 in agy2-y0usaf / agy1-y0usaf, never with --dangerously-skip-permissions");
+			expect(spawns[0].token).toBe(loginToken("agy2"));
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
+			console.log("agy smoke: y0usaf's interactive session went agy2 -> Opus -> agy2 in agy2-y0usaf, never agy1, never with --dangerously-skip-permissions");
 		} finally {
 			router.stop();
 			anthropic.stop(true);
