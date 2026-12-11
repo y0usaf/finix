@@ -32,6 +32,7 @@ SHAPES = {
     "initialize": {"protocolVersion", "clientCapabilities", "clientInfo"},
     "authenticate": {"methodId"},
     "session/new": {"cwd", "mcpServers"},
+    "session/load": {"sessionId", "cwd", "mcpServers"},
     "session/prompt": {"sessionId", "prompt"},
     "session/cancel": {"sessionId"},
     "session/set_model": {"sessionId", "modelId"},
@@ -46,6 +47,15 @@ DIRS = []
 CWDS = set()
 ACCOUNTS = {}
 HOME = []
+LEDGER = []
+PENDING = {}
+LOADABLE = threading.Event()
+INITIALIZED = threading.Event()
+INIT_WAIT_S = 30
+SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$")
+LEDGER_KEEP = 4096
+LEDGER_MAX = 1 << 20
+DRAIN_S = 2
 HIDDEN = re.compile(r"^_|system.?prompt|instruction|persona|rules?$|agents?$|skills?$|hooks?$", re.I)
 
 
@@ -186,6 +196,77 @@ def mcp_problem(servers):
     return None
 
 
+def ledger_path(d):
+    return f"{os.path.realpath(d)}.sessions"
+
+
+def read_ledger(path, owner_dir):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return []
+    except OSError:
+        refuse(f"{path} is not agy-guard's own session ledger (a symlink or unreadable)")
+    with os.fdopen(fd, "rb") as fh:
+        info = os.fstat(fh.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            refuse(f"{path} is not agy-guard's own session ledger (not a plain file)")
+        if info.st_uid != os.getuid():
+            refuse(f"{path} is not agy-guard's own session ledger (owned by another user)")
+        if stat.S_IMODE(info.st_mode) != 0o600:
+            refuse(f"{path} is not agy-guard's own session ledger (mode {stat.S_IMODE(info.st_mode):o}, not 600)")
+        data = fh.read(LEDGER_MAX + 1)
+    if len(data) > LEDGER_MAX:
+        refuse(f"{path} is larger than agy-guard ever writes")
+    ids = []
+    for line in data.decode("utf-8", "replace").splitlines():
+        try:
+            entry = parse(line)
+        except ValueError:
+            refuse(f"{path} holds a line agy-guard did not write")
+        if not isinstance(entry, dict) or set(entry) != {"sessionId", "geminiDir"} or entry["geminiDir"] != owner_dir or not isinstance(entry["sessionId"], str) or not SESSION_ID.match(entry["sessionId"]):
+            refuse(f"{path} holds a line agy-guard did not write")
+        ids.append(entry["sessionId"])
+    return ids
+
+
+def record_session(session_id):
+    if not isinstance(session_id, str) or not SESSION_ID.match(session_id):
+        return
+    path, owner_dir = LEDGER
+    ids = read_ledger(path, owner_dir)
+    if session_id in ids:
+        return
+    lines = "".join(json.dumps({"sessionId": sid, "geminiDir": owner_dir}) + "\n" for sid in (ids + [session_id])[-LEDGER_KEEP:])
+    tmp = f"{path}.tmp"
+    if os.path.lexists(tmp):
+        os.unlink(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, lines.encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.rename(tmp, path)
+
+
+def load_problem(params):
+    if not SHAPES["session/load"] <= set(params) or not isinstance(params.get("cwd"), str):
+        return "session/load without sessionId, cwd and mcpServers"
+    if "initialize" in PENDING.values():
+        INITIALIZED.wait(INIT_WAIT_S)
+    if not LOADABLE.is_set():
+        return "session/load while agy did not advertise loadSession"
+    problem = mcp_problem(params.get("mcpServers"))
+    if problem:
+        return problem
+    path, owner_dir = LEDGER
+    if params.get("sessionId") not in read_ledger(path, owner_dir):
+        return "session/load of a session agy-guard did not see agy create for this --gemini-dir"
+    return None
+
+
 def parse_args(argv):
     if not argv or argv[0] != "acp":
         refuse("only `agy acp` is allowed")
@@ -295,9 +376,14 @@ def acp_problem(line):
             return "initialize clientInfo"
     if method == "session/new" and mcp_problem(params.get("mcpServers")):
         return mcp_problem(params.get("mcpServers"))
-    if method == "session/new":
+    problem = load_problem(params) if method == "session/load" else None
+    if problem:
+        return problem
+    if method in ("session/new", "session/load"):
         CWDS.add(os.path.realpath(str(params.get("cwd", "/"))))
         check_workspace(str(params.get("cwd", "/")), ALLOWED)
+    if method in ("initialize", "session/new") and "id" in msg:
+        PENDING[json.dumps(msg["id"])] = method
     if method == "session/set_config_option" and params.get("configId") not in ("model", "thought_level"):
         return f"configId {params.get('configId')}"
     if method == "session/prompt":
@@ -308,6 +394,42 @@ def acp_problem(line):
         if any(b.get("type") == "text" and any(text in str(b.get("text", "")) for text in IDENTITY_TEXTS) for b in blocks):
             return "session/prompt carrying a bot's identity text"
     return None
+
+
+def observe(line):
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(msg, dict) or "method" in msg or "id" not in msg:
+        return
+    try:
+        method = PENDING.pop(json.dumps(msg["id"]), None)
+    except TypeError:
+        return
+    result = msg.get("result")
+    if not isinstance(result, dict) or "error" in msg:
+        return
+    if method == "initialize":
+        INITIALIZED.set()
+        caps = result.get("agentCapabilities")
+        if isinstance(caps, dict) and caps.get("loadSession") is True:
+            LOADABLE.set()
+    if method == "session/new":
+        record_session(result.get("sessionId"))
+
+
+def forward(source):
+    out = sys.stdout.buffer
+    for line in iter(source.readline, b""):
+        observe(line)
+        if out is None:
+            continue
+        try:
+            out.write(line)
+            out.flush()
+        except BrokenPipeError:
+            out = None
 
 
 def preflight(argv):
@@ -336,6 +458,7 @@ def preflight(argv):
     check_global_agents(home)
     for cwd in sorted(CWDS):
         check_workspace(cwd, ALLOWED)
+    read_ledger(ledger_path(gemini_dir or dirs[0]), os.path.realpath(gemini_dir or dirs[0]))
     account = ACCOUNTS.get(os.path.realpath(gemini_dir)) if gemini_dir else None
     print(f"agy-guard: check passed: {', '.join(dirs)}{' (bot account ' + account + ')' if account else ''}; ~/.agents absent; workspaces {', '.join(sorted(CWDS)) or 'none'}")
     sys.exit(0)
@@ -372,6 +495,8 @@ def main():
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         refuse(f"{lock.name} is held by another agy", 75)
+    LEDGER.extend([ledger_path(gemini_dir or dirs[0]), os.path.realpath(gemini_dir or dirs[0])])
+    read_ledger(*LEDGER)
     env = {k: v for k, v in os.environ.items() if k in ENV or k.startswith("LC_") or k == "XDG_RUNTIME_DIR"}
     libc = ctypes.CDLL(None, use_errno=True)
     guard = os.getpid()
@@ -381,11 +506,19 @@ def main():
         if os.getppid() != guard:
             os._exit(1)
 
-    child = subprocess.Popen([REAL, *argv], stdin=subprocess.PIPE, env=env, preexec_fn=die_with_guard)
+    child = subprocess.Popen([REAL, *argv], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, preexec_fn=die_with_guard)
     CHILD.append(child)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, lambda *_: child.terminate())
-    threading.Thread(target=lambda: os._exit(status(child.wait())), daemon=True).start()
+    forwarder = threading.Thread(target=forward, args=(child.stdout,), daemon=True)
+    forwarder.start()
+
+    def finish():
+        code = child.wait()
+        forwarder.join(DRAIN_S)
+        os._exit(status(code))
+
+    threading.Thread(target=finish, daemon=True).start()
     for line in sys.stdin.buffer:
         if not line.strip():
             continue
@@ -401,7 +534,7 @@ def main():
         child.stdin.close()
     except BrokenPipeError:
         pass
-    os._exit(status(child.wait()))
+    finish()
 
 
 def status(code):

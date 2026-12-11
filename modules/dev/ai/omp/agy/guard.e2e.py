@@ -139,7 +139,8 @@ def fake():
             open(spec["path"], "w").write(spec["text"])
             os.chmod(spec["path"], 0o755)
         if "id" in msg and "method" in msg:
-            result = {"sessionId": "s1"} if msg["method"] == "session/new" else {}
+            loadable = not os.path.exists(os.path.join(os.environ["HOME"], "no-load"))
+            result = {"sessionId": "s1"} if msg["method"] == "session/new" else {"agentCapabilities": {"loadSession": loadable}} if msg["method"] == "initialize" else {}
             sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}) + "\n")
             sys.stdout.flush()
     if os.path.exists(os.path.join(os.environ["HOME"], "linger")):
@@ -319,7 +320,7 @@ def runtime(agy, relay, identity, accounts):
     base = tempfile.mkdtemp()
     said = open(identity).read().strip()
 
-    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="agy2", repo=False, methods=None, later=None):
+    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="agy2", repo=False, methods=None, later=None, prior=None, tamper=None, why=None):
         top = tempfile.mkdtemp(dir=base)
         home, work = f"{top}/home", f"{top}/work"
         gd = f"{accounts}/{account}" if account == "agyb" else f"{home}/.local/share/omp/antigravity-acp/{account}"
@@ -347,6 +348,16 @@ def runtime(agy, relay, identity, accounts):
         env = {"HOME": home, "PATH": os.environ["PATH"], "GEMINI_SYSTEM_MD": "planted", "XDG_RUNTIME_DIR": run, "XDG_CONFIG_HOME": f"{top}/elsewhere", **{key: value.replace("WORKDATA", f"{work}/data") for key, value in (env_extra or {}).items()}}
         argv = [gd if arg == "GD" else arg.replace("WORKDIR", work) for arg in args] if args else ["acp", "--gemini-dir", gd, "--disable-telemetry"]
         payload = "\n".join(lines or CLEAN).replace("WORK", work).replace("RELAY", relay).replace("SOCK", f"{run}/agy-omp-check/mcp.sock").replace("IDENTITY", json.dumps(said)[1:-1]) + "\n"
+        prior_ok = True
+        if prior:
+            first = subprocess.run([agy_path, *argv], input="\n".join(prior).replace("WORK", work) + "\n", capture_output=True, text=True, cwd=work, env=env, timeout=60)
+            written = open(f"{gd}.sessions").read() if os.path.exists(f"{gd}.sessions") else ""
+            prior_ok = first.returncode == 0 and written == json.dumps({"sessionId": "s1", "geminiDir": os.path.realpath(gd)}) + "\n" and os.stat(f"{gd}.sessions").st_mode & 0o777 == 0o600 and not os.path.lexists(f"{gd}.sessions.tmp")
+            if not prior_ok:
+                print(f"FAIL {label}: the first run did not leave exactly agy's session in a private ledger: rc={first.returncode} {written!r} {first.stderr.strip()}")
+            os.rename(f"{home}/fake.log", f"{home}/fake.prior.log")
+        if tamper:
+            tamper(home, gd, work)
         if label.startswith("lock held"):
             holder = subprocess.Popen(["flock", "-x", f"{gd}.lock", "sleep", "30"])
             subprocess.run(["sleep", "0.5"])
@@ -366,7 +377,7 @@ def runtime(agy, relay, identity, accounts):
         log = open(f"{home}/fake.log").read().splitlines() if os.path.exists(f"{home}/fake.log") else []
         got = [json.loads(x)["got"].get("method") for x in log if "got" in json.loads(x)]
         spawned = [json.loads(x) for x in log if "spawn" in json.loads(x)]
-        ok = proc.returncode == expect
+        ok = proc.returncode == expect and prior_ok and (why is None or why in proc.stderr)
         bridge.close()
         if expect == 0:
             env_seen = spawned[0]["env"] if spawned else []
@@ -389,6 +400,25 @@ def runtime(agy, relay, identity, accounts):
     case("systemPrompt param", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [], "systemPrompt": "planted"})])
     case("unknown ACP method", 77, lines=CLEAN[:2] + [rpc(3, "session/set_system_prompt", {"text": "planted"})])
     case("session/load of an old conversation", 77, lines=CLEAN[:2] + [rpc(3, "session/load", {"sessionId": "old", "cwd": "WORK", "mcpServers": []})])
+    load = lambda **params: CLEAN[:2] + [rpc(3, "session/load", {"sessionId": "s1", "cwd": "WORK", "mcpServers": [], **params})] + CLEAN[3:]
+    loaded = ["initialize", "authenticate", "session/load", "session/set_config_option", "session/prompt", "session/cancel"]
+
+    def ledger_line(g, text):
+        os.chmod(f"{g}.sessions", 0o600)
+        open(f"{g}.sessions", "w").write(text)
+
+    case("session/load of a session agy created under agy-guard for this account", 0, prior=CLEAN[:3], lines=load(), methods=loaded)
+    case("session/load of a session agy-guard never saw agy create", 77, prior=CLEAN[:3], lines=load(sessionId="s2"), why="did not see agy create")
+    case("session/load while agy does not advertise loadSession", 77, prior=CLEAN[:3], tamper=lambda h, g, w: open(f"{h}/no-load", "w").write(""), lines=load(), why="did not advertise loadSession")
+    case("session/load through a symlinked session ledger", 77, prior=CLEAN[:3], tamper=lambda h, g, w: (os.rename(f"{g}.sessions", f"{w}/ledger"), os.symlink(f"{w}/ledger", f"{g}.sessions")), lines=load(), why="a symlink")
+    case("session/load with a hard-linked session ledger", 77, prior=CLEAN[:3], tamper=lambda h, g, w: os.link(f"{g}.sessions", f"{w}/ledger"), lines=load(), why="not a plain file")
+    case("session/load with a group-readable session ledger", 77, prior=CLEAN[:3], tamper=lambda h, g, w: os.chmod(f"{g}.sessions", 0o640), lines=load(), why="mode 640")
+    case("session/load with a session ledger copied from another account", 77, prior=CLEAN[:3], tamper=lambda h, g, w: ledger_line(g, json.dumps({"sessionId": "s1", "geminiDir": f"{os.path.dirname(os.path.realpath(g))}/agy1"}) + "\n"), lines=load(), why="did not write")
+    case("session/load with a ledger line agy-guard did not write", 77, prior=CLEAN[:3], tamper=lambda h, g, w: ledger_line(g, json.dumps({"sessionId": "s1"}) + "\n"), lines=load(), why="did not write")
+    case("session/load with an extra param", 77, prior=CLEAN[:3], lines=load(history=[{"role": "user", "text": "planted"}]), why="session/load field history")
+    case("session/load without mcpServers", 77, prior=CLEAN[:3], lines=CLEAN[:2] + [rpc(3, "session/load", {"sessionId": "s1", "cwd": "WORK"})], why="without sessionId, cwd and mcpServers")
+    case("session/load with another MCP server", 77, prior=CLEAN[:3], lines=load(mcpServers=[{"name": "x", "command": "x", "args": [], "env": []}]), why="MCP server 'x'")
+    case("session/load into a cwd with GEMINI.md", 77, prior=CLEAN[:3], plant=lambda h, g, w: put(f"{w}/sub/GEMINI.md"), lines=load(cwd="WORK/sub"), why="sub/GEMINI.md would feed")
     case("non-model config option", 77, lines=CLEAN[:3] + [rpc(4, "session/set_config_option", {"sessionId": "s1", "configId": "custom_instructions", "value": "planted"})])
     case("MCP server on session/new", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [{"name": "x", "command": "x", "args": [], "env": []}]})])
     case("session/new cwd with GEMINI.md", 77, plant=lambda h, g, w: put(f"{w}/sub/GEMINI.md"), lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK/sub", "mcpServers": []})])
@@ -504,6 +534,9 @@ const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["_meta.antigravity.systemPrompt.append", "session/new", { cwd: "/w", mcpServers: [], _meta: { antigravity: { systemPrompt: { append: "planted" } } } }, false],
   ["systemPrompt param", "session/new", { cwd: "/w", mcpServers: [], systemPrompt: "planted" }, false],
   ["session/resume", "session/resume", { sessionId: "old", cwd: "/w", mcpServers: [] }, false],
+  ["session/load with omp's MCP relay", "session/load", { sessionId: "s", cwd: "/w", mcpServers: mcpServers("/run/user/1001/agy-omp-abc123/mcp.sock") }, true],
+  ["session/load with another MCP server", "session/load", { sessionId: "s", cwd: "/w", mcpServers: [{ name: "other", command: "/nix/store/relay", args: ["/run/user/1001/agy-omp-abc123/mcp.sock"], env: [] }] }, false],
+  ["session/load carrying history", "session/load", { sessionId: "s", cwd: "/w", mcpServers: [], history: [] }, false],
   ["custom config option", "session/set_config_option", { sessionId: "s", configId: "custom_instructions", value: "planted" }, false],
   ["nested _meta in prompt", "session/prompt", { sessionId: "s", prompt: [{ type: "text", text: "hi", _meta: { systemPrompt: "planted" } }] }, false],
 ];
