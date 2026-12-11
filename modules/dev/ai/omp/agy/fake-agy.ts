@@ -17,42 +17,6 @@ const options = [
 let prompts = 0;
 let server: { name: string; command: string; args: string[] } | undefined;
 
-let mcpClient: ((method: string, params: Record<string, unknown>) => Promise<any>) | undefined;
-
-function ensureMcpClient(): (method: string, params: Record<string, unknown>) => Promise<any> {
-	if (mcpClient) return mcpClient;
-	const child = Bun.spawn([server!.command, ...server!.args], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env: {} });
-	const waiting = new Map<number, (value: any) => void>();
-	let id = 0;
-	void (async () => {
-		let buffer = "";
-		for await (const chunk of child.stdout) {
-			buffer += new TextDecoder().decode(chunk);
-			for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
-				const reply = JSON.parse(buffer.slice(0, end));
-				buffer = buffer.slice(end + 1);
-				waiting.get(reply.id)?.(reply.result ?? reply.error);
-			}
-		}
-	})();
-	mcpClient = (method: string, params: Record<string, unknown>) =>
-		new Promise<any>(done => {
-			waiting.set(++id, done);
-			child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-			void child.stdin.flush();
-		});
-	return mcpClient;
-}
-
-async function mcpCall(toolName: string, toolArgs: Record<string, unknown>): Promise<{ tools: string[]; result: string }> {
-	const fresh = !mcpClient;
-	const call = ensureMcpClient();
-	if (fresh) await call("initialize", { protocolVersion: "2025-06-18" });
-	const listed = await call("tools/list", {});
-	const result = await call("tools/call", { name: toolName, arguments: toolArgs });
-	return { tools: listed.tools.map((tool: { name: string }) => tool.name), result: result.content?.[0]?.text ?? JSON.stringify(result) };
-}
-
 function mcp(): Promise<{ tools: string[]; result: string; refused: string }> {
 	const child = Bun.spawn([server!.command, ...server!.args], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env: {} });
 	const waiting = new Map<number, (value: any) => void>();
@@ -195,11 +159,6 @@ async function handle(message: any): Promise<void> {
 		}
 		if (fs.existsSync(home("fake-agy.recall"))) {
 			const said = params.prompt.map((block: { text?: string }) => block.text ?? "").join("");
-			if (fs.existsSync(home("fake-agy.history-tool")) && server) {
-				const req = JSON.parse(fs.readFileSync(home("fake-agy.history-tool"), "utf8"));
-				const fetched = await mcpCall("session_history", req);
-				log({ ev: "history-tool", ...fetched });
-			}
 			const answered = `recall: ${[...history(params.sessionId).map(turn => turn.said), said].join(" | ")}`;
 			remember(params.sessionId, said, answered);
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answered } });

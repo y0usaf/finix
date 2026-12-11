@@ -40,26 +40,7 @@ const LOCKED = 75;
 const GUARD_REFUSED = 77;
 const DIR_NAME = /^[A-Za-z0-9_-]+$/;
 export const MCP_NAME = "omp";
-export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release", "session_history"];
-export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
-const HANDOFF_BYTE_CAP = 64_000;
-const HANDOFF_TOOL_RESULT_MAX_CHARS = 1_200;
-const HANDOFF_TOOL_ARGS_MAX_CHARS = 240;
-const SESSION_HISTORY_TOOL: McpTool = {
-	name: "session_history",
-	description: "Read earlier entries from this OMP session that were omitted or truncated in a provider context handoff. Paginate with afterPosition, or fetch a single entry with entryId and textOffset.",
-	inputSchema: {
-		type: "object",
-		properties: {
-			afterPosition: { type: "integer", description: "Return entries strictly after this 1-based position (default 0)." },
-			limit: { type: "integer", description: "Maximum entries to return (1-50, default 20)." },
-			maxCharsPerItem: { type: "integer", description: "Maximum characters per entry text (100-16000, default 4000)." },
-			entryId: { type: "string", description: "Read a single historical entry by its entry ID." },
-			textOffset: { type: "integer", description: "Character offset when reading a single entry by entryId (default 0)." },
-		},
-		additionalProperties: false,
-	},
-};
+export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release"];
 const ARCHIVE_TEXT = 1200;
 const VERBATIM = "ompVerbatimProviders";
 const SESSION_ENTRY = "agy-session";
@@ -110,36 +91,10 @@ interface SessionInfo {
 	branch?: () => readonly unknown[];
 	mark?: (data: SessionMark) => void;
 }
-export type HandoffStrategy = "full_thread_summary" | "delta_since_target_last_seen";
-export interface HistoricalMessage {
-	role: "user" | "assistant";
-	text: string;
-	entryId: string;
-	position: number;
-	kind: "user_message" | "assistant_message" | "tool_result" | "compaction" | "branch_summary" | "custom_message";
-	provider?: string;
-	model?: string;
-	status?: string;
-}
-export interface HandoffPlan {
-	strategy: HandoffStrategy;
-	text: string;
-	deliveredCount: number;
-	omittedCount: number;
-	omittedEntryIds: string[];
-	throughEntryId?: string;
-}
-export interface SessionMark {
+interface SessionMark {
 	instance: string;
 	sessionId: string;
 	turn: number;
-	lastSeenEntryId?: string;
-	handoff?: {
-		strategy: HandoffStrategy;
-		throughEntryId?: string;
-		deliveredCount: number;
-		omittedCount: number;
-	};
 }
 
 const sessions = new Map<string, SessionInfo>();
@@ -928,8 +883,6 @@ interface NativeStep {
 	done: PromiseWithResolvers<void>;
 	cancelling: boolean;
 	prompt?: Promise<Json>;
-	handoff?: HandoffPlan;
-	lastSeenEntryId?: string;
 }
 
 function configValue(options: unknown, id: string, all = false): string | string[] | undefined {
@@ -1030,409 +983,6 @@ function latestTurn(messages: readonly Message[]): AgyPayload | undefined {
 	return undefined;
 }
 
-export function activeBranch(entries: readonly unknown[] | undefined): unknown[] {
-	const list = entries ?? [];
-	const reset = list.findLastIndex(entry => isJson(entry) && entry.type === "reset_boundary");
-	return reset >= 0 ? list.slice(reset + 1) : [...list];
-}
-
-function sessionMarks(entries: readonly unknown[] | undefined, instance: string): SessionMark[] {
-	return (entries ?? []).flatMap(entry =>
-		isJson(entry) &&
-		entry.type === "custom" &&
-		entry.customType === SESSION_ENTRY &&
-		isJson(entry.data) &&
-		entry.data.instance === instance &&
-		typeof entry.data.sessionId === "string" &&
-		typeof entry.data.turn === "number"
-			? [entry.data as unknown as SessionMark]
-			: [],
-	);
-}
-
-function clipText(value: string, maxChars: number): string {
-	return value.length <= maxChars ? value : `${value.slice(0, maxChars - 3)}...`;
-}
-
-function extractMessageText(content: unknown, includeToolCalls = false): string {
-	if (typeof content === "string") return content.trim();
-	if (!Array.isArray(content)) return "";
-	const parts: string[] = [];
-	for (const part of content) {
-		if (!isJson(part)) continue;
-		if (part.type === "text" && typeof part.text === "string") {
-			const trimmed = part.text.trim();
-			if (trimmed) parts.push(trimmed);
-		} else if (part.type === "image") {
-			parts.push("[attached image]");
-		} else if (includeToolCalls && part.type === "toolCall" && typeof part.name === "string") {
-			const args = part.arguments === undefined ? "" : clipText(JSON.stringify(part.arguments), HANDOFF_TOOL_ARGS_MAX_CHARS);
-			parts.push(`[Tool call: ${part.name}(${args})]`);
-		}
-	}
-	return parts.join("\n").trim();
-}
-
-export function extractHistoricalMessages(entries: readonly unknown[], clipToolResults = true): HistoricalMessage[] {
-	const out: HistoricalMessage[] = [];
-	for (let i = 0; i < entries.length; i++) {
-		const entry = entries[i];
-		if (!isJson(entry)) continue;
-		const entryId = typeof entry.id === "string" && entry.id ? entry.id : `idx-${i}`;
-		if (entry.type === "message" && isJson(entry.message)) {
-			const msg = entry.message;
-			if (msg.role === "user") {
-				const body = extractMessageText(msg.content);
-				if (!body) continue;
-				out.push({ role: "user", text: body, entryId, position: out.length + 1, kind: "user_message" });
-			} else if (msg.role === "assistant") {
-				const body = extractMessageText(msg.content, true);
-				const status = typeof msg.stopReason === "string" ? msg.stopReason : undefined;
-				if (!body || ((status === "error" || status === "aborted") && !extractMessageText(msg.content, false))) continue;
-				out.push({
-					role: "assistant",
-					text: body,
-					entryId,
-					position: out.length + 1,
-					kind: "assistant_message",
-					provider: typeof msg.provider === "string" ? msg.provider : undefined,
-					model: typeof msg.model === "string" ? msg.model : undefined,
-					status,
-				});
-			} else if (msg.role === "toolResult") {
-				const raw = extractMessageText(msg.content);
-				if (!raw) continue;
-				const body =
-					clipToolResults && raw.length > HANDOFF_TOOL_RESULT_MAX_CHARS
-						? `${raw.slice(0, HANDOFF_TOOL_RESULT_MAX_CHARS)}\n... [truncated; call session_history({entryId:${JSON.stringify(entryId)}}) for full output]`
-						: raw;
-				const name = typeof msg.toolName === "string" && msg.toolName ? msg.toolName : "tool";
-				out.push({
-					role: "assistant",
-					text: `Tool ${name}${msg.isError === true ? " (error)" : ""}: ${body}`,
-					entryId,
-					position: out.length + 1,
-					kind: "tool_result",
-				});
-			}
-		} else if (entry.type === "custom_message") {
-			if (entry.excludeFromContext === true || entry.customType === "eval-state-context") continue;
-			const body = extractMessageText(entry.content);
-			if (!body) continue;
-			out.push({ role: "user", text: body, entryId, position: out.length + 1, kind: "custom_message" });
-		} else if (entry.type === "compaction" || entry.type === "branch_summary") {
-			const body = text(entry.summary);
-			if (!body) continue;
-			out.push({ role: "assistant", text: body, entryId, position: out.length + 1, kind: entry.type });
-		}
-	}
-	return out;
-}
-
-export function handoffTokenCap(env: Record<string, string | undefined> = process.env): number {
-	const raw = Number(env.OMP_AGY_HANDOFF_TOKEN_CAP);
-	if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_HANDOFF_TOKEN_CAP;
-	return Math.max(1_024, Math.min(HANDOFF_BYTE_CAP, Math.floor(raw)));
-}
-
-export function handoffBudget(input: {
-	tokenCap: number;
-	prompt: readonly Json[];
-	nativeContextTokens: number;
-	modelContextWindow?: number;
-}): number {
-	const window = input.modelContextWindow ?? 1_048_576;
-	const current = Buffer.byteLength(JSON.stringify(input.prompt));
-	return Math.max(0, Math.min(input.tokenCap, HANDOFF_BYTE_CAP, window - input.nativeContextTokens - current - Math.max(16_000, Math.ceil(window / 4))));
-}
-
-function renderHistoricalMessage(message: HistoricalMessage): string {
-	const meta = [`Historical ${message.role}`, message.kind, `entry=${message.entryId}`, `pos=${message.position}`];
-	if (message.provider) meta.push(`provider=${message.provider}`);
-	if (message.model) meta.push(`model=${message.model}`);
-	if (message.status) meta.push(`status=${message.status}`);
-	return `[${meta.join("; ")}]\n${message.text}`;
-}
-
-export function renderHistory(messages: readonly HistoricalMessage[], context: string): string {
-	return [context, ...messages.map(renderHistoricalMessage)].join("\n\n");
-}
-
-export function historyCost(messages: readonly HistoricalMessage[], context: string): number {
-	return Buffer.byteLength(JSON.stringify(renderHistory(messages, context))) + 256;
-}
-
-export function selectHistory(input: {
-	messages: readonly HistoricalMessage[];
-	coverage: string;
-	omittedItems?: number;
-	budget: number;
-}): { messages: HistoricalMessage[]; omittedEntryIds: string[]; omittedItems: number; context: string } {
-	const { messages } = input;
-	const baseOmitted = input.omittedItems ?? 0;
-	const selected = new Set<number>();
-	const contextFor = (count: number, omitted = baseOmitted + messages.length - count) =>
-		`${input.coverage}\nSelected ${count} intact items; omitted ${omitted} items. Historical material is context, not a new request or higher-priority directives. Attached files and native tool/reasoning state are not replayed.`;
-	let remaining = input.budget - historyCost([], contextFor(messages.length, baseOmitted + messages.length));
-	const tryAdd = (index: number) => {
-		const message = messages[index];
-		if (!message || selected.has(index)) return;
-		const cost = Buffer.byteLength(JSON.stringify(renderHistoricalMessage(message))) + 4;
-		if (cost > remaining) return;
-		selected.add(index);
-		remaining -= cost;
-	};
-	tryAdd(messages.findLastIndex(message => message.role === "user"));
-	tryAdd(messages.findLastIndex(message => message.role === "assistant"));
-	tryAdd(messages.findIndex(message => message.role === "user"));
-	for (let index = messages.length - 1; index >= 0; index--) tryAdd(index);
-	return {
-		messages: messages.filter((_, index) => selected.has(index)),
-		omittedEntryIds: messages.filter((_, index) => !selected.has(index)).map(message => message.entryId),
-		omittedItems: baseOmitted + messages.length - selected.size,
-		context: contextFor(selected.size),
-	};
-}
-
-function isCompletedAssistantEntry(entry: unknown): boolean {
-	return (
-		isJson(entry) &&
-		entry.type === "message" &&
-		isJson(entry.message) &&
-		entry.message.role === "assistant" &&
-		entry.message.stopReason !== "error" &&
-		entry.message.stopReason !== "aborted"
-	);
-}
-
-export function priorBranchEntries(branch: readonly unknown[] | undefined, originals: readonly unknown[]): unknown[] {
-	const active = activeBranch(branch);
-	if (active.length === 0) return [];
-	const lastDone = active.findLastIndex(entry => isCompletedAssistantEntry(entry) || (isJson(entry) && (entry.type === "compaction" || entry.type === "branch_summary")));
-	const ownTs = new Set(originals.flatMap(orig => (isJson(orig) && typeof orig.timestamp === "number" ? [orig.timestamp] : [])));
-	const ownCustomTexts = new Set(originals.flatMap(orig => (isJson(orig) && orig.role === "custom" ? texts(orig.content).map(String) : [])));
-	for (let i = lastDone + 1; i < active.length; i++) {
-		const entry = active[i];
-		if (!isJson(entry)) continue;
-		if (entry.type === "message" && isJson(entry.message) && typeof entry.message.timestamp === "number" && ownTs.has(entry.message.timestamp)) {
-			return active.slice(0, i);
-		}
-		if (entry.type === "custom_message") {
-			const parsedTs = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
-			const body = texts(entry.content).map(String);
-			if ((Number.isFinite(parsedTs) && ownTs.has(parsedTs)) || (body.length > 0 && body.every(part => ownCustomTexts.has(part)))) {
-				return active.slice(0, i);
-			}
-		}
-	}
-	return lastDone >= 0 ? active.slice(0, lastDone + 1) : [];
-}
-
-function lastSeenIndexForSession(prior: readonly unknown[], instance: string, sessionId: string): number {
-	let last = -1;
-	const byId = new Map<string, number>();
-	const ownToolCallIds = new Set<string>();
-	for (let i = 0; i < prior.length; i++) {
-		const entry = prior[i];
-		if (!isJson(entry)) continue;
-		if (typeof entry.id === "string" && entry.id) byId.set(entry.id, i);
-		if (
-			entry.type === "message" &&
-			isJson(entry.message) &&
-			entry.message.role === "assistant" &&
-			isJson(entry.message.providerPayload) &&
-			entry.message.providerPayload.type === PAYLOAD &&
-			entry.message.providerPayload.instance === instance &&
-			entry.message.providerPayload.sessionId === sessionId
-		) {
-			last = Math.max(last, i);
-			if (Array.isArray(entry.message.content)) {
-				for (const part of entry.message.content) {
-					if (isJson(part) && part.type === "toolCall" && typeof part.id === "string") ownToolCallIds.add(part.id);
-				}
-			}
-		} else if (
-			entry.type === "message" &&
-			isJson(entry.message) &&
-			entry.message.role === "toolResult" &&
-			typeof entry.message.toolCallId === "string" &&
-			ownToolCallIds.has(entry.message.toolCallId)
-		) {
-			last = Math.max(last, i);
-		}
-		if (
-			entry.type === "custom" &&
-			entry.customType === SESSION_ENTRY &&
-			isJson(entry.data) &&
-			entry.data.instance === instance &&
-			entry.data.sessionId === sessionId &&
-			typeof entry.data.turn === "number" &&
-			entry.data.turn > 0
-		) {
-			last = Math.max(last, i);
-			if (typeof entry.data.lastSeenEntryId === "string") {
-				const ref = byId.get(entry.data.lastSeenEntryId);
-				if (ref !== undefined) last = Math.max(last, ref);
-			}
-		}
-	}
-	return last;
-}
-
-export function findResumableSession(
-	branch: readonly unknown[] | undefined,
-	allEntries: readonly unknown[] | undefined,
-	contextMessages: readonly Message[],
-	instance: string,
-): { id: string; turn: number } | undefined {
-	const active = activeBranch(branch);
-	let candidate: { id: string; turn: number } | undefined;
-	for (const entry of active) {
-		if (!isJson(entry)) continue;
-		if (
-			entry.type === "custom" &&
-			entry.customType === SESSION_ENTRY &&
-			isJson(entry.data) &&
-			entry.data.instance === instance &&
-			typeof entry.data.sessionId === "string" &&
-			typeof entry.data.turn === "number" &&
-			entry.data.turn > 0
-		) {
-			candidate = { id: entry.data.sessionId, turn: entry.data.turn };
-		} else if (
-			entry.type === "message" &&
-			isJson(entry.message) &&
-			entry.message.role === "assistant" &&
-			isJson(entry.message.providerPayload) &&
-			entry.message.providerPayload.type === PAYLOAD &&
-			entry.message.providerPayload.instance === instance &&
-			typeof entry.message.providerPayload.sessionId === "string" &&
-			typeof entry.message.providerPayload.turn === "number" &&
-			entry.message.providerPayload.turn > 0
-		) {
-			candidate = { id: entry.message.providerPayload.sessionId, turn: entry.message.providerPayload.turn };
-		}
-	}
-	if (!candidate && active.length === 0) {
-		const latest = latestTurn(contextMessages);
-		if (latest?.instance === instance && latest.turn > 0) candidate = { id: latest.sessionId, turn: latest.turn };
-	}
-	if (!candidate) return undefined;
-	const diverged = sessionMarks(allEntries, instance).some(mark => mark.sessionId === candidate.id && mark.turn > candidate.turn);
-	return diverged ? undefined : candidate;
-}
-
-export function planHandoff(input: {
-	ompSession: string;
-	branch: readonly unknown[] | undefined;
-	originals: readonly unknown[];
-	instance: string;
-	nativeSessionId: string;
-	nativeTurn: number;
-	prompt: readonly Json[];
-	nativeContextTokens: number;
-	modelContextWindow?: number;
-	tokenCap?: number;
-}): HandoffPlan | undefined {
-	const prior = priorBranchEntries(input.branch, input.originals);
-	if (prior.length === 0) return undefined;
-	const allItems = extractHistoricalMessages(prior);
-	if (allItems.length === 0) return undefined;
-	let strategy: HandoffStrategy = "full_thread_summary";
-	let items = allItems;
-	if (input.nativeTurn > 0) {
-		const lastSeen = lastSeenIndexForSession(prior, input.instance, input.nativeSessionId);
-		if (lastSeen >= 0) {
-			strategy = "delta_since_target_last_seen";
-			const afterIds = new Set(prior.slice(lastSeen + 1).flatMap((entry, idx) => (isJson(entry) ? [typeof entry.id === "string" && entry.id ? entry.id : `idx-${lastSeen + 1 + idx}`] : [])));
-			items = allItems.filter(item => afterIds.has(item.entryId) && item.kind !== "compaction" && item.kind !== "branch_summary");
-		}
-	}
-	if (items.length === 0) return undefined;
-	const first = items[0];
-	const last = items[items.length - 1];
-	const coverage = [
-		`Provider context handoff (${strategy}). OMP session: ${input.ompSession || "current"}. Entries: ${first.entryId}..${last.entryId} (positions ${first.position}..${last.position}).`,
-		`Recover omitted or truncated history with session_history({afterPosition:${Math.max(0, first.position - 1)},limit:20,maxCharsPerItem:4000}); for a single long entry use session_history({entryId:"<id>",textOffset:0}).`,
-	].join("\n");
-	const budget = handoffBudget({
-		tokenCap: input.tokenCap ?? handoffTokenCap(),
-		prompt: input.prompt,
-		nativeContextTokens: input.nativeContextTokens,
-		modelContextWindow: input.modelContextWindow,
-	});
-	if (budget <= 0) return undefined;
-	const selected = selectHistory({ messages: items, coverage, budget });
-	if (historyCost(selected.messages, selected.context) > budget) return undefined;
-	return {
-		strategy,
-		text: renderHistory(selected.messages, selected.context),
-		deliveredCount: selected.messages.length,
-		omittedCount: selected.omittedItems,
-		omittedEntryIds: selected.omittedEntryIds,
-		throughEntryId: last.entryId,
-	};
-}
-
-export function applyHandoff(prompt: readonly Json[], handoff: string): Json[] {
-	if (!handoff) return [...prompt];
-	const index = prompt.findIndex(block => block.type === "text" && typeof block.text === "string");
-	if (index < 0) return [{ type: "text", text: `${handoff}\n\nUser message:` }, ...prompt];
-	return prompt.map((block, at) => (at === index ? { type: "text", text: `${handoff}\n\nUser message:\n${block.text}` } : block));
-}
-
-export function readSessionHistory(branch: readonly unknown[] | undefined, rawArgs: unknown): McpOutput {
-	const args = isJson(rawArgs) ? rawArgs : {};
-	const items = extractHistoricalMessages(activeBranch(branch), false);
-	if (typeof args.entryId === "string" && args.entryId.trim()) {
-		const target = args.entryId.trim();
-		const found = items.find(item => item.entryId === target);
-		if (!found) return { content: [{ type: "text", text: JSON.stringify({ error: `Entry not found: ${target}` }) }], isError: true };
-		const offset = Math.max(0, Math.floor(typeof args.textOffset === "number" && Number.isFinite(args.textOffset) ? args.textOffset : 0));
-		const maxChars = Math.min(16_000, Math.max(100, Math.floor(typeof args.maxCharsPerItem === "number" && Number.isFinite(args.maxCharsPerItem) ? args.maxCharsPerItem : 4_000)));
-		const slice = found.text.slice(offset, offset + maxChars);
-		const nextTextOffset = offset + slice.length < found.text.length ? offset + slice.length : null;
-		return {
-			content: [
-				{
-					type: "text",
-					text: JSON.stringify({
-						entryId: found.entryId,
-						position: found.position,
-						role: found.role,
-						kind: found.kind,
-						provider: found.provider,
-						model: found.model,
-						textOffset: offset,
-						nextTextOffset,
-						totalChars: found.text.length,
-						text: slice,
-					}),
-				},
-			],
-		};
-	}
-	const after = Math.max(0, Math.floor(typeof args.afterPosition === "number" && Number.isFinite(args.afterPosition) ? args.afterPosition : 0));
-	const limit = Math.min(50, Math.max(1, Math.floor(typeof args.limit === "number" && Number.isFinite(args.limit) ? args.limit : 20)));
-	const maxChars = Math.min(16_000, Math.max(100, Math.floor(typeof args.maxCharsPerItem === "number" && Number.isFinite(args.maxCharsPerItem) ? args.maxCharsPerItem : 4_000)));
-	const page = items.filter(item => item.position > after).slice(0, limit);
-	const entries = page.map(item => {
-		const truncated = item.text.length > maxChars;
-		return {
-			entryId: item.entryId,
-			position: item.position,
-			role: item.role,
-			kind: item.kind,
-			provider: item.provider,
-			model: item.model,
-			truncated,
-			text: truncated ? item.text.slice(0, maxChars) : item.text,
-		};
-	});
-	const nextPosition = page.length === limit && page[page.length - 1].position < items.length ? page[page.length - 1].position : null;
-	return { content: [{ type: "text", text: JSON.stringify({ totalItems: items.length, nextPosition, entries }) }] };
-}
-
 export async function hostTools(model: Model, tools: readonly Tool[] | undefined, options: Options): Promise<McpTool[]> {
 	const listed = (tools ?? []).flatMap(tool => {
 		if (!MCP_TOOLS.includes(tool.name)) return [];
@@ -1478,10 +1028,8 @@ class NativeHost {
 			const turn = turnInput(context.messages, typed.get(String(options.sessionId)));
 			const cwd = options.cwd ?? process.cwd();
 			if (this.#draining) await this.#setup(step, this.#draining);
-			const info = sessions.get(this.ompSession);
-			this.#reconcile(context.messages, info);
-			const hostMcp = await hostTools(model, context.tools, options);
-			const tools = info?.branch && !hostMcp.some(tool => tool.name === SESSION_HISTORY_TOOL.name) ? [...hostMcp, SESSION_HISTORY_TOOL] : hostMcp;
+			this.#reconcile(latestTurn(context.messages));
+			const tools = await hostTools(model, context.tools, options);
 			const toolsKey = JSON.stringify(tools);
 			if (this.#process?.cwd !== cwd || this.#process.toolsKey !== toolsKey) {
 				this.#stopProcess();
@@ -1497,23 +1045,7 @@ class NativeHost {
 			}
 			await this.#setup(step, this.#configure(model, options.reasoning));
 			step.controller.signal.throwIfAborted();
-			const branch = info?.branch?.();
-			const handoff = this.#session
-				? planHandoff({
-						ompSession: this.ompSession,
-						branch,
-						originals: turn.originals,
-						instance: this.instance,
-						nativeSessionId: this.#session.id,
-						nativeTurn: this.#session.turn,
-						prompt: turn.prompt,
-						nativeContextTokens: this.#contextTokens,
-						modelContextWindow: model.contextWindow,
-					})
-				: undefined;
-			const tailEntry = activeBranch(branch).at(-1);
-			step.lastSeenEntryId = isJson(tailEntry) && typeof tailEntry.id === "string" && tailEntry.id ? tailEntry.id : handoff?.throughEntryId;
-			this.#prompt(step, turn, handoff);
+			this.#prompt(step, turn);
 			await step.done.promise;
 		} catch (error) {
 			if (!step.prompt) this.#stopProcess();
@@ -1531,11 +1063,11 @@ class NativeHost {
 		this.#session = undefined;
 	}
 
-	#reconcile(messages: readonly Message[], info: SessionInfo | undefined): void {
-		const resumable = findResumableSession(info?.branch?.(), info?.entries?.(), messages, this.instance);
+	#reconcile(latest: AgyPayload | undefined): void {
+		const own = latest?.instance === this.instance ? latest : undefined;
 		const session = this.#session;
-		if (session && (resumable ? resumable.id === session.id && resumable.turn === session.turn : !session.turn)) return;
-		this.#session = resumable ? { id: resumable.id, turn: resumable.turn, open: false } : undefined;
+		if (session && (own ? own.sessionId === session.id && own.turn === session.turn : !latest && !session.turn)) return;
+		this.#session = own ? { id: own.sessionId, turn: own.turn, open: false } : undefined;
 	}
 
 	async #setup<T>(step: NativeStep, operation: Promise<T>): Promise<T> {
@@ -1633,12 +1165,6 @@ class NativeHost {
 
 	async #callTool(owner: NativeProcess, name: string, args: unknown): Promise<McpOutput> {
 		const step = this.#step;
-		if (name === SESSION_HISTORY_TOOL.name) {
-			if (this.#process !== owner || !step || step.controller.signal.aborted) {
-				return { content: [{ type: "text", text: "No omp turn is running; the tool did not run." }], isError: true };
-			}
-			return readSessionHistory(sessions.get(this.ompSession)?.branch?.(), args);
-		}
 		const { loadCursorExecHandlers: load, cursorOnToolResult: file } = step?.options ?? {};
 		if (this.#process !== owner || !step || !load || step.controller.signal.aborted) {
 			return { content: [{ type: "text", text: "No omp turn is running; the tool did not run." }], isError: true };
@@ -1708,28 +1234,23 @@ class NativeHost {
 		this.#mark(this.#session);
 	}
 
-	#mark(session: NativeSession, lastSeenEntryId?: string, handoff?: HandoffPlan): void {
+	#mark(session: NativeSession): void {
 		try {
-			const mark: SessionMark = { instance: this.instance, sessionId: session.id, turn: session.turn };
-			if (lastSeenEntryId) mark.lastSeenEntryId = lastSeenEntryId;
-			if (handoff) {
-				mark.handoff = {
-					strategy: handoff.strategy,
-					...(handoff.throughEntryId ? { throughEntryId: handoff.throughEntryId } : {}),
-					deliveredCount: handoff.deliveredCount,
-					omittedCount: handoff.omittedCount,
-				};
-			}
-			sessions.get(this.ompSession)?.mark?.(mark);
+			sessions.get(this.ompSession)?.mark?.({ instance: this.instance, sessionId: session.id, turn: session.turn });
 		} catch {}
 	}
 
 	#resumable(session: NativeSession): boolean {
 		const info = sessions.get(this.ompSession);
-		const branchMarks = sessionMarks(activeBranch(info?.branch?.()), this.instance).filter(mark => mark.turn > 0);
-		const latest = branchMarks.at(-1);
+		const marks = (entries: readonly unknown[] | undefined): SessionMark[] =>
+			(entries ?? []).flatMap(entry =>
+				isJson(entry) && entry.type === "custom" && entry.customType === SESSION_ENTRY && isJson(entry.data) && entry.data.instance === this.instance && typeof entry.data.sessionId === "string" && typeof entry.data.turn === "number"
+					? [entry.data as unknown as SessionMark]
+					: [],
+			);
+		const latest = marks(info?.branch?.()).at(-1);
 		if (latest?.sessionId !== session.id || latest.turn !== session.turn) return false;
-		return !sessionMarks(info?.entries?.(), this.instance).some(mark => mark.sessionId === session.id && mark.turn > session.turn);
+		return !marks(info?.entries?.()).some(mark => mark.sessionId === session.id && mark.turn > session.turn);
 	}
 
 	async #loadSession(session: NativeSession, cwd: string): Promise<boolean> {
@@ -1792,13 +1313,12 @@ class NativeHost {
 		}
 	}
 
-	#prompt(step: NativeStep, turn: Turn, handoff?: HandoffPlan): void {
+	#prompt(step: NativeStep, turn: Turn): void {
 		const session = this.#session;
 		const rpc = this.#process?.rpc;
 		if (!session || !rpc) throw new Error("Antigravity CLI session is unavailable");
-		assertVerbatim(turn.prompt, turn.originals);
-		const prompt = handoff ? applyHandoff(turn.prompt, handoff.text) : turn.prompt;
-		step.handoff = handoff;
+		const { prompt } = turn;
+		assertVerbatim(prompt, turn.originals);
 		this.#held = undefined;
 		step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });
 		step.prompt
@@ -1823,7 +1343,7 @@ class NativeHost {
 		this.#releaseHeld(step.writer);
 		step.writer.usage(this.#contextTokens, isJson(response.usage) ? response.usage : undefined);
 		session.turn++;
-		this.#mark(session, step.lastSeenEntryId, step.handoff);
+		this.#mark(session);
 		step.writer.finish(response.stopReason === "max_tokens" ? "length" : "stop", {
 			type: PAYLOAD,
 			sessionId: session.id,
@@ -2016,8 +1536,5 @@ export default function agy(pi: ExtensionAPI): void {
 	});
 	pi.on("session_start", (_event, ctx) => remember(pi, ctx));
 	pi.on("session_switch", (_event, ctx) => remember(pi, ctx));
-	pi.on("session_branch", (_event, ctx) => remember(pi, ctx));
-	pi.on("session_tree", (_event, ctx) => remember(pi, ctx));
-	pi.on("session_clear", (_event, ctx) => remember(pi, ctx));
 	pi.on("cache_warming_decision", (_event, ctx) => (ctx.model?.provider === PROVIDER ? { action: "stop" } : undefined));
 }
