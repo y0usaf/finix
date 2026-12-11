@@ -28,6 +28,7 @@ BUILDERS = ("function llmBlocks(", "export function turnInput(", "#prompt(step: 
 STRING_OPS = re.compile(r"""`|\.concat\(|\.join\(|\.replace(?:All)?\(|\.trim\w*\(|\.pad(?:Start|End)\(|\.repeat\(|\.unshift\(|\.splice\(|\+\s*["'`]|["'`]\s*\+|\btext\s*\+|\+\s*[\w.]*text\b|\.\.\.\s*\[""")
 LITERALS = {"text", "image", "string", "assistant", "user", "Antigravity CLI session is unavailable"}
 SEND = 'step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });'
+HANDOFF_APPLY = "const prompt = handoff ? applyHandoff(turn.prompt, handoff.text) : turn.prompt;"
 ONE_ACCOUNT = ["agy2"]
 CU_BOTS = ["CU-Bot", "CU-Security-Bot"]
 
@@ -56,14 +57,14 @@ def verbatim_problems(text):
             literal = next((lit for lit in re.findall(r'"([^"\\]*)"', line) if lit not in LITERALS), None)
             if STRING_OPS.search(line) or literal is not None and line.strip() != SEND:
                 hits.append(f"{EXT}: builds strings around agy's prompt content in {start.split('(')[0]}: {line.strip()[:120]}")
-            if start.startswith("#prompt") and re.search(r"\bprompt\s*=(?!=)", line) and line.strip() not in ("const { prompt } = turn;", SEND):
+            if start.startswith("#prompt") and re.search(r"\bprompt\s*=(?!=)", line) and line.strip() not in ("const { prompt } = turn;", HANDOFF_APPLY, SEND):
                 hits.append(f"{EXT}: rewrites the prompt in #prompt: {line.strip()[:120]}")
     sends = [line.strip() for line in text.splitlines() if 'request("session/prompt"' in line or "request('session/prompt'" in line]
     if sends != [SEND]:
         hits.append(f"{EXT}: session/prompt must be sent exactly once as `{SEND}`, found {sends}")
     body = block(text, BUILDERS[2]) or ""
-    if "assertVerbatim(prompt, turn.originals);" not in body or body.find("assertVerbatim(prompt, turn.originals);") > body.find(SEND):
-        hits.append(f"{EXT}: #prompt must call assertVerbatim(prompt, turn.originals) before sending session/prompt")
+    if "assertVerbatim(turn.prompt, turn.originals);" not in body or body.find("assertVerbatim(turn.prompt, turn.originals);") > body.find(SEND):
+        hits.append(f"{EXT}: #prompt must call assertVerbatim(turn.prompt, turn.originals) before sending session/prompt")
     return hits
 
 
@@ -632,7 +633,7 @@ def ts_guard(ext):
     shutil.copy(ext, f"{work}/extension.ts")
     open(f"{work}/t.ts", "w").write("""
 import { Database } from "bun:sqlite";
-import { FINAL_NOTICE, RETRY_NOTICE, agySteps, askPermission, assertStockAcp, assertVerbatim, gate, hostTools, mcpServers, noticeError, recordTurn, turnInput } from "./extension.ts";
+import { FINAL_NOTICE, RETRY_NOTICE, agySteps, applyHandoff, askPermission, assertStockAcp, assertVerbatim, extractHistoricalMessages, findResumableSession, gate, hostTools, mcpServers, noticeError, planHandoff, readSessionHistory, recordTurn, selectHistory, turnInput } from "./extension.ts";
 process.env.PI_AGY_MCP_RELAY = "/nix/store/relay";
 const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["clean session/new", "session/new", { cwd: "/w", mcpServers: [] }, true],
@@ -778,6 +779,72 @@ for (const [label, env] of [["bot session", { OMP_BOT_NAME: "Lloyd" }], ["subage
   delete process.env.OMP_BOT_NAME;
   if (!error) failed++;
   console.log(`${error ? "ok  " : "FAIL"} extension ${label}: ${error || "allowed"}`);
+}
+{
+  const branch = [
+    { type: "message", id: "e1", timestamp: "2026-12-11T18:00:00Z", message: { role: "user", content: "initial goal: refactor parser", timestamp: 1 } },
+    { type: "message", id: "e2", timestamp: "2026-12-11T18:00:01Z", message: { role: "assistant", provider: "anthropic", model: "claude-opus-5-5", stopReason: "stop", content: [{ type: "text", text: "refactored parser.ts" }], timestamp: 2 } },
+    { type: "message", id: "e3", timestamp: "2026-12-11T18:00:02Z", message: { role: "user", content: "now add tests", timestamp: 3 } },
+  ];
+  const full = planHandoff({ ompSession: "omp-1", branch, originals: [branch[2].message], instance: "agy2", nativeSessionId: "s1", nativeTurn: 0, prompt: [{ type: "text", text: "now add tests" }], nativeContextTokens: 0 });
+  const applied = applyHandoff([{ type: "text", text: "now add tests" }], full?.text ?? "");
+  const fullOk = full?.strategy === "full_thread_summary" && full.deliveredCount === 2 && full.omittedCount === 0 && String(applied[0]?.text).includes("refactored parser.ts") && String(applied[0]?.text).endsWith("\\n\\nUser message:\\nnow add tests");
+  if (!fullOk) failed++;
+  console.log(`${fullOk ? "ok  " : "FAIL"} extension full handoff on non-agy -> agy: strategy=${full?.strategy} delivered=${full?.deliveredCount}`);
+
+  const withAgy = [
+    ...branch,
+    { type: "custom", id: "e4", customType: "agy-session", data: { instance: "agy2", sessionId: "s1", turn: 1, lastSeenEntryId: "e3" } },
+    { type: "message", id: "e5", timestamp: "2026-12-11T18:00:03Z", message: { role: "assistant", provider: "agy", model: "gemini-4-neon", stopReason: "stop", providerPayload: { type: "antigravityAgent", sessionId: "s1", turn: 1, instance: "agy2" }, content: [{ type: "toolCall", id: "agy_call_1", name: "board_read", arguments: { id: "42" } }, { type: "text", text: "added tests" }], timestamp: 4 } },
+    { type: "message", id: "e5t", timestamp: "2026-12-11T18:00:03Z", message: { role: "toolResult", toolCallId: "agy_call_1", toolName: "board_read", content: [{ type: "text", text: "post 42" }], isError: false, timestamp: 4 } },
+    { type: "message", id: "e6", timestamp: "2026-12-11T18:00:04Z", message: { role: "user", content: "next turn on agy", timestamp: 5 } },
+  ];
+  const noDup = planHandoff({ ompSession: "omp-1", branch: withAgy, originals: [withAgy[6].message], instance: "agy2", nativeSessionId: "s1", nativeTurn: 1, prompt: [{ type: "text", text: "next turn on agy" }], nativeContextTokens: 0 });
+  const samePrompt = applyHandoff([{ type: "text", text: "next turn on agy" }], noDup?.text ?? "");
+  const noDupOk = noDup === undefined && JSON.stringify(samePrompt) === JSON.stringify([{ type: "text", text: "next turn on agy" }]);
+  if (!noDupOk) failed++;
+  console.log(`${noDupOk ? "ok  " : "FAIL"} extension no duplicate handoff on consecutive agy turns`);
+
+  const withFallback = [
+    ...withAgy.slice(0, 6),
+    { type: "message", id: "e6", timestamp: "2026-12-11T18:00:04Z", message: { role: "user", content: "fallback turn on opus", timestamp: 5 } },
+    { type: "message", id: "e7", timestamp: "2026-12-11T18:00:05Z", message: { role: "assistant", provider: "anthropic", model: "claude-opus-5-5", stopReason: "stop", content: [{ type: "text", text: "opus fixed edge case" }], timestamp: 6 } },
+    { type: "message", id: "e8", timestamp: "2026-12-11T18:00:06Z", message: { role: "user", content: "back on agy", timestamp: 7 } },
+  ];
+  const delta = planHandoff({ ompSession: "omp-1", branch: withFallback, originals: [withFallback[8].message], instance: "agy2", nativeSessionId: "s1", nativeTurn: 1, prompt: [{ type: "text", text: "back on agy" }], nativeContextTokens: 0 });
+  const deltaOk = delta?.strategy === "delta_since_target_last_seen" && delta.deliveredCount === 2 && delta.text.includes("opus fixed edge case") && !delta.text.includes("refactored parser.ts");
+  if (!deltaOk) failed++;
+  console.log(`${deltaOk ? "ok  " : "FAIL"} extension delta handoff after fallback excludes already-seen turns: strategy=${delta?.strategy} delivered=${delta?.deliveredCount}`);
+
+  const orphanedZero = [
+    ...withAgy.slice(0, 6),
+    { type: "custom", id: "e9", customType: "agy-session", data: { instance: "agy2", sessionId: "s-orphan", turn: 0 } },
+  ];
+  const resumed = findResumableSession(orphanedZero, orphanedZero, [], "agy2");
+  const resumeOk = resumed?.id === "s1" && resumed?.turn === 1;
+  if (!resumeOk) failed++;
+  console.log(`${resumeOk ? "ok  " : "FAIL"} extension ignores orphaned turn:0 mark when resuming: ${JSON.stringify(resumed)}`);
+
+  const afterReset = [...withFallback.slice(0, 8), { type: "reset_boundary", id: "rb1" }, { type: "message", id: "e10", timestamp: "2026-12-11T18:01:00Z", message: { role: "user", content: "fresh after clear", timestamp: 10 } }];
+  const clearedHandoff = planHandoff({ ompSession: "omp-1", branch: afterReset, originals: [afterReset[9].message], instance: "agy2", nativeSessionId: "s2", nativeTurn: 0, prompt: [{ type: "text", text: "fresh after clear" }], nativeContextTokens: 0 });
+  const clearedResume = findResumableSession(afterReset, afterReset, [], "agy2");
+  const clearOk = clearedHandoff === undefined && clearedResume === undefined;
+  if (!clearOk) failed++;
+  console.log(`${clearOk ? "ok  " : "FAIL"} extension reset_boundary clears both handoff and resumable session`);
+
+  const bigBranch = Array.from({ length: 12 }, (_, idx) => ({
+    type: "message",
+    id: `b${idx}`,
+    timestamp: `2026-12-11T18:00:${String(idx).padStart(2, "0")}Z`,
+    message: { role: idx % 2 === 0 ? "user" : "assistant", provider: "anthropic", model: "claude-opus-5-5", stopReason: "stop", content: idx % 2 === 0 ? `question ${idx} ${"x".repeat(400)}` : [{ type: "text", text: `answer ${idx} ${"y".repeat(400)}` }], timestamp: idx + 1 },
+  }));
+  const hist = extractHistoricalMessages(bigBranch);
+  const budgeted = selectHistory({ messages: hist, coverage: "Provider context handoff.", budget: 2500 });
+  const page = JSON.parse(readSessionHistory(bigBranch, { afterPosition: 0, limit: 3, maxCharsPerItem: 120 }).content[0].text);
+  const item = JSON.parse(readSessionHistory(bigBranch, { entryId: "b1", textOffset: 10, maxCharsPerItem: 100 }).content[0].text);
+  const budgetOk = budgeted.omittedItems > 0 && budgeted.messages.some(m => m.entryId === "b0") && budgeted.messages.some(m => m.entryId === "b11") && page.entries.length === 3 && page.nextPosition === 3 && item.entryId === "b1" && item.nextTextOffset === 110;
+  if (!budgetOk) failed++;
+  console.log(`${budgetOk ? "ok  " : "FAIL"} extension handoff budget preserves first/last and session_history paginates omitted items: omitted=${budgeted.omittedItems}`);
 }
 process.exit(failed ? 1 : 0);
 """)

@@ -6,7 +6,7 @@
 }: let
   inherit (pkgs) lib;
   version = "1.5.27";
-  mcpTools = ["zoom" "board_read" "board_post" "board_claim" "board_release"];
+  mcpTools = ["zoom" "board_read" "board_post" "board_claim" "board_release" "session_history"];
   relay = pkgs.runCommand "agy-omp-mcp" {} ''
     substitute ${./agy/mcp-relay.py} $out \
       --subst-var-by python ${pkgs.python3}/bin/python3 \

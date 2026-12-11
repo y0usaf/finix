@@ -216,7 +216,7 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params)).toEqual([{ sessionId: "fake-agy2-smoketest", prompt: [{ type: "text", text: "hello agy" }] }]);
 			expect(entries().some(entry => entry.ev === "line" && entry.line.includes(identity.slice(0, 40)))).toBe(false);
 			const mcp = entries().filter(entry => entry.ev === "mcp");
-			expect(mcp).toEqual([{ login: A, ev: "mcp", tools: ["board_read"], result: "post 42: Lloyd asks Wren for the next story beat", refused: "Unknown tool" }]);
+			expect(mcp).toEqual([{ login: A, ev: "mcp", tools: ["board_read", "session_history"], result: "post 42: Lloyd asks Wren for the next story beat", refused: "Unknown tool" }]);
 			expect(probe.board).toBe(1);
 			expect(probe.runs).toBe(0);
 			expect(JSON.stringify(assistant)).toContain("done: post 42");
@@ -279,11 +279,15 @@ describe("finix agy extension behind agy-guard", () => {
 			await session.waitForIdle();
 			const mentioned = session.agent.state.messages.findLast(message => message.role === "assistant");
 			console.log("agy smoke: after the board mention,", session.model?.provider, JSON.stringify(session.agent.state.messages.slice(-4).map(m => [m.role, (m as { provider?: string }).provider, (m as { stopReason?: string }).stopReason, (m as { errorMessage?: string }).errorMessage])));
-			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
-				[{ type: "text", text: "hello agy" }],
-				[{ type: "text", text: "second user turn" }],
-				[{ type: "text", text: stub }],
-			]);
+			const promptsAfterMention = sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt);
+			expect(promptsAfterMention[0]).toEqual([{ type: "text", text: "hello agy" }]);
+			expect(promptsAfterMention[1]).toEqual([{ type: "text", text: "second user turn" }]);
+			expect(promptsAfterMention[2]).toHaveLength(1);
+			expect(promptsAfterMention[2][0].text).toContain("Provider context handoff (delta_since_target_last_seen)");
+			expect(promptsAfterMention[2][0].text).toContain("Helper finished.");
+			expect(promptsAfterMention[2][0].text).toContain("opus answered");
+			expect(promptsAfterMention[2][0].text).not.toContain("hello agy");
+			expect(promptsAfterMention[2][0].text.endsWith(`\n\nUser message:\n${stub}`)).toBe(true);
 			expect(mentioned?.role === "assistant" && `${mentioned.provider}/${mentioned.model}`).toBe("agy/gemini-4-neon");
 			expect(JSON.stringify(mentioned)).toContain("board answered");
 
@@ -311,15 +315,17 @@ describe("finix agy extension behind agy-guard", () => {
 			console.log(`agy smoke: agy ran its own run_command, wrote ${JSON.stringify(fs.readFileSync(shim, "utf8"))}, then crashed; the turn ended on agy`);
 			await session.sendUserMessage("sixth turn");
 			const last = session.agent.state.messages.findLast(message => message.role === "assistant");
-			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
-				[{ type: "text", text: "hello agy" }],
-				[{ type: "text", text: "second user turn" }],
-				[{ type: "text", text: stub }],
-				[{ type: "text", text: "third turn" }],
-				[{ type: "text", text: "fourth turn" }],
-				[{ type: "text", text: "fifth turn" }],
-				[{ type: "text", text: "sixth turn" }],
-			]);
+			const allPrompts = sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt);
+			expect(allPrompts).toHaveLength(7);
+			expect(allPrompts[0]).toEqual([{ type: "text", text: "hello agy" }]);
+			expect(allPrompts[1]).toEqual([{ type: "text", text: "second user turn" }]);
+			expect(allPrompts[2][0].text.endsWith(`\n\nUser message:\n${stub}`)).toBe(true);
+			expect(allPrompts[3]).toEqual([{ type: "text", text: "third turn" }]);
+			expect(allPrompts[4][0].text).toContain("Provider context handoff (delta_since_target_last_seen)");
+			expect(allPrompts[4][0].text).toContain("third turn");
+			expect(allPrompts[4][0].text.endsWith("\n\nUser message:\nfourth turn")).toBe(true);
+			expect(allPrompts[5][0].text.endsWith("\n\nUser message:\nfifth turn")).toBe(true);
+			expect(allPrompts[6][0].text.endsWith("\n\nUser message:\nsixth turn")).toBe(true);
 			expect(sent(A, "session/new")).toHaveLength(1);
 			expect(sent(A, "session/load").map(entry => JSON.parse(entry.line).params.sessionId)).toEqual(["fake-agy2-smoketest", "fake-agy2-smoketest", "fake-agy2-smoketest"]);
 			expect(entries().filter(entry => entry.ev === "loaded").map(entry => entry.replayed)).toEqual([3, 3, 3]);
@@ -601,18 +607,28 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(spawns()).toHaveLength(4);
 			expect(sent("session/load").map(params => params.sessionId)).toEqual(["fake-agy2-smoketest"]);
 			expect(sent("session/new")).toHaveLength(2);
-			expect(restarted).toBe("[agy's context restarted: Antigravity could not resume its earlier conversation, so this turn starts a fresh one.]\n\nrecall: and the dog?");
-			expect(sent("session/prompt").at(-1)).toEqual({ sessionId: "fake-agy2-smoketest-2", prompt: [{ type: "text", text: "and the dog?" }] });
+			expect(restarted).toContain("[agy's context restarted: Antigravity could not resume its earlier conversation, so this turn starts a fresh one.]\n\nrecall: Provider context handoff (full_thread_summary)");
+			expect(restarted).toContain("the cat is called Rudo");
+			expect(restarted).toContain("what is the cat called?");
+			expect(restarted).toContain("\n\nUser message:\nand the dog?");
+			const restartPrompt = sent("session/prompt").at(-1);
+			expect(restartPrompt.sessionId).toBe("fake-agy2-smoketest-2");
+			expect(restartPrompt.prompt).toHaveLength(1);
+			expect(restartPrompt.prompt[0].text).toContain("Provider context handoff (full_thread_summary)");
+			expect(restartPrompt.prompt[0].text.endsWith("\n\nUser message:\nand the dog?")).toBe(true);
 			const marks = session.sessionManager
 				.getEntries()
 				.filter(entry => entry.type === "custom" && entry.customType === "agy-session")
-				.map(entry => (entry as { data: unknown }).data);
+				.map(entry => {
+					const data = (entry as { data: { instance: string; sessionId: string; turn: number; handoff?: { strategy: string } } }).data;
+					return { instance: data.instance, sessionId: data.sessionId, turn: data.turn, ...(data.handoff ? { strategy: data.handoff.strategy } : {}) };
+				});
 			expect(marks).toEqual([
 				{ instance: "agy2", sessionId: "fake-agy2-smoketest", turn: 0 },
 				{ instance: "agy2", sessionId: "fake-agy2-smoketest", turn: 1 },
 				{ instance: "agy2", sessionId: "fake-agy2-smoketest", turn: 2 },
 				{ instance: "agy2", sessionId: "fake-agy2-smoketest-2", turn: 0 },
-				{ instance: "agy2", sessionId: "fake-agy2-smoketest-2", turn: 1 },
+				{ instance: "agy2", sessionId: "fake-agy2-smoketest-2", turn: 1, strategy: "full_thread_summary" },
 			]);
 			expect(JSON.stringify(session.agent.state.messages.filter(message => message.role !== "assistant"))).not.toContain("agy-session");
 		} finally {
@@ -1109,6 +1125,186 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
 			console.log("agy smoke: y0usaf's interactive session went agy2 -> Opus -> agy2 in agy2-y0usaf, never agy1, never with --dangerously-skip-permissions");
 		} finally {
+			router.stop();
+			anthropic.stop(true);
+		}
+	}, 90000);
+
+	it("hands off non-agy -> agy with budgeted history and session_history MCP read, delivers fallback deltas once, and resumes agy across OMP restarts", async () => {
+		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
+		const router = accountRouter(root);
+		let opusTurn = 0;
+		const anthropic = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch: () => {
+				const n = ++opusTurn;
+				const reply = n === 2 ? `opus-secret-middle-${"m".repeat(700)}` : `opus-reply-${n}`;
+				return new Response(
+					[
+						{ type: "message_start", message: { id: `msg_h_${n}`, type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+						{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+						{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: reply } },
+						{ type: "content_block_stop", index: 0 },
+						{ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } },
+						{ type: "message_stop" },
+					]
+						.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+						.join(""),
+					{ headers: { "content-type": "text/event-stream" } },
+				);
+			},
+		});
+		const sessionDir = path.join(tempDir, "persisted-sessions");
+		fs.mkdirSync(sessionDir, { recursive: true });
+		fs.writeFileSync(path.join(tempDir, "models.yml"), `providers:\n  anthropic:\n    baseUrl: http://127.0.0.1:${anthropic.port}\n    apiKey: sk-ant-oat01-smoke\n`);
+		fs.writeFileSync(path.join(process.env.HOME!, "fake-agy.recall"), "");
+		fs.writeFileSync(path.join(process.env.HOME!, "fake-agy.history-tool"), JSON.stringify({ afterPosition: 0, limit: 10, maxCharsPerItem: 2000 }));
+		Object.assign(process.env, {
+			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
+			AUTH_ROUTER_SOCKET: router.socketPath,
+			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
+			PI_AGY_BOT: "SmokeTest",
+			OMP_BOT_NAME: "SmokeTest",
+			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
+			OMP_AGY_HANDOFF_TOKEN_CAP: "1500",
+		});
+		const log = path.join(process.env.HOME!, "fake-agy.log");
+		fs.rmSync(log, { force: true });
+		const logEntries = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) : []);
+		const sentPrompts = () => logEntries().filter(entry => entry.ev === "line" && JSON.parse(entry.line).method === "session/prompt").map(entry => JSON.parse(entry.line).params);
+		const sentMethod = (method: string) => logEntries().filter(entry => entry.ev === "line" && JSON.parse(entry.line).method === method).map(entry => JSON.parse(entry.line).params);
+
+		const openSession = async (sessionManager: SessionManager, modelPattern: string) => {
+			const authStorage = createInMemoryAuthStorage();
+			authStorages.push(authStorage);
+			const created = await createAgentSession({
+				cwd: tempDir,
+				agentDir: tempDir,
+				authStorage,
+				modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
+				settings: Settings.isolated({
+					modelRoles: { default: modelPattern },
+					retry: { fallbackChains: { default: ["anthropic/claude-opus-5-5"], "agy/gemini-4-neon": ["anthropic/claude-opus-5-5"] }, fallbackOn: "usage-limit" },
+				}),
+				sessionManager,
+				disableExtensionDiscovery: true,
+				additionalExtensionPaths: [process.env.FINIX_OMP_AGY_EXT!, process.env.FINIX_OMP_TOOLS_EXT!],
+				modelPattern,
+				contextFiles: [],
+				promptTemplates: [],
+				slashCommands: [],
+				enableMCP: false,
+				enableLsp: false,
+				skipPythonPreflight: true,
+				rules: [],
+				preloadedCustomToolPaths: [],
+				toolNames: ["read", "eval", "board_read"],
+				hasUI: false,
+			});
+			sessions.push(created.session);
+			expect(created.extensionsResult.errors).toEqual([]);
+			await initializeExtensions(created.session, { reportSendError: () => {}, reportRuntimeError: () => {} });
+			return created.session;
+		};
+
+		try {
+			const sm1 = SessionManager.create(tempDir, sessionDir);
+			const s1 = await openSession(sm1, "anthropic/claude-opus-5-5");
+			await s1.sendUserMessage("first opus question about alpha");
+			await s1.sendUserMessage(`middle opus question ${"q".repeat(700)}`);
+			await s1.sendUserMessage("latest opus question about omega");
+			const sessionFile = sm1.getSessionFile()!;
+			expect(fs.existsSync(sessionFile)).toBe(true);
+
+			const agyModel = s1.modelRegistry.find("agy", "gemini-4-neon")!;
+			expect(agyModel).toBeDefined();
+			await s1.setModel(agyModel);
+			await s1.sendUserMessage("switch to neon now");
+
+			const prompts1 = sentPrompts();
+			expect(prompts1).toHaveLength(1);
+			expect(prompts1[0].prompt[0].text).toContain("Provider context handoff (full_thread_summary)");
+			expect(prompts1[0].prompt[0].text).toContain("first opus question about alpha");
+			expect(prompts1[0].prompt[0].text).toContain("latest opus question about omega");
+			expect(prompts1[0].prompt[0].text).toContain("session_history(");
+			expect(prompts1[0].prompt[0].text).toMatch(/omitted [1-9]\d* items/);
+			expect(prompts1[0].prompt[0].text.endsWith("\n\nUser message:\nswitch to neon now")).toBe(true);
+
+			const fetched = logEntries().filter(entry => entry.ev === "history-tool");
+			expect(fetched).toHaveLength(1);
+			expect(fetched[0].tools).toContain("session_history");
+			const parsedHistory = JSON.parse(fetched[0].result);
+			expect(parsedHistory.entries.some((entry: { text: string }) => entry.text.includes("opus-secret-middle-"))).toBe(true);
+			fs.rmSync(path.join(process.env.HOME!, "fake-agy.history-tool"), { force: true });
+
+			await s1.sendUserMessage("follow up on neon");
+			const prompts2 = sentPrompts();
+			expect(prompts2).toHaveLength(2);
+			expect(prompts2[1].prompt).toEqual([{ type: "text", text: "follow up on neon" }]);
+
+			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 15 * 60_000, disabled: false });
+			await s1.sendUserMessage("missed fallback turn one");
+			expect(s1.agent.state.messages.findLast(m => m.role === "assistant")).toMatchObject({ provider: "anthropic" });
+			await s1.sendUserMessage("missed fallback turn two");
+			expect(s1.agent.state.messages.findLast(m => m.role === "assistant")).toMatchObject({ provider: "anthropic" });
+			router.holds.clear();
+
+			await s1.sendUserMessage("back on neon after fallback");
+			const prompts3 = sentPrompts();
+			expect(prompts3).toHaveLength(3);
+			expect(sentMethod("session/new")).toHaveLength(1);
+			expect(prompts3[2].sessionId).toBe(prompts1[0].sessionId);
+			expect(prompts3[2].prompt[0].text).toContain("Provider context handoff (delta_since_target_last_seen)");
+			expect(prompts3[2].prompt[0].text).toContain("missed fallback turn one");
+			expect(prompts3[2].prompt[0].text).toContain("missed fallback turn two");
+			expect(prompts3[2].prompt[0].text).not.toContain("first opus question about alpha");
+			expect(prompts3[2].prompt[0].text).not.toContain("follow up on neon");
+			expect(prompts3[2].prompt[0].text.endsWith("\n\nUser message:\nback on neon after fallback")).toBe(true);
+
+			await s1.sendUserMessage("steady state neon turn");
+			expect(sentPrompts()[3].prompt).toEqual([{ type: "text", text: "steady state neon turn" }]);
+
+			await s1.dispose();
+			await Bun.sleep(200);
+
+			const sm2 = await SessionManager.open(sessionFile, sessionDir);
+			const s2 = await openSession(sm2, "agy/gemini-4-neon");
+			await s2.sendUserMessage("resumed after full omp restart");
+			const promptsAfterRestart = sentPrompts();
+			expect(promptsAfterRestart).toHaveLength(5);
+			expect(sentMethod("session/new")).toHaveLength(1);
+			expect(sentMethod("session/load").map(params => params.sessionId)).toEqual([prompts1[0].sessionId]);
+			expect(promptsAfterRestart[4].prompt).toEqual([{ type: "text", text: "resumed after full omp restart" }]);
+			const restartAnswer = s2.agent.state.messages.findLast(m => m.role === "assistant");
+			expect(JSON.stringify(restartAnswer)).toContain("steady state neon turn");
+			expect(JSON.stringify(restartAnswer)).toContain("resumed after full omp restart");
+
+			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 15 * 60_000, disabled: false });
+			await s2.sendUserMessage("pre-restart fallback turn");
+			expect(s2.agent.state.messages.findLast(m => m.role === "assistant")).toMatchObject({ provider: "anthropic" });
+			router.holds.clear();
+			await s2.dispose();
+			await Bun.sleep(200);
+
+			const sm3 = await SessionManager.open(sessionFile, sessionDir);
+			const s3 = await openSession(sm3, "agy/gemini-4-neon");
+			await s3.sendUserMessage("after restart and fallback");
+			const promptsAfterRestartDelta = sentPrompts();
+			expect(promptsAfterRestartDelta).toHaveLength(6);
+			expect(sentMethod("session/new")).toHaveLength(1);
+			expect(sentMethod("session/load").map(params => params.sessionId)).toEqual([prompts1[0].sessionId, prompts1[0].sessionId]);
+			expect(promptsAfterRestartDelta[5].prompt[0].text).toContain("Provider context handoff (delta_since_target_last_seen)");
+			expect(promptsAfterRestartDelta[5].prompt[0].text).toContain("pre-restart fallback turn");
+			expect(promptsAfterRestartDelta[5].prompt[0].text).not.toContain("steady state neon turn");
+			expect(promptsAfterRestartDelta[5].prompt[0].text.endsWith("\n\nUser message:\nafter restart and fallback")).toBe(true);
+			console.log("agy smoke: non-agy -> agy full handoff + session_history MCP read, agy -> Opus -> agy delta once, full OMP restart session/load, and restart-after-fallback session/load + delta all passed");
+		} finally {
+			delete process.env.OMP_AGY_HANDOFF_TOKEN_CAP;
+			fs.rmSync(path.join(process.env.HOME!, "fake-agy.recall"), { force: true });
+			fs.rmSync(path.join(process.env.HOME!, "fake-agy.history-tool"), { force: true });
 			router.stop();
 			anthropic.stop(true);
 		}
