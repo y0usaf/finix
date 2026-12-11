@@ -595,7 +595,7 @@ def runtime(agy, relay, identity, accounts, peer, third):
     case("a newer agyb login replaces a bot dir's older copy", 0, account="agyb-peer", args=skip, plant=lambda h, g, w: (login(f"{g}/{token}", "R-agyb", access="stale", mtime=1600000000), account_login("agyb")), after=copied)
     case("--dangerously-skip-permissions on a dir only named like a second bot's dir", 77, plant=lambda h, g, w: stock(f"{w}/agyb-peer"), args=["acp", "--gemini-dir", "WORKDIR/agyb-peer", "--disable-telemetry", "--dangerously-skip-permissions"])
     case("the interactive sessions' own dir on agyb, without a GEMINI.md", 0, account="agyb-y0usaf")
-    case("the interactive sessions' dir with --dangerously-skip-permissions", 77, account="agyb-y0usaf", args=skip)
+    case("the interactive sessions' dir with --dangerously-skip-permissions", 0, account="agyb-y0usaf", args=skip)
     case("a GEMINI.md in the interactive sessions' dir", 77, account="agyb-y0usaf", plant=lambda h, g, w: os.symlink(identity, f"{g}/GEMINI.md"))
     case("a bot running in the interactive sessions' dir", 77, account="agyb-y0usaf", env_extra={"PI_AGY_BOT": "GuardTest"})
     case("the interactive sessions' agya dir started for agyb", 77, account="agya-y0usaf", env_extra={"AGY_LOGIN": "agyb"})
@@ -632,7 +632,7 @@ def ts_guard(ext):
     shutil.copy(ext, f"{work}/extension.ts")
     open(f"{work}/t.ts", "w").write("""
 import { Database } from "bun:sqlite";
-import { FINAL_NOTICE, RETRY_NOTICE, agySteps, askPermission, assertStockAcp, assertVerbatim, gate, hostTools, mcpServers, noticeError, recordTurn, turnInput } from "./extension.ts";
+import { FINAL_NOTICE, RETRY_NOTICE, agySteps, askPermission, assertStockAcp, assertVerbatim, gate, hostTools, mcpServers, noticeError, recordTurn, shouldSkipPermissions, turnInput } from "./extension.ts";
 process.env.PI_AGY_MCP_RELAY = "/nix/store/relay";
 const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["clean session/new", "session/new", { cwd: "/w", mcpServers: [] }, true],
@@ -778,6 +778,18 @@ for (const [label, env] of [["bot session", { OMP_BOT_NAME: "Lloyd" }], ["subage
   delete process.env.OMP_BOT_NAME;
   if (!error) failed++;
   console.log(`${error ? "ok  " : "FAIL"} extension ${label}: ${error || "allowed"}`);
+}
+for (const [label, env, info, want] of [
+  ["interactive normal mode skips permissions", {}, { planActive: () => false }, true],
+  ["interactive plan mode keeps permission prompts", {}, { planActive: () => true }, false],
+  ["bot always skips permissions", { OMP_BOT_NAME: "Lloyd" }, { planActive: () => true }, true],
+] as const) {
+  Object.assign(process.env, env);
+  const got = shouldSkipPermissions(info);
+  delete process.env.OMP_BOT_NAME;
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} extension ${label}: ${got}`);
 }
 process.exit(failed ? 1 : 0);
 """)

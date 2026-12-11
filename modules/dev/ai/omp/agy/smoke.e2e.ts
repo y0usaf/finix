@@ -1079,7 +1079,7 @@ describe("finix agy extension behind agy-guard", () => {
 		}
 	}, 90000);
 
-	it("keeps y0usaf's own interactive sessions on agy2 in their own dir without --dangerously-skip-permissions, on Opus while agy2 is usage-limited, never agy1", async () => {
+	it("keeps y0usaf's own interactive sessions on agy2 in their own dir matching OMP permissions (skip-permissions normally, prompted in plan mode), on Opus while agy2 is usage-limited, never agy1", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
@@ -1102,12 +1102,18 @@ describe("finix agy extension behind agy-guard", () => {
 			expect((await own.turn("agy2 limited")).by).toBe("anthropic/claude-opus-5-5");
 			router.holds.clear();
 			expect((await own.turn("cleared")).said).toContain("agy2-y0usaf answered");
+			own.session.sessionManager.appendModeChange("plan");
+			expect((await own.turn("in plan mode")).said).toContain("agy2-y0usaf answered");
+			own.session.sessionManager.appendModeChange("none");
+			expect((await own.turn("out of plan mode")).said).toContain("agy2-y0usaf answered");
 			const spawns = fakeLog().filter(entry => entry.ev === "spawn");
-			expect(spawns.map(entry => entry.login)).toEqual(["agy2-y0usaf"]);
-			for (const spawn of spawns) expect(spawn.argv).not.toContain("--dangerously-skip-permissions");
+			expect(spawns.map(entry => entry.login)).toEqual(["agy2-y0usaf", "agy2-y0usaf", "agy2-y0usaf"]);
+			expect(spawns[0].argv).toContain("--dangerously-skip-permissions");
+			expect(spawns[1].argv).not.toContain("--dangerously-skip-permissions");
+			expect(spawns[2].argv).toContain("--dangerously-skip-permissions");
 			expect(spawns[0].token).toBe(loginToken("agy2"));
 			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
-			console.log("agy smoke: y0usaf's interactive session went agy2 -> Opus -> agy2 in agy2-y0usaf, never agy1, never with --dangerously-skip-permissions");
+			console.log("agy smoke: y0usaf's interactive session went agy2 -> Opus -> agy2 in agy2-y0usaf with --dangerously-skip-permissions matching OMP normal/plan mode, never agy1");
 		} finally {
 			router.stop();
 			anthropic.stop(true);

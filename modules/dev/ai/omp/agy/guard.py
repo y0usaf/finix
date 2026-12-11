@@ -574,8 +574,8 @@ def main():
         refuse(f"{REAL} sha256 {digest} is not the build-time {SHA256}")
     ACCOUNTS.update(account_dirs())
     want = bot_of(gemini_dir)
-    if "--dangerously-skip-permissions" in argv and not (want and want["bot"]):
-        refuse("--dangerously-skip-permissions is only for a bot's own agy dir")
+    if "--dangerously-skip-permissions" in argv and not want:
+        refuse("--dangerously-skip-permissions is only for a configured agy dir")
     if want and (os.environ.get("PI_AGY_BOT") or not want["bot"]) and os.environ.get("PI_AGY_BOT", "") != want["bot"]:
         refuse(f"{gemini_dir} is {want['bot'] + chr(39) + 's' if want['bot'] else 'the interactive sessions' + chr(39)} agy dir, not {os.environ.get('PI_AGY_BOT') or 'an interactive session'}'s")
     if want and os.environ.get("AGY_LOGIN") and os.environ["AGY_LOGIN"] != want["account"]:

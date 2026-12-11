@@ -89,6 +89,7 @@ interface SessionInfo {
 	ui?: ExtensionContext["ui"];
 	entries?: () => readonly unknown[];
 	branch?: () => readonly unknown[];
+	planActive?: () => boolean;
 	mark?: (data: SessionMark) => void;
 }
 interface SessionMark {
@@ -860,6 +861,7 @@ interface NativeProcess {
 	close(): void;
 	cwd: string;
 	toolsKey: string;
+	skipPermissions: boolean;
 	socket: string;
 	canLoad: boolean;
 	loading: boolean;
@@ -996,6 +998,11 @@ export async function hostTools(model: Model, tools: readonly Tool[] | undefined
 	return listed.filter(tool => kept.has(tool.name));
 }
 
+export function shouldSkipPermissions(info: Pick<SessionInfo, "planActive"> | undefined): boolean {
+	if (bot()) return true;
+	return info?.planActive?.() !== true;
+}
+
 class NativeHost {
 	#process: NativeProcess | undefined;
 	#session: NativeSession | undefined;
@@ -1031,15 +1038,16 @@ class NativeHost {
 			this.#reconcile(latestTurn(context.messages));
 			const tools = await hostTools(model, context.tools, options);
 			const toolsKey = JSON.stringify(tools);
-			if (this.#process?.cwd !== cwd || this.#process.toolsKey !== toolsKey) {
+			const skipPermissions = shouldSkipPermissions(sessions.get(this.ompSession));
+			if (this.#process?.cwd !== cwd || this.#process.toolsKey !== toolsKey || this.#process.skipPermissions !== skipPermissions) {
 				this.#stopProcess();
-				await this.#setup(step, this.#startProcess(cwd, tools, toolsKey));
+				await this.#setup(step, this.#startProcess(cwd, tools, toolsKey, skipPermissions));
 			}
 			if (!this.#session?.open) {
 				const earlier = this.#session;
 				if (earlier && !(await this.#setup(step, this.#loadSession(earlier, cwd)))) {
 					step.writer.write("text", RESTARTED);
-					if (!this.#process) await this.#setup(step, this.#startProcess(cwd, tools, toolsKey));
+					if (!this.#process) await this.#setup(step, this.#startProcess(cwd, tools, toolsKey, skipPermissions));
 				}
 				if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd));
 			}
@@ -1083,7 +1091,7 @@ class NativeHost {
 		}
 	}
 
-	async #startProcess(cwd: string, tools: readonly McpTool[], toolsKey: string): Promise<void> {
+	async #startProcess(cwd: string, tools: readonly McpTool[], toolsKey: string, skipPermissions: boolean): Promise<void> {
 		const binary = findAgy();
 		if (!binary) throw noInstance("agy is not installed: set PI_AGY_PATH");
 		const bridge = new McpBridge(
@@ -1105,7 +1113,7 @@ class NativeHost {
 					"--gemini-dir",
 					this.geminiDir,
 					"--disable-telemetry",
-					...(bot() ? ["--dangerously-skip-permissions"] : []),
+					...(skipPermissions ? ["--dangerously-skip-permissions"] : []),
 				],
 				{ cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...(await agyEnv()), AGY_LOGIN: this.instance } },
 			);
@@ -1147,7 +1155,7 @@ class NativeHost {
 				return error;
 			},
 		);
-		const current: NativeProcess = { rpc, close, cwd, toolsKey, socket: bridge.socketPath, canLoad: false, loading: false };
+		const current: NativeProcess = { rpc, close, cwd, toolsKey, skipPermissions, socket: bridge.socketPath, canLoad: false, loading: false };
 		this.#process = current;
 		void child.exited.then(exitError).then(lost, lost);
 		const initialized = await rpc.request("initialize", {
@@ -1495,12 +1503,19 @@ function remember(pi: ExtensionAPI, ctx: ExtensionContext): void {
 	const manager = ctx.sessionManager;
 	const id = manager.getSessionId?.();
 	if (!id) return;
+	const modes = (ctx as ExtensionContext & { sessionModes?: { getState?: () => { plan?: { status?: string } } } }).sessionModes;
 	sessions.set(String(id), {
 		kind: ctx.agent?.kind === "main" ? "main" : "sub",
 		cwd: manager.getCwd?.(),
 		ui: ctx.hasUI ? ctx.ui : undefined,
 		entries: () => manager.getEntries?.() ?? [],
 		branch: () => manager.getBranch?.() ?? [],
+		planActive: () => {
+			const live = modes?.getState?.();
+			if (live) return live.plan?.status === "active";
+			const last = (manager.getBranch?.() ?? []).findLast(entry => isJson(entry) && entry.type === "mode_change") as Json | undefined;
+			return last?.mode === "plan";
+		},
 		mark: data => {
 			if (manager.getSessionId?.() === id) pi.appendEntry(SESSION_ENTRY, data);
 		},
@@ -1536,5 +1551,6 @@ export default function agy(pi: ExtensionAPI): void {
 	});
 	pi.on("session_start", (_event, ctx) => remember(pi, ctx));
 	pi.on("session_switch", (_event, ctx) => remember(pi, ctx));
+	pi.on("mode_changed", (_event, ctx) => remember(pi, ctx));
 	pi.on("cache_warming_decision", (_event, ctx) => (ctx.model?.provider === PROVIDER ? { action: "stop" } : undefined));
 }
