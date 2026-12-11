@@ -569,21 +569,43 @@ in {
       default = null;
       description = "Host-only primary model override for y0usaf's interactive desktop OMP; host and boxed bots keep the shared catalog default.";
     };
+    agyAccounts = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9_-]+");
+      default = [];
+      description = "auth-router antigravity-acp accounts (Google logins) agy bots use, in order: a bot moves to the next one only while the earlier ones are in a usage-limit cooldown, never when one is disabled.";
+    };
+    agyWorkDirs = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "When a bot's own working dir fails agy-guard's workspace check, run its agy turns in an empty git repo at ~/.local/share/omp/antigravity-acp/work/<bot> instead of sending them to the next model.";
+    };
     agyBots = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.submodule {
+      type = lib.types.attrsOf (lib.types.submodule ({name, ...}: {
         options = {
-          account = lib.mkOption {
-            type = lib.types.str;
-            description = "The bot's own auth-router antigravity-acp account; no other bot or session uses it.";
+          dirs = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.strMatching "[A-Za-z0-9_-]+");
+            default = {};
+            apply = dirs: lib.genAttrs config.user.dev.omp.agyAccounts (account: "${account}-${lib.toLower name}") // dirs;
+            description = "The bot's own agy --gemini-dir per account, under ~/.local/share/omp/antigravity-acp; unset accounts get <account>-<bot>.";
           };
           identity = lib.mkOption {
             type = lib.types.str;
-            description = "The bot's identity text, the only text in that account's GEMINI.md.";
+            description = "Who the bot is: the head of its dirs' GEMINI.md.";
+          };
+          rules = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = config.user.dev.ompBot.context.${name} or [];
+            description = "The bot's operating rules, after its identity in its dirs' GEMINI.md: by default exactly the text omp gives the bot today outside its tool prompts (user.dev.ompBot.context).";
+          };
+          primary = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = "Whether agy/gemini-4-neon is the bot's default model; off keeps the catalog default while its dirs and GEMINI.md stay in place.";
           };
         };
-      });
+      }));
       default = {};
-      description = "Host bots that run natively on agy; every other bot stays on the catalog default.";
+      description = "Bots with agy dirs, one per agyAccounts entry, each holding the bot's GEMINI.md (identity and rules); primary ones default to agy/gemini-4-neon.";
     };
     agyPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
@@ -616,7 +638,7 @@ in {
 
     user.files =
       lib.mapAttrs' (name: source: lib.nameValuePair ".omp/agent/ext/${name}" {source = "${source}";}) extLinks
-      // lib.mapAttrs' (name: bot: lib.nameValuePair ".local/share/omp/antigravity-acp/${bot.account}/GEMINI.md" {source = import ./_agy-identity.nix {inherit pkgs;} name bot;}) config.user.dev.omp.agyBots
+      // lib.listToAttrs (lib.concatLists (lib.mapAttrsToList (name: bot: map (dir: lib.nameValuePair ".local/share/omp/antigravity-acp/${dir}/GEMINI.md" {source = import ./_agy-identity.nix {inherit pkgs;} name bot;}) (lib.attrValues bot.dirs)) config.user.dev.omp.agyBots))
       // {
         ".omp/agent/config.yml" = {
           generator = lib.generators.toYAML {};

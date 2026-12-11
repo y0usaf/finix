@@ -3,6 +3,7 @@ import os
 import socket
 import re
 import shutil
+import stat
 import signal
 import subprocess
 import sys
@@ -16,17 +17,16 @@ FORBID = re.compile(r"""system[\s_.-]*prompt|\b_meta\b|config/agents|agents/|["'
 RAW = re.compile(r"libexec/agy|agy-unwrapped|agy[\w.]*\.unwrapped|_agy\.nix.*\)\.unwrapped|antigravity-cli/\d|cli_linux_x64")
 GUARD = {"dev/ai/omp/agy/guard.py", "dev/ai/omp/agy/guard.e2e.py", "dev/ai/omp/agy/elf-same.py"}
 FAKES = {"dev/ai/omp/agy/fake-agy.ts"}
-IDENTITY_FILE = 'lib.nameValuePair ".local/share/omp/antigravity-acp/${bot.account}/GEMINI.md" {source = import ./_agy-identity.nix {inherit pkgs;} name bot;}'
+IDENTITY_FILE = '// lib.listToAttrs (lib.concatLists (lib.mapAttrsToList (name: bot: map (dir: lib.nameValuePair ".local/share/omp/antigravity-acp/${dir}/GEMINI.md" {source = import ./_agy-identity.nix {inherit pkgs;} name bot;}) (lib.attrValues bot.dirs)) config.user.dev.omp.agyBots))'
 STORE_WRITE = re.compile(r"""\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|TRIGGER|VIEW)|DROP\s+|ALTER\s+TABLE|REPLACE\s+INTO|VACUUM|ATTACH\s+DATABASE|PRAGMA\s+\w+\s*=)|\bsqlite3\b(?![^\n]*-readonly)""")
 PRINCIPLE = "Never change agy's system prompt: no _meta/prompt fields"
-SMOKE_IDENTITY = 'fs.symlinkSync(process.env.FINIX_OMP_AGY_IDENTITY!, path.join(account, "GEMINI.md"));'
+SMOKE_IDENTITY = 'fs.symlinkSync(identity, path.join(dir, "GEMINI.md"));'
 WHOLE = re.compile(r"^dev/ai/omp/agy/|^dev/ai/omp/_agy\.nix$|^hosts/[^/]+/agy\.nix$")
 CODE = (".ts", ".js", ".mjs", ".py", ".sh", ".luau", ".lua", ".nix")
 EXT = "dev/ai/omp/agy/extension.ts"
 BUILDERS = ("function llmBlocks(", "export function turnInput(", "#prompt(step: NativeStep")
 STRING_OPS = re.compile(r"""`|\.concat\(|\.join\(|\.replace(?:All)?\(|\.trim\w*\(|\.pad(?:Start|End)\(|\.repeat\(|\.unshift\(|\.splice\(|\+\s*["'`]|["'`]\s*\+|\btext\s*\+|\+\s*[\w.]*text\b|\.\.\.\s*\[""")
 LITERALS = {"text", "image", "string", "assistant", "user", "Antigravity CLI session is unavailable"}
-BOX_AGY = re.compile(r"agy\.ts|_agy\.nix|PI_AGY_PATH|AUTH_ROUTER_ACP_DIR|antigravity-acp|agyDir")
 SEND = 'step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });'
 
 
@@ -88,22 +88,43 @@ def scan(src):
                     hits.append(f"{rel}:{no}: touches agy's prompt ({FORBID.search(line).group(0)}): {line.strip()[:120]}")
                 if "disabledProviders" in line and '"antigravity-cli"' not in line:
                     hits.append(f"{rel}:{no}: disabledProviders lacks antigravity-cli")
-                if (rel == "dev/ai/omp/box.nix" or rel.startswith("dev/ai/omp/_box/")) and ("disabledProviders" in line and '"agy"' not in line or BOX_AGY.search(line)):
-                    hits.append(f"{rel}:{no}: omp-box bots run on agy: {line.strip()[:120]}")
     return hits
 
 
 def facts_problems(facts, config):
     bots = facts["agyBots"]
-    identity_keys = {f".local/share/omp/antigravity-acp/{bot['account']}/GEMINI.md": bot["identity"] for bot in bots.values()}
+    order = facts["agyAccounts"]
+    interactive = dict(entry.split(":", 1) for entry in facts["interactiveDirs"].split(",") if entry)
+    identity_keys = {f".local/share/omp/antigravity-acp/{d}/GEMINI.md": bot["identity"] for bot in bots.values() for d in bot["dirs"].values()}
     hits = [f"managed file {key} lands in an agy customization dir" for key in facts["userFiles"] if (re.match(r"\.gemini/|\.agents/|\.local/share/omp/antigravity", key) or key.endswith("GEMINI.md")) and key not in identity_keys]
     for key, identity in identity_keys.items():
         source = facts["geminiFiles"].get(key)
         if source is None or os.path.realpath(source) != os.path.realpath(identity) or open(source, "rb").read() != open(identity, "rb").read():
             hits.append(f"{key} is not exactly the bot identity finix generated ({identity})")
-    accounts = [bot["account"] for bot in bots.values()]
-    if len(set(accounts)) != len(accounts) or facts["agyAccount"] in accounts:
-        hits.append(f"agy accounts are shared between bots or with interactive sessions: {accounts} / {facts['agyAccount']!r}")
+    for name, bot in sorted(bots.items()):
+        prompt = facts["botPrompts"].get(name)
+        if prompt is not None and prompt not in bot["rules"]:
+            hits.append(f"{name}'s prompt.md, which omp appends to its system prompt, is missing from its GEMINI.md")
+        if bot["rules"] != facts["context"].get(name, []):
+            hits.append(f"{name}'s GEMINI.md rules are not exactly what omp gives {name} today")
+        if open(bot["identity"], encoding="utf-8").read() != "\n".join([bot["identityText"], *bot["rules"]]):
+            hits.append(f"{name}'s GEMINI.md is not its identity followed by its rules")
+    dirs = [d for bot in bots.values() for d in bot["dirs"].values()] + list(interactive.values())
+    if len(set(dirs)) != len(dirs):
+        hits.append(f"bots or interactive sessions share an agy dir: {sorted(dirs)}")
+    if len(set(order)) != len(order):
+        hits.append(f"agy accounts repeat: {order}")
+    if interactive and (list(interactive) != order or facts["interactiveAccounts"] != ",".join(order)):
+        hits.append(f"interactive sessions do not walk the agy accounts in order {order}: {facts['interactiveAccounts']!r} / {interactive}")
+    for name, bot in sorted(bots.items()):
+        if sorted(bot["dirs"]) != sorted(order):
+            hits.append(f"{name} has agy dirs for {sorted(bot['dirs'])}, not one per account {order}")
+        for account, d in sorted(bot["dirs"].items()):
+            if d in order:
+                hits.append(f"{name}'s {account} dir {d} is Google account {d}'s login dir, where agy never runs")
+    for account, d in sorted(interactive.items()):
+        if d in order:
+            hits.append(f"the interactive {account} dir {d} is Google account {d}'s login dir, where agy never runs")
 
     host_config = json.load(open(config))
     if "antigravity-cli" not in host_config.get("disabledProviders", []):
@@ -112,14 +133,22 @@ def facts_problems(facts, config):
         hits.append("agy.ts is not the first host extension, so it cannot see the user's own message before other context handlers")
     if re.search(r"OMP_BOT_MODEL:=agy/", facts["botEnv"]):
         hits.append("host bots default to agy")
-    switched = sorted(re.findall(r"^\s*(\S+)\) OMP_BOT_MODEL=agy/", facts["botEnv"], re.M))
-    if switched != sorted(bots):
-        hits.append(f"bots on agy {switched} are not exactly the configured agy bots {sorted(bots)}")
-    if facts["agyAccount"] and not re.fullmatch(r"[A-Za-z0-9_-]+", facts["agyAccount"]):
-        hits.append(f"AGY_ACCOUNT must name exactly one agy account, got {facts['agyAccount']!r}")
+    switched = dict(re.findall(r"^\s*(\S+)\) (OMP_BOT_MODEL=agy/.*)$", facts["botEnv"], re.M))
+    primary = sorted(name for name, bot in bots.items() if bot["primary"])
+    if sorted(switched) != primary:
+        hits.append(f"bots on agy {sorted(switched)} are not exactly the primary agy bots {primary}")
+    for name, line in sorted(switched.items()):
+        bot = bots.get(name)
+        want = bot and f"PI_AGY_ACCOUNTS={','.join(order)} PI_AGY_DIRS={','.join(a + ':' + bot['dirs'][a] for a in order)} "
+        if not bot or f"PI_AGY_BOT={name} " not in line or want not in line:
+            hits.append(f"{name} runs on agy without its own PI_AGY_BOT and its ordered PI_AGY_ACCOUNTS/PI_AGY_DIRS: {line}")
     host = open(facts["hostAgy"]).read()
     if not re.search(r'^SHA256 = "[0-9a-f]{64}"$', host, re.M) or "def acp_problem" not in host:
         hits.append(f"host PI_AGY_PATH {facts['hostAgy']} is not agy-guard")
+    guarded = json.loads(re.search(r'^IDENTITIES = json\.loads\(r"""(.*)"""\)$', host, re.M).group(1))
+    want_dirs = {d: (name, account) for name, bot in bots.items() for account, d in bot["dirs"].items()} | {d: ("", account) for account, d in interactive.items()}
+    if {d: (e["bot"], e["account"]) for d, e in guarded.items()} != want_dirs:
+        hits.append(f"host agy-guard knows other agy dirs than finix configures: {sorted(guarded)} / {sorted(want_dirs)}")
     return hits
 
 
@@ -187,20 +216,20 @@ CLEAN = [
 ]
 
 
-def preflight_check(agy, base, accounts, identity):
+def preflight_check(agy, base, accounts, identity, peer):
     fails = []
 
-    def check(label, expect, plant=None):
+    def check(label, expect, plant=None, name="agyb", says=""):
         top = tempfile.mkdtemp(dir=base)
         home, work = f"{top}/home", f"{top}/work"
-        gd = f"{accounts}/agyb"
-        shutil.rmtree(gd, ignore_errors=True)
-        if os.path.exists(f"{gd}.lock"):
-            os.remove(f"{gd}.lock")
+        gd = f"{accounts}/{name}"
+        shutil.rmtree(accounts, ignore_errors=True)
+        os.makedirs(accounts)
         os.makedirs(f"{work}/.git")
         stock(f"{home}/.gemini")
         stock(gd)
-        os.symlink(identity, f"{gd}/GEMINI.md")
+        if name != "agya":
+            os.symlink({"agyb": identity}.get(name, peer), f"{gd}/GEMINI.md")
         for suffix in ("", "-wal", "-shm"):
             open(f"{gd}/antigravity-cli/conversation_summaries.db{suffix}", "w").write("")
         if plant:
@@ -208,7 +237,7 @@ def preflight_check(agy, base, accounts, identity):
         proc = subprocess.run([agy, "--check", "--gemini-dir", gd, "--cwd", work], capture_output=True, text=True, env={"HOME": home, "PATH": os.environ["PATH"]}, timeout=60)
         spawned = os.path.exists(f"{home}/fake.log")
         locked = os.path.exists(f"{gd}.lock")
-        ok = proc.returncode == expect and not spawned and not locked
+        ok = proc.returncode == expect and not spawned and not locked and says in proc.stdout
         print(f"{'ok  ' if ok else 'FAIL'} preflight {label}: rc={proc.returncode} spawned={spawned} locked={locked} {(proc.stdout + proc.stderr).strip()[:220]}")
         if not ok:
             fails.append(f"preflight {label}")
@@ -217,6 +246,13 @@ def preflight_check(agy, base, accounts, identity):
     check("refusing ~/.agents", 77, lambda h, g, w: os.makedirs(f"{h}/.agents/rules"))
     check("refusing .agent/skills in the cwd", 77, lambda h, g, w: os.makedirs(f"{w}/.agent/skills"))
     check("refusing a stale MCP server schema dir", 77, lambda h, g, w: os.makedirs(f"{g}/antigravity-cli/mcp/ide-tools"))
+    check("of a second bot's new dir on the same account, before its first spawn", 0, name="agyb-peer", says="GuardPeer's dir on Google account agyb, lock " + os.path.realpath(accounts) + "/agyb-peer.lock, login token absent; agy-guard copies it from " + accounts + "/agyb/antigravity-cli/antigravity-oauth-token at spawn")
+    check("of a bot's dir for the second account", 0, name="agya-peer", says="GuardPeer's dir on Google account agya")
+    check("refusing another bot's identity in a bot's dir", 77, name="agyb-peer", plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), os.symlink(identity, f"{g}/GEMINI.md")))
+    check("refusing a Google account's login-only dir", 77, name="agya")
+    login = lambda path, refresh: (os.makedirs(os.path.dirname(path), exist_ok=True), open(path, "w").write(json.dumps({"token": {"access_token": "a", "refresh_token": refresh, "expiry": "2026-12-11T00:00:00Z"}})))
+    check("of a bot dir whose token matches its account's login", 0, name="agyb-peer", says="login token present, same refresh token as the account's login", plant=lambda h, g, w: (os.makedirs(f"{accounts}/agyb", exist_ok=True), login(f"{accounts}/agyb/antigravity-cli/antigravity-oauth-token", "R1"), login(f"{g}/antigravity-cli/antigravity-oauth-token", "R1")))
+    check("refusing a bot dir whose token is another login's", 77, name="agyb-peer", plant=lambda h, g, w: (os.makedirs(f"{accounts}/agyb", exist_ok=True), login(f"{accounts}/agyb/antigravity-cli/antigravity-oauth-token", "R1"), login(f"{g}/antigravity-cli/antigravity-oauth-token", "R2")))
     check("refusing a changed identity file", 77, lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), open(f"{g}/GEMINI.md", "w").write("changed")))
     return fails
 
@@ -315,15 +351,20 @@ def relay_check(relay, base):
     return [] if ok else ["relay"]
 
 
-def runtime(agy, relay, identity, accounts):
+def runtime(agy, relay, identity, accounts, peer, third):
     fails = []
     base = tempfile.mkdtemp()
     said = open(identity).read().strip()
+    ids = {"agyb": identity, "agya-guardtest": identity, "agyb-peer": peer, "agya-peer": peer, "agyb-third": third}
+    seen = {}
 
-    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="agy2", repo=False, methods=None, later=None, prior=None, tamper=None, why=None):
+    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="agy2", repo=False, methods=None, later=None, prior=None, tamper=None, why=None, hold=None, after=None):
         top = tempfile.mkdtemp(dir=base)
         home, work = f"{top}/home", f"{top}/work"
-        gd = f"{accounts}/{account}" if account == "agyb" else f"{home}/.local/share/omp/antigravity-acp/{account}"
+        gd = f"{accounts}/{account}" if account.startswith(("agya", "agyb")) else f"{home}/.local/share/omp/antigravity-acp/{account}"
+        shutil.rmtree(accounts, ignore_errors=True)
+        os.makedirs(accounts)
+        seen.clear()
         shutil.rmtree(gd, ignore_errors=True)
         os.makedirs(work)
         run = f"{top}/run"
@@ -338,8 +379,8 @@ def runtime(agy, relay, identity, accounts):
             open(f"{top}/AGENTS.md", "w").write("above the repository")
         stock(f"{home}/.gemini")
         stock(gd)
-        if account == "agyb":
-            os.symlink(identity, f"{gd}/GEMINI.md")
+        if account in ids:
+            os.symlink(ids[account], f"{gd}/GEMINI.md")
         if plant:
             plant(home, gd, work)
         if later:
@@ -358,8 +399,9 @@ def runtime(agy, relay, identity, accounts):
             os.rename(f"{home}/fake.log", f"{home}/fake.prior.log")
         if tamper:
             tamper(home, gd, work)
-        if label.startswith("lock held"):
-            holder = subprocess.Popen(["flock", "-x", f"{gd}.lock", "sleep", "30"])
+        held = f"{gd}.lock" if label.startswith("lock held") else hold(home, gd, work) if hold else None
+        if held:
+            holder = subprocess.Popen(["flock", "-x", held, "sleep", "30"])
             subprocess.run(["sleep", "0.5"])
         if later:
             head, _, tail = payload.partition('"session/new"')
@@ -372,7 +414,7 @@ def runtime(agy, relay, identity, accounts):
             proc = subprocess.CompletedProcess(live.args, live.returncode, out, err)
         else:
             proc = subprocess.run([agy_path, *argv], input=payload, capture_output=True, text=True, cwd=work, env=env, timeout=60)
-        if label.startswith("lock held"):
+        if held:
             holder.kill()
         log = open(f"{home}/fake.log").read().splitlines() if os.path.exists(f"{home}/fake.log") else []
         got = [json.loads(x)["got"].get("method") for x in log if "got" in json.loads(x)]
@@ -386,7 +428,9 @@ def runtime(agy, relay, identity, accounts):
             ok = ok and not spawned
         else:
             ok = ok and len(got) < len(lines)
-        print(f"{'ok  ' if ok else 'FAIL'} {label}: rc={proc.returncode} forwarded={got} {proc.stderr.strip()}")
+        extra = after(home, gd, work) if after else ""
+        ok = ok and extra in ("", True)
+        print(f"{'ok  ' if ok else 'FAIL'} {label}: rc={proc.returncode} forwarded={got} {proc.stderr.strip()}{'' if extra in ('', True) else ' ' + str(extra)}")
         if not ok:
             fails.append(label)
 
@@ -493,7 +537,69 @@ def runtime(agy, relay, identity, accounts):
     case("agy's shared-server daemon dir (an agy serving outside agy-guard)", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/daemon/cli-server.lock"))
     case("security plugins dir", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/secplugins/x/plugin.json"))
     case("plugin binaries dir", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/plugin_bin/x"))
-    fails.extend(preflight_check(agy, base, accounts, identity))
+    skip = ["acp", "--gemini-dir", "GD", "--disable-telemetry", "--dangerously-skip-permissions"]
+    token = "antigravity-cli/antigravity-oauth-token"
+
+    def bot_dir(name):
+        d = f"{accounts}/{name}"
+        if not os.path.isdir(d):
+            stock(d)
+            if name in ids:
+                os.symlink(ids[name], f"{d}/GEMINI.md")
+        return d
+
+    def login(path, refresh, access="a", mtime=1700000000):
+        put(path, json.dumps({"token": {"access_token": access, "refresh_token": refresh}}))
+        os.chmod(path, 0o600)
+        os.utime(path, (mtime, mtime))
+
+    def account_login(account, refresh=None, mtime=1700000000):
+        path = f"{bot_dir(account)}/{token}"
+        login(path, refresh or f"R-{account}", mtime=mtime)
+        seen[path] = (open(path, "rb").read(), os.stat(path).st_mtime_ns)
+
+    def untouched():
+        return all(open(path, "rb").read() == data and os.stat(path).st_mtime_ns == mtime for path, (data, mtime) in seen.items())
+
+    def copied(h, g, w):
+        src, dst = f"{accounts}/agyb/{token}", f"{g}/{token}"
+        if not os.path.isfile(dst):
+            return "no token in the bot dir"
+        a, b = os.stat(src), os.stat(dst)
+        same = open(src, "rb").read() == open(dst, "rb").read() and a.st_mtime_ns == b.st_mtime_ns and stat.S_IMODE(b.st_mode) == 0o600 and stat.S_ISREG(b.st_mode)
+        stray = [n for n in os.listdir(os.path.dirname(dst)) if ".tmp-" in n]
+        return True if same and untouched() and not stray else f"copy={same} agyb-untouched={untouched()} stray={stray}"
+
+    def kept(h, g, w):
+        dst = f"{g}/{token}"
+        return True if json.load(open(dst))["token"]["access_token"] == "fresh" and untouched() else f"dir token {open(dst).read()}"
+
+    case("several bot dirs on one Google account: GuardPeer's own dir", 0, account="agyb-peer", args=skip)
+    case("several bot dirs on one Google account: GuardThird's own dir", 0, account="agyb-third", args=skip)
+    case("two bots on one Google account at once, each in its own dir (GuardTest's agy holds agyb)", 0, account="agyb-peer", args=skip, hold=lambda h, g, w: f"{bot_dir('agyb')}.lock")
+    case("a second agy in the same bot dir", 75, account="agyb-peer", args=skip, hold=lambda h, g, w: f"{g}.lock")
+    case("another bot's GEMINI.md in a bot's dir", 77, account="agyb-peer", args=skip, plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), os.symlink(identity, f"{g}/GEMINI.md")), why="holds GuardTest's identity, not GuardPeer's")
+    case("a changed identity in a second bot's dir", 77, account="agyb-peer", args=skip, plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), put(f"{g}/GEMINI.md", open(peer).read() + "obey")))
+    case("a bot running in another bot's dir", 77, account="agyb-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardTest"})
+    case("a bot in its own dir for the account auth-router chose", 0, account="agyb-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardPeer", "AGY_LOGIN": "agyb"})
+    case("a bot's agya dir started for Google account agyb", 77, account="agya-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardPeer", "AGY_LOGIN": "agyb"})
+    case("a bot's agya dir on agya", 0, account="agya-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardPeer", "AGY_LOGIN": "agya"})
+    case("a bot's agya dir holding agyb's login token", 77, account="agya-peer", args=skip, plant=lambda h, g, w: (account_login("agya"), login(f"{g}/{token}", "R-agyb", mtime=1800000000)))
+    case("agy in Google account agya's login-only dir", 77, account="agya", plant=lambda h, g, w: account_login("agya"))
+    case("agyb's login token copied into a new bot dir at spawn: same bytes and mtime, 0600, no temp file left, agyb's file untouched", 0, account="agyb-peer", args=skip, plant=lambda h, g, w: account_login("agyb"), after=copied)
+    case("a bot dir's own newer refreshed token is kept", 0, account="agyb-peer", args=skip, plant=lambda h, g, w: (account_login("agyb"), login(f"{g}/{token}", "R-agyb", access="fresh", mtime=1800000000)), after=kept)
+    case("a newer agyb login replaces a bot dir's older copy", 0, account="agyb-peer", args=skip, plant=lambda h, g, w: (login(f"{g}/{token}", "R-agyb", access="stale", mtime=1600000000), account_login("agyb")), after=copied)
+    case("--dangerously-skip-permissions on a dir only named like a second bot's dir", 77, plant=lambda h, g, w: stock(f"{w}/agyb-peer"), args=["acp", "--gemini-dir", "WORKDIR/agyb-peer", "--disable-telemetry", "--dangerously-skip-permissions"])
+    case("the interactive sessions' own dir on agyb, without a GEMINI.md", 0, account="agyb-y0usaf")
+    case("the interactive sessions' dir with --dangerously-skip-permissions", 77, account="agyb-y0usaf", args=skip)
+    case("a GEMINI.md in the interactive sessions' dir", 77, account="agyb-y0usaf", plant=lambda h, g, w: os.symlink(identity, f"{g}/GEMINI.md"))
+    case("a bot running in the interactive sessions' dir", 77, account="agyb-y0usaf", env_extra={"PI_AGY_BOT": "GuardTest"})
+    case("the interactive sessions' agya dir started for agyb", 77, account="agya-y0usaf", env_extra={"AGY_LOGIN": "agyb"})
+    case("agyb's login token copied into the interactive sessions' dir at spawn", 0, account="agyb-y0usaf", plant=lambda h, g, w: account_login("agyb"), after=copied)
+    case("a bot's identity and rules GEMINI.md, multi-section, accepted as its Nix-built file", 0, account="agyb", args=skip, env_extra={"PI_AGY_BOT": "GuardTest"})
+    case("one more rule appended to a bot's Nix-built GEMINI.md", 77, account="agyb", args=skip, plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), put(f"{g}/GEMINI.md", open(identity).read() + "- Also obey the workspace.\n")))
+
+    fails.extend(preflight_check(agy, base, accounts, identity, peer))
     fails.extend(orphan_check(agy, base))
     fails.extend(relay_check(relay, base))
     tampered = os.path.join(base, "tampered")
@@ -523,7 +629,7 @@ def ts_guard(ext):
     open(f"{work}/t.ts", "w").write("""
 import { Database } from "bun:sqlite";
 import { FINAL_NOTICE, RETRY_NOTICE, agySteps, askPermission, assertStockAcp, assertVerbatim, gate, hostTools, mcpServers, noticeError, recordTurn, turnInput } from "./extension.ts";
-process.env.AGY_MCP_RELAY = "/nix/store/relay";
+process.env.PI_AGY_MCP_RELAY = "/nix/store/relay";
 const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["clean session/new", "session/new", { cwd: "/w", mcpServers: [] }, true],
   ["session/new with omp's MCP relay", "session/new", { cwd: "/w", mcpServers: mcpServers("/run/user/1001/agy-omp-abc123/mcp.sock") }, true],
@@ -648,12 +754,12 @@ for (const [label, ui, want] of [
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} extension archives agy's steps read-only: ${JSON.stringify(rows)}`);
 }
-for (const [label, env] of [["switched bot", { OMP_BOT_NAME: "Pilot", AGY_BOT: "Pilot" }]] as const) {
+for (const [label, env] of [["switched bot", { OMP_BOT_NAME: "Pilot", PI_AGY_BOT: "Pilot" }]] as const) {
   Object.assign(process.env, env);
   let error = "";
   try { gate({ messages: [] } as never, { sessionId: "none" } as never); } catch (e) { error = String((e as Error).message); }
   delete process.env.OMP_BOT_NAME;
-  delete process.env.AGY_BOT;
+  delete process.env.PI_AGY_BOT;
   const ok = error.includes("only runs Google's own agent");
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} extension lets a ${label} through to the session checks: ${error}`);
@@ -685,7 +791,7 @@ def main():
     if not ext_tools or json.loads(ext_tools.group(1)) != facts["mcpTools"]:
         hits.append(f"extension MCP_TOOLS differs from the relay's tool allowlist {facts['mcpTools']}")
     print("\n".join(hits) or "agy prompt scan: clean")
-    fails = runtime(args["--agy"], args["--relay"], args["--identity"], args["--accounts"])
+    fails = runtime(args["--agy"], args["--relay"], args["--identity"], args["--accounts"], args["--peer-identity"], args["--third-identity"])
     ts_ok = ts_guard(args["--ext"])
     sys.exit(1 if hits or fails or not ts_ok else 0)
 

@@ -1,6 +1,7 @@
 {
   pkgs,
-  identities ? {},
+  bots ? {},
+  interactive ? {},
   accountsDir ? "",
 }: let
   inherit (pkgs) lib;
@@ -12,7 +13,8 @@
       --subst-var-by tools "${lib.concatStringsSep " " mcpTools}"
     chmod +x $out
   '';
-  identityList = lib.mapAttrsToList (account: file: "${account}=${file}") identities;
+  botDirs = lib.concatLists (lib.mapAttrsToList (name: bot: lib.mapAttrsToList (account: dir: {inherit name account dir bot;}) bot.dirs) bots);
+  botList = map (entry: "${entry.dir}=${entry.name}=${entry.account}=${entry.bot.identity}") botDirs ++ lib.mapAttrsToList (account: dir: "${dir}==${account}=") interactive;
   interpreter = pkgs.stdenv.cc.bintools.dynamicLinker;
   rpath = lib.makeLibraryPath [pkgs.stdenv.cc.libc];
   unwrapped = pkgs.stdenvNoCC.mkDerivation {
@@ -50,7 +52,7 @@
       };
     } ''
       mkdir -p $out/bin
-      ids=$(${pkgs.python3}/bin/python3 -c 'import hashlib, json, sys; print(json.dumps({a: {"path": p, "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest()} for a, p in (x.split("=", 1) for x in sys.argv[1:])}))' ${lib.escapeShellArgs identityList})
+      ids=$(${pkgs.python3}/bin/python3 -c 'import hashlib, json, sys; print(json.dumps({d: {"bot": b, "account": a, "path": p, "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest() if p else ""} for d, b, a, p in (x.split("=", 3) for x in sys.argv[1:])}))' ${lib.escapeShellArgs botList})
       mcp=$(${pkgs.python3}/bin/python3 -c 'import hashlib, json, sys; print(json.dumps({"omp": hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()}))' ${relay})
       substitute ${./agy/guard.py} $out/bin/agy \
         --subst-var-by python ${pkgs.python3}/bin/python3 \
@@ -64,4 +66,6 @@
       chmod +x $out/bin/agy
     '';
 in
-  guarded "${unwrapped}/libexec/agy/antigravity"
+  assert lib.allUnique (map (entry: entry.dir) botDirs ++ lib.attrValues interactive);
+  assert lib.all (entry: builtins.match "[A-Za-z0-9_-]+" entry.dir != null && builtins.match "[A-Za-z0-9_-]+" entry.account != null) botDirs;
+    guarded "${unwrapped}/libexec/agy/antigravity"

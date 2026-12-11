@@ -320,6 +320,14 @@ in {
           proto = "9p";
           readOnly = true;
         }
+      ]
+      ++ lib.optional (ompBox.agyBots != []) {
+        tag = "agy";
+        source = ompBox.agyDir;
+        mountPoint = "/run/omp-agy-host";
+        proto = "9p";
+      }
+      ++ [
         {
           tag = "seed";
           source = ompBox.seedDir;
@@ -553,6 +561,41 @@ in {
                 fi
               '')
               people}
+          '';
+        };
+        omp-agy = lib.mkIf (ompBox.agyBots != []) {
+          wantedBy = ["multi-user.target"];
+          before = ["sshd.service"];
+          unitConfig.RequiresMountsFor = ["/run/omp-agy-host"];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = ''
+            set -u
+            view() {
+              src=/run/omp-agy-host/$1
+              dst=$2/$1
+              if [ ! -d "$src" ]; then
+                echo "omp-agy: $src is missing on the host, so $3 has no $1" >&2
+                return 0
+              fi
+              ${pkgs.util-linux}/bin/runuser -u "$3" -- ${pkgs.coreutils}/bin/install -d -m 700 "$2" "$dst" &&
+                ${pkgs.bindfs}/bin/bindfs -o "allow_other$4" --force-user="$3" --force-group=users --perms=u+rwX:go-rwx "$src" "$dst" ||
+                echo "omp-agy: cannot give $3 its view of $1" >&2
+            }
+            ${lib.concatMapStringsSep "\n" (bot:
+                lib.concatMapStringsSep "\n" (account: ''
+                  view ${account} /home/${bot.user}/.local/share/omp/antigravity-acp ${bot.user} ,ro
+                  view ${bot.agy.dirs.${account}} /home/${bot.user}/.local/share/omp/antigravity-acp ${bot.user} ""
+                '')
+                ompBox.agyAccounts
+                + lib.optionalString ompBox.agyWorkDirs ''
+                  [ -e /home/${bot.user}/.local/share/omp/antigravity-acp/work/${bot.name}/.git ] ||
+                    ${pkgs.util-linux}/bin/runuser -u ${bot.user} -- ${pkgs.git}/bin/git init -q /home/${bot.user}/.local/share/omp/antigravity-acp/work/${bot.name} ||
+                    echo "omp-agy: cannot create ${bot.name}'s agy work dir" >&2
+                '')
+              ompBox.agyBots}
           '';
         };
         omp-logins = {
