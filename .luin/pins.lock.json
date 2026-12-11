@@ -464,12 +464,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1797009223,
-      "narHash": "sha256-Km3qRLARwMxWKAfu0OpuEc2j4IqOCXrKYU6r7JboJHQ=",
+      "lastModified": 1797009868,
+      "narHash": "sha256-/uEUCLLJc2nZ8H+GZV5+p6CC/oVrTg6LY0bMiJg3YMA=",
       "pinType": "flake",
       "ref": "refs/heads/robert/gen8",
-      "rev": "74649e7aef7d2e501eb431b1d542195a09d8802d",
-      "revCount": 167,
+      "rev": "90925dcc36fbc02d90bd4c3c03960e622a96b94c",
+      "revCount": 168,
       "type": "git",
       "url": "ssh://git@github.com/y0usaf/luin.git"
     },
