@@ -2,11 +2,23 @@ import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
-const probe = globalThis as unknown as { agyProbe: { runs: number; hooked: unknown[]; fallback: string[] } };
-probe.agyProbe = { runs: 0, hooked: [], fallback: [] };
+const probe = globalThis as unknown as { agyProbe: { runs: number; board: number; hooked: unknown[]; fallback: string[] } };
+probe.agyProbe = { runs: 0, board: 0, hooked: [], fallback: [] };
 const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 export default function agyProbe(pi: ExtensionAPI): void {
+	pi.registerTool({
+		name: "board_read",
+		label: "Board read",
+		description: "Read a board post.",
+		parameters: pi.arktype({ id: pi.arktype("string") }),
+		loadMode: "essential",
+		approval: "read",
+		async execute(_id, params) {
+			probe.agyProbe.board++;
+			return { content: [{ type: "text", text: `post ${params.id}: Lloyd asks Wren for the next story beat` }], details: {} };
+		},
+	});
 	pi.registerTool({
 		name: "probe_echo",
 		label: "Probe echo",
@@ -22,7 +34,7 @@ export default function agyProbe(pi: ExtensionAPI): void {
 	pi.on("before_provider_request", event => {
 		const payload = event.payload as { tools?: { name: string }[] };
 		probe.agyProbe.hooked.push(payload);
-		return Array.isArray(payload?.tools) ? { tools: payload.tools.filter(tool => tool.name === "probe_echo") } : undefined;
+		return undefined;
 	});
 	pi.registerProvider("probe", {
 		baseUrl: "probe://local",
