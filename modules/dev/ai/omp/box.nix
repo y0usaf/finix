@@ -800,6 +800,7 @@
     pi-donsetch = "${inputPackages.pi-donsetch.default}";
     board = builtins.dirOf config.user.dev.ompBoard.extension;
     "tools.ts" = "${./tools.ts}";
+    "agy.ts" = "${./agy/extension.ts}";
   };
   inBox = name: "${seedMount}/current/ext/${name}";
   mkAblitBin = {
@@ -1045,6 +1046,7 @@
       compaction:
         modelThresholds:
           anthropic/claude-opus-5-5: f300000
+          "agy/*": f2000000000
       tier:
         openai: none
         anthropic: none
@@ -1138,6 +1140,7 @@
         inherit user port seedMount bots;
         boardPort = config.user.dev.ompBoard.port;
         inherit authRouterPort;
+        agyDir = "${home}/.local/share/omp/antigravity-acp";
         logins = "cubot";
         seedDir = "${state}/seed";
         metaDir = "${state}/meta";
@@ -1239,7 +1242,7 @@
       previous=$(recorded_failures)
       trap 'fail "setup failed at line $LINENO: $BASH_COMMAND (exit $?)"' ERR
 
-      mkdir -p ${state}/shares ${state}/grants ${state}/natives ${state}/auth ${state}/seed ${state}/meta ${home}/.omp/natives
+      mkdir -p ${state}/shares ${state}/grants ${state}/natives ${state}/auth ${state}/seed ${state}/meta ${home}/.omp/natives ${home}/.local/share/omp/antigravity-acp
       # The grants omp-box writes name the paths, and the guest needs the uid those paths' files belong to: that is
       # how omp-shares maps a granted folder to the bot it was granted to (see _box/guest.nix). This is the
       # service's own uid, since the box runs as the host user.

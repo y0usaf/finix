@@ -13,7 +13,7 @@ export const PROVIDER = "agy";
 export const API = "agy-native";
 const ROUTER_PROVIDER = "antigravity-acp";
 const PAYLOAD = "antigravityAgent";
-const SIGN_IN = "auth-router login antigravity-acp agy2";
+const SIGN_IN = "auth-router login antigravity-acp agy1";
 const STARTUP_MS = 60_000;
 const CANCEL_MS = 5_000;
 const ROUTER_MS = 10_000;
@@ -32,8 +32,6 @@ const TRAILING_WARNING = /(?<=^|\n)[^\S\n]*⚠[^\n]*\s*$/;
 const QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bcode 429\b|\b[Qq]uota reached\b/;
 const ACCOUNT_DISABLED =
 	/service has been disabled in this account|violation of Terms of Service|antigravity\.google\.com\/appeal/i;
-const DISABLED_COOL_MS = 24 * 3600 * 1000;
-const VERBATIM = "ompVerbatimProviders";
 
 type Json = Record<string, unknown>;
 type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -77,7 +75,6 @@ interface SessionInfo {
 }
 
 const sessions = new Map<string, SessionInfo>();
-const typed = new Map<string, Map<number, unknown>>();
 
 const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -106,7 +103,7 @@ function rateLimited(detail: string): ProviderHttpError {
 }
 
 function held(retryAfterMs: number | undefined): ProviderHttpError {
-	return unavailable(`auth-router holds the ${ROUTER_PROVIDER} account: cooling down or at its hourly/daily cap`, retryAfterMs && retryAfterMs > 0 ? retryAfterMs : COOL_MS);
+	return unavailable(`every auth-router ${ROUTER_PROVIDER} instance is cooling down`, retryAfterMs && retryAfterMs > 0 ? retryAfterMs : COOL_MS);
 }
 
 function noticeError(body: string, notice: RegExp): Error | undefined {
@@ -130,10 +127,6 @@ function routerSocket(): string | undefined {
 	if (process.env.AUTH_ROUTER_SOCKET) return process.env.AUTH_ROUTER_SOCKET;
 	const fallback = process.env.XDG_RUNTIME_DIR && path.join(process.env.XDG_RUNTIME_DIR, "auth-router.sock");
 	return fallback && fs.existsSync(fallback) ? fallback : undefined;
-}
-
-export function account(env: Record<string, string | undefined> = process.env): string {
-	return env.AGY_ACCOUNT?.trim() ?? "";
 }
 
 function routerCall(socketPath: string, request: Json, signal?: AbortSignal): Promise<unknown> {
@@ -648,80 +641,23 @@ function agyModelValue(model: Model, effort: string | undefined, advertised: str
 	return model.id;
 }
 
-interface Turn {
-	prompt: Json[];
-	originals: unknown[];
-	sent: unknown[];
-}
-
-function texts(content: unknown): unknown[] {
-	if (typeof content === "string") return [content];
-	return Array.isArray(content) ? content.flatMap(part => (isJson(part) && part.type === "text" ? [part.text] : [])) : [];
-}
-
-function llmBlocks(sent: unknown, original: unknown): Json[] {
-	const own = texts(original).map(text => ({ type: "text", text }));
-	const images = Array.isArray(sent)
-		? sent.flatMap(part => (isJson(part) && part.type === "image" ? [{ type: "image", data: part.data, mimeType: part.mimeType }] : []))
-		: [];
-	return [...own, ...images];
-}
-
-function carries(sent: unknown, original: unknown): boolean {
-	const outgoing = texts(sent);
-	let at = 0;
-	return texts(original).every(text => {
-		for (; at < outgoing.length; at++) {
-			const block = outgoing[at];
-			const same = block === text || (typeof sent === "string" && typeof text === "string" && String(block).endsWith("\n\n" + text));
-			if (same) {
-				at++;
-				return true;
-			}
-		}
-		return false;
-	});
-}
-
-export function ownTurn(message: unknown): message is Json & { timestamp: number } {
-	return (
-		isJson(message) &&
-		message.role === "user" &&
-		message.synthetic !== true &&
-		message.attribution !== "agent" &&
-		typeof message.timestamp === "number"
+function inputBlocks(message: Message): Json[] {
+	if (message.role !== "user" && message.role !== "developer") return [];
+	if (message.role === "user" && message.synthetic) return [];
+	const content = message.content;
+	if (typeof content === "string") return [{ type: "text", text: content }];
+	return content.flatMap(part =>
+		part.type === "text"
+			? [{ type: "text", text: part.text }]
+			: part.type === "image"
+				? [{ type: "image", data: part.data, mimeType: part.mimeType }]
+				: [],
 	);
 }
 
-export function recordTurn(messages: readonly unknown[]): Map<number, unknown> {
-	const last = messages.findLastIndex(message => isJson(message) && message.role === "assistant");
-	return new Map(messages.slice(last + 1).filter(ownTurn).map(message => [message.timestamp, message]));
-}
-
-export function turnInput(messages: readonly Message[], own: ReadonlyMap<number, unknown> | undefined): Turn {
+export function newInput(messages: readonly Message[]): Json[] {
 	const last = messages.findLastIndex(message => message.role === "assistant");
-	const turn: Turn = { prompt: [], originals: [], sent: [] };
-	for (const message of messages.slice(last + 1)) {
-		const original = message.role === "user" ? own?.get(message.timestamp) : undefined;
-		if (!isJson(original)) continue;
-		turn.prompt.push(...llmBlocks(message.content, original.content));
-		turn.originals.push(original);
-		turn.sent.push(message.content);
-	}
-	return turn;
-}
-
-export class NotVerbatimError extends ProviderHttpError {}
-
-export function assertVerbatim(prompt: readonly Json[], originals: readonly unknown[], sent?: readonly unknown[]): void {
-	const texted = prompt.flatMap(block => (block.type === "text" ? [block.text] : []));
-	const own = originals.flatMap(original => texts(isJson(original) ? original.content : undefined));
-	const carried = sent === undefined || originals.every((original, at) => carries(sent[at], isJson(original) ? original.content : undefined));
-	if (carried && texted.length === own.length && texted.every((text, at) => typeof text === "string" && text === own[at])) return;
-	throw new NotVerbatimError("Antigravity CLI usage limit reached: session/prompt text is not the user's own message text, verbatim; agy receives nothing else retry-after-ms=60000", 429, {
-		code: "RESOURCE_EXHAUSTED",
-		headers: new Headers({ "retry-after-ms": "60000" }),
-	});
+	return messages.slice(last + 1).flatMap(inputBlocks);
 }
 
 function latestTurn(messages: readonly Message[]): AgyPayload | undefined {
@@ -776,7 +712,7 @@ class NativeHost {
 		options.signal?.addEventListener("abort", onAbort, { once: true });
 		try {
 			if (options.signal?.aborted) onAbort();
-			const turn = turnInput(context.messages, typed.get(String(options.sessionId)));
+			const input = newInput(context.messages);
 			const cwd = options.cwd ?? process.cwd();
 			if (this.#draining) await this.#setup(step, this.#draining);
 			this.#reconcile(latestTurn(context.messages));
@@ -789,7 +725,7 @@ class NativeHost {
 			if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd));
 			await this.#setup(step, this.#configure(model, options.reasoning));
 			step.controller.signal.throwIfAborted();
-			this.#prompt(step, turn);
+			this.#prompt(step, input);
 			await step.done.promise;
 		} catch (error) {
 			if (!step.prompt) this.#stopProcess();
@@ -977,12 +913,10 @@ class NativeHost {
 		}
 	}
 
-	#prompt(step: NativeStep, turn: Turn): void {
+	#prompt(step: NativeStep, prompt: Json[]): void {
 		const session = this.#session;
 		const rpc = this.#process?.rpc;
 		if (!session || !rpc) throw new Error("Antigravity CLI session is unavailable");
-		const { prompt } = turn;
-		assertVerbatim(prompt, turn.originals);
 		this.#held = undefined;
 		step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });
 		step.prompt
@@ -1073,16 +1007,13 @@ class NativeHost {
 	}
 }
 
-export function gate(context: Context, options: Options): void {
-	if (process.env.OMP_BOT_NAME) throw unavailable("omp bots run on other models; agy serves only y0usaf's own interactive sessions");
+function gate(context: Context, options: Options): void {
 	const info = options.sessionId ? sessions.get(options.sessionId) : undefined;
 	if (info?.kind !== "main") throw refused(NATIVE_ONLY);
 	if (options.prewarm || options.maxTokens === 1) throw refused("Antigravity's agent keeps its own context; omp does not warm it");
 	if (typeof options.loadCursorExecHandlers !== "function" || typeof options.cursorOnToolResult !== "function")
 		throw new Error("omp no longer passes loadCursorExecHandlers/cursorOnToolResult to provider streams: agy extension needs an update");
-	const turn = turnInput(context.messages, typed.get(String(options.sessionId)));
-	if (turn.prompt.length === 0) throw unavailable("Google's agent answers the user's own new message only, not a turn in progress");
-	assertVerbatim(turn.prompt, turn.originals, turn.sent);
+	if (newInput(context.messages).length === 0) throw unavailable("Google's agent answers new input only, not a turn in progress");
 }
 
 async function run(model: Model, context: Context, options: Options, writer: StepWriter): Promise<void> {
@@ -1090,50 +1021,45 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	gate(context, options);
 	const socket = routerSocket();
 	if (!socket) throw noInstance("auth-router's socket is not available");
-	const name = account();
-	if (!name) throw noInstance("AGY_ACCOUNT names no account");
-	const only = `${ROUTER_PROVIDER}:${name}`;
 	const sessionId = options.sessionId as string;
 	const cwd = options.cwd ?? sessions.get(sessionId)?.cwd;
 	const stepOptions = cwd ? { ...options, cwd } : options;
 	const state = options.providerSessionState;
-	const selection = parseSelection(
-		await routerCall(socket, { v: 1, op: "token", provider: ROUTER_PROVIDER, model: model.id, only }, options.signal).catch((error: unknown) => {
-			options.signal?.throwIfAborted();
-			throw noInstance(`auth-router did not answer: ${errorText(error)}`);
-		}),
-	);
-	if (selection.status === "held") throw held(selection.retryAfterMs);
-	if (selection.status === "none") throw noInstance(selection.detail);
-	const { instance } = selection;
-	if (instance.login !== name) throw noInstance(`auth-router offered ${instance.login}, not ${name}`);
-	const key = `${PROVIDER}:${instance.login}:${sessionId}`;
-	const kept = state?.get(key);
-	const host = kept instanceof NativeHost ? kept : new NativeHost(instance.acpDir, instance.login);
-	for (const [other, entry] of state ?? []) {
-		if (other !== key && other.startsWith(`${PROVIDER}:`) && other.endsWith(`:${sessionId}`)) {
-			state?.delete(other);
-			entry.close();
+	const tried = new Set<string>();
+	let limited: ProviderHttpError | undefined;
+	for (;;) {
+		const selection = parseSelection(
+			await routerCall(socket, { v: 1, op: "token", provider: ROUTER_PROVIDER, model: model.id }, options.signal).catch((error: unknown) => {
+				options.signal?.throwIfAborted();
+				throw limited ?? noInstance(`auth-router did not answer: ${errorText(error)}`);
+			}),
+		);
+		if (selection.status === "held") throw held(selection.retryAfterMs);
+		if (selection.status === "none") throw limited ?? noInstance(selection.detail);
+		const { instance } = selection;
+		if (tried.has(instance.login)) throw limited ?? held(undefined);
+		tried.add(instance.login);
+		const key = `${PROVIDER}:${instance.login}:${sessionId}`;
+		const kept = state?.get(key);
+		const host = kept instanceof NativeHost ? kept : new NativeHost(instance.acpDir, instance.login);
+		for (const [other, entry] of state ?? []) {
+			if (other !== key && other.startsWith(`${PROVIDER}:`) && other.endsWith(`:${sessionId}`)) {
+				state?.delete(other);
+				entry.close();
+			}
 		}
-	}
-	state?.set(key, host);
-	try {
-		await host.step(model, context, stepOptions, writer);
-	} catch (error) {
-		if (error instanceof NotVerbatimError) throw error;
-		if (!(error instanceof ProviderHttpError)) {
-			options.signal?.throwIfAborted();
+		state?.set(key, host);
+		try {
+			await host.step(model, context, stepOptions, writer);
+			return;
+		} catch (error) {
+			if (!(error instanceof ProviderHttpError) || error.status !== 429) throw error;
+			await coolInstance(socket, instance, model.id, retryHint(error.message) ?? COOL_MS);
 			if (writer.output.content.length > 0) throw error;
-			throw unavailable(`agy failed before answering (${errorText(error)}); this turn goes to the next model`);
+			limited = error;
+		} finally {
+			if (!state) host.close();
 		}
-		if (error.status === 403) {
-			await coolInstance(socket, instance, "", DISABLED_COOL_MS);
-			throw unavailable(`${instance.login} is disabled by Google (${error.message}); agy stops for this turn`, DISABLED_COOL_MS);
-		}
-		if (error.status === 429) await coolInstance(socket, instance, model.id, retryHint(error.message) ?? COOL_MS);
-		throw error;
-	} finally {
-		if (!state) host.close();
 	}
 }
 
@@ -1153,8 +1079,6 @@ function remember(ctx: ExtensionContext): void {
 
 export default function agy(pi: ExtensionAPI): void {
 	pi.setLabel("Antigravity agent");
-	const shared = globalThis as unknown as Record<string, Set<string> | undefined>;
-	(shared[VERBATIM] ??= new Set()).add(PROVIDER);
 	pi.registerProvider(PROVIDER, {
 		baseUrl: "agy-acp://local",
 		apiKey: "not-used",
@@ -1172,11 +1096,6 @@ export default function agy(pi: ExtensionAPI): void {
 				maxTokens: 262_144,
 			},
 		],
-	});
-	pi.on("context", (event, ctx) => {
-		const id = ctx.sessionManager.getSessionId?.();
-		if (id) typed.set(String(id), recordTurn(event.messages));
-		return undefined;
 	});
 	pi.on("session_start", (_event, ctx) => remember(ctx));
 	pi.on("session_switch", (_event, ctx) => remember(ctx));

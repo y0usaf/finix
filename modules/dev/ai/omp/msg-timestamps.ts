@@ -37,12 +37,8 @@ function prefixContent(content: unknown, stamp: string): unknown {
 	return content.with(idx, { ...block, text: `${stamp} ${block.text}` });
 }
 
-const verbatim = (provider: string | undefined): boolean =>
-	provider !== undefined && ((globalThis as unknown as { ompVerbatimProviders?: Set<string> }).ompVerbatimProviders?.has(provider) ?? false);
-
 export default function msgTimestamps(pi: ExtensionAPI): void {
-	pi.on("context", async (event, ctx) => {
-		if (verbatim(ctx.model?.provider)) return undefined;
+	pi.on("context", async (event) => {
 		const messages = event.messages.map((msg) => {
 			if (msg.role !== "user" && msg.role !== "toolResult") return msg;
 			const stamp = formatTimestamp("timestamp" in msg ? msg.timestamp : undefined);
