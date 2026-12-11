@@ -1,0 +1,10 @@
+--- a/packages/coding-agent/src/session/agent-session.ts
++++ b/packages/coding-agent/src/session/agent-session.ts
+@@ -12515,6 +12515,7 @@
+ 		let turnError: unknown;
+ 		let observation: TurnObservation | undefined;
+ 		try {
++			await this.#recovery.maybeRestoreRetryFallbackPrimary();
+ 			if (!(await this.#runUsageAwarePreflightForNextModelCall())) return false;
+ 			const acceptTerminalEmptyStop = options?.acceptTerminalEmptyStop === true;
+ 			if (acceptTerminalEmptyStop) {

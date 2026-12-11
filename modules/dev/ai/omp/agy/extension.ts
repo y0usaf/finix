@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Database } from "bun:sqlite";
 import type { AssistantMessage, Context, Message, Model, SimpleStreamOptions, Tool, ToolCall, ToolResultMessage } from "@oh-my-pi/pi-ai";
@@ -8,7 +9,7 @@ import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { normalizeSchemaForMCP, toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import type { Socket, TCPSocketListener } from "bun";
+import type { Socket, UnixSocketListener } from "bun";
 
 export const PROVIDER = "agy";
 export const API = "agy-native";
@@ -27,13 +28,14 @@ const NATIVE_ONLY =
 const STRIPPED_ENV =
 	/^(GEMINI_API_KEY|GEMINI_HOME|GOOGLE_\w+|GCLOUD_PROJECT|CLOUDSDK_CORE_PROJECT|AGY_ACP_\w+|ANTIGRAVITY_HARNESS_PATH|BROWSER|PYTHONUNBUFFERED|ELECTRON_RUN_AS_NODE|CHROME_CRASHPAD_PIPE_NAME)$/i;
 const CA_BUNDLES = ["/etc/ssl/certs/ca-bundle.crt", "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"];
-const FINAL_NOTICE = /^\s*⚠\uFE0F?[^\S\n]*([^\n]+?)\s*$/;
-const RETRY_NOTICE = /(?:^|\n)[^\S\n]*(?:⚠\uFE0F?[^\S\n]*)?API error \(attempt \d+\):[^\S\n]*([^\n]+)/;
+export const FINAL_NOTICE = /^\s*⚠\uFE0F?[^\S\n]*([^\n]+?)\s*$/;
+export const RETRY_NOTICE = /(?:^|\n)[^\S\n]*(?:⚠\uFE0F?[^\S\n]*)?API error \(attempt \d+\):[^\S\n]*([^\n]+)/;
 const TRAILING_WARNING = /(?<=^|\n)[^\S\n]*⚠[^\n]*\s*$/;
 const QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bcode 429\b|\b[Qq]uota reached\b/;
 const ACCOUNT_DISABLED =
 	/service has been disabled in this account|violation of Terms of Service|antigravity\.google\.com\/appeal/i;
 const DISABLED_COOL_MS = 24 * 3600 * 1000;
+const ONE_TURN_MS = 1;
 export const MCP_NAME = "omp";
 export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release"];
 const ARCHIVE_TEXT = 1200;
@@ -114,13 +116,11 @@ function held(retryAfterMs: number | undefined): ProviderHttpError {
 	return unavailable(`auth-router holds the ${ROUTER_PROVIDER} account: it is cooling down`, retryAfterMs && retryAfterMs > 0 ? retryAfterMs : COOL_MS);
 }
 
-function noticeError(body: string, notice: RegExp): Error | undefined {
-	if (ACCOUNT_DISABLED.test(body)) {
-		const detail = body.replace(/^\s*⚠\uFE0F?\s*/u, "").trim() || body.trim();
-		return new ProviderHttpError(`Antigravity CLI account disabled: ${detail}`, 403, { code: "PERMISSION_DENIED" });
-	}
+export function noticeError(body: string, notice: RegExp): Error | undefined {
 	const detail = notice.exec(body)?.[1]?.trim();
-	return detail && QUOTA_EXHAUSTED.test(detail) ? rateLimited(detail) : undefined;
+	if (!detail) return undefined;
+	if (ACCOUNT_DISABLED.test(detail)) return new ProviderHttpError(`Antigravity CLI account disabled: ${detail}`, 403, { code: "PERMISSION_DENIED" });
+	return QUOTA_EXHAUSTED.test(detail) ? rateLimited(detail) : undefined;
 }
 
 function retryHint(message: string): number | undefined {
@@ -143,9 +143,11 @@ export function account(env: Record<string, string | undefined> = process.env): 
 
 const bot = (): string => process.env.OMP_BOT_NAME?.trim() ?? "";
 
-export function mcpServers(port: number | undefined, relay = process.env.AGY_MCP_RELAY): Json[] {
-	return relay && port ? [{ name: MCP_NAME, command: relay, args: [String(port)], env: [] }] : [];
+export function mcpServers(socket: string | undefined, relay = process.env.AGY_MCP_RELAY): Json[] {
+	return relay && socket ? [{ name: MCP_NAME, command: relay, args: [socket], env: [] }] : [];
 }
+
+const BRIDGE_SOCKET = /^\/[^\0\n]*\/agy-omp-[\w-]+\/mcp\.sock$/;
 
 function ompServer(entry: unknown): boolean {
 	return (
@@ -155,7 +157,7 @@ function ompServer(entry: unknown): boolean {
 		entry.command === process.env.AGY_MCP_RELAY &&
 		Array.isArray(entry.args) &&
 		entry.args.length === 1 &&
-		/^\d+$/.test(String(entry.args[0])) &&
+		BRIDGE_SOCKET.test(String(entry.args[0])) &&
 		Array.isArray(entry.env) &&
 		entry.env.length === 0
 	);
@@ -395,8 +397,9 @@ interface McpConnection {
 }
 
 class McpBridge {
-	readonly port: number;
-	readonly #server: TCPSocketListener<McpConnection>;
+	readonly socketPath: string;
+	readonly #dir: string;
+	readonly #server: UnixSocketListener<McpConnection>;
 	readonly #sockets = new Set<Socket<McpConnection>>();
 	#closed = false;
 
@@ -407,9 +410,11 @@ class McpBridge {
 	) {
 		const byName = new Map(tools.map(tool => [tool.name, tool]));
 		if (byName.size !== tools.length) throw new Error("Duplicate Antigravity CLI tool name");
+		this.#dir = fs.mkdtempSync(path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), "agy-omp-"));
+		fs.chmodSync(this.#dir, 0o700);
+		this.socketPath = path.join(this.#dir, "mcp.sock");
 		this.#server = Bun.listen<McpConnection>({
-			hostname: "127.0.0.1",
-			port: 0,
+			unix: this.socketPath,
 			socket: {
 				open: socket => {
 					socket.data = { buffer: "", decoder: new TextDecoder(), closed: false, ended: Promise.withResolvers<void>(), requests: new Set() };
@@ -440,7 +445,7 @@ class McpBridge {
 				error: socket => socket.terminate(),
 			},
 		});
-		this.port = this.#server.port;
+		fs.chmodSync(this.socketPath, 0o600);
 	}
 
 	close(): void {
@@ -453,6 +458,7 @@ class McpBridge {
 		}
 		this.#sockets.clear();
 		this.#server.stop(true);
+		fs.rmSync(this.#dir, { recursive: true, force: true });
 	}
 
 	#handle(socket: Socket<McpConnection>, line: string, byName: ReadonlyMap<string, McpTool>): void {
@@ -583,8 +589,10 @@ function stepText(type: number, payload: Uint8Array): string {
 
 export function agySteps(file: string, after: number): { idx: number; text: string }[] {
 	let db: Database | undefined;
+	const copy = fs.mkdtempSync(path.join(os.tmpdir(), "agy-store-"));
 	try {
-		db = new Database(file, { readonly: true });
+		for (const suffix of ["", "-wal"]) if (fs.existsSync(file + suffix)) fs.copyFileSync(file + suffix, path.join(copy, `store.db${suffix}`));
+		db = new Database(path.join(copy, "store.db"), { readonly: true });
 		const rows = db.query("SELECT idx, step_type, step_payload FROM steps WHERE idx > ? ORDER BY idx").all(after) as {
 			idx: number;
 			step_type: number;
@@ -595,6 +603,7 @@ export function agySteps(file: string, after: number): { idx: number; text: stri
 		return [];
 	} finally {
 		db?.close();
+		fs.rmSync(copy, { recursive: true, force: true });
 	}
 }
 
@@ -629,6 +638,14 @@ class StepWriter {
 
 	get done(): boolean {
 		return this.stream.done;
+	}
+
+	retractText(): boolean {
+		if (this.output.content.some(block => block.type === "toolCall")) return false;
+		this.#textIndex = undefined;
+		this.#thinkingIndex = undefined;
+		this.output.content = [];
+		return true;
 	}
 
 	write(kind: "text" | "thinking", delta: string): void {
@@ -729,7 +746,7 @@ interface NativeProcess {
 	close(): void;
 	cwd: string;
 	toolsKey: string;
-	port: number;
+	socket: string;
 }
 
 interface NativeSession {
@@ -840,9 +857,9 @@ export function assertVerbatim(prompt: readonly Json[], originals: readonly unkn
 	const own = originals.flatMap(original => texts(isJson(original) ? original.content : undefined));
 	const carried = sent === undefined || originals.every((original, at) => carries(sent[at], isJson(original) ? original.content : undefined));
 	if (carried && texted.length === own.length && texted.every((text, at) => typeof text === "string" && text === own[at])) return;
-	throw new NotVerbatimError("Antigravity CLI usage limit reached: session/prompt text is not the user's own message text, verbatim; agy receives nothing else retry-after-ms=60000", 429, {
+	throw new NotVerbatimError("Antigravity CLI usage limit reached: session/prompt text is not the user's own message text, verbatim; agy receives nothing else retry-after-ms=1", 429, {
 		code: "RESOURCE_EXHAUSTED",
-		headers: new Headers({ "retry-after-ms": "60000" }),
+		headers: new Headers({ "retry-after-ms": "1" }),
 	});
 }
 
@@ -855,7 +872,7 @@ function latestTurn(messages: readonly Message[]): AgyPayload | undefined {
 	return undefined;
 }
 
-async function hostTools(model: Model, tools: readonly Tool[] | undefined, options: Options): Promise<McpTool[]> {
+export async function hostTools(model: Model, tools: readonly Tool[] | undefined, options: Options): Promise<McpTool[]> {
 	const listed = (tools ?? []).flatMap(tool => {
 		if (!MCP_TOOLS.includes(tool.name)) return [];
 		const schema = normalizeSchemaForMCP(toolWireSchema(tool));
@@ -864,11 +881,8 @@ async function hostTools(model: Model, tools: readonly Tool[] | undefined, optio
 	const payload = { tools: listed.map(({ inputSchema, ...tool }) => ({ ...tool, input_schema: inputSchema })) };
 	const hooked = await options.onPayload?.(payload, model, options.signal);
 	if (!isJson(hooked) || !Array.isArray(hooked.tools)) return listed;
-	return hooked.tools.flatMap(entry =>
-		isJson(entry) && typeof entry.name === "string" && MCP_TOOLS.includes(entry.name) && isJson(entry.input_schema)
-			? [{ name: entry.name, description: String(entry.description ?? ""), inputSchema: entry.input_schema }]
-			: [],
-	);
+	const kept = new Set(hooked.tools.flatMap(entry => (isJson(entry) && typeof entry.name === "string" ? [entry.name] : [])));
+	return listed.filter(tool => kept.has(tool.name));
 }
 
 class NativeHost {
@@ -995,7 +1009,7 @@ class NativeHost {
 			(method, params) => method === "session/update" && this.#process === current && this.#onUpdate(params),
 			async (_method, params) => askPermission(params, this.#process === current && !bot() ? sessions.get(this.ompSession)?.ui : undefined),
 		);
-		const current: NativeProcess = { rpc, close, cwd, toolsKey, port: bridge.port };
+		const current: NativeProcess = { rpc, close, cwd, toolsKey, socket: bridge.socketPath };
 		this.#process = current;
 		void child.exited.then(code => lost(new Error(`Antigravity CLI exited with code ${code}`)), lost);
 		void rpc.closed.then(() => lost(new Error("Antigravity CLI ACP connection closed")));
@@ -1065,7 +1079,7 @@ class NativeHost {
 	async #openSession(cwd: string): Promise<void> {
 		const current = this.#process;
 		if (!current) throw new Error("Antigravity CLI process is unavailable");
-		const response = await current.rpc.request("session/new", { cwd, mcpServers: mcpServers(current.port) });
+		const response = await current.rpc.request("session/new", { cwd, mcpServers: mcpServers(current.socket) });
 		if (typeof response.sessionId !== "string") throw new Error("Antigravity CLI opened no session");
 		const opened = { sessionId: response.sessionId, configOptions: response.configOptions, turn: 0 };
 		if (this.#process !== current) throw new Error("Antigravity CLI stopped while opening its session");
@@ -1183,9 +1197,8 @@ class NativeHost {
 		if (params.sessionId !== this.#session?.id || !isJson(params.update)) return;
 		const update = params.update;
 		if (update.sessionUpdate === "usage_update") this.#contextTokens = positive(update.used) ?? this.#contextTokens;
-		else if (update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk") {
-			if (isJson(update.content) && update.content.type === "text" && typeof update.content.text === "string")
-				this.#stream(step, update.sessionUpdate === "agent_message_chunk" ? "text" : "thinking", update.content.text);
+		else if (update.sessionUpdate === "agent_message_chunk") {
+			if (isJson(update.content) && update.content.type === "text" && typeof update.content.text === "string") this.#stream(step, "text", update.content.text);
 		}
 	}
 
@@ -1218,7 +1231,7 @@ export function gate(context: Context, options: Options): void {
 	if (typeof options.loadCursorExecHandlers !== "function" || typeof options.cursorOnToolResult !== "function")
 		throw new Error("omp no longer passes loadCursorExecHandlers/cursorOnToolResult to provider streams: agy extension needs an update");
 	const turn = turnInput(context.messages, typed.get(String(options.sessionId)));
-	if (turn.prompt.length === 0) throw unavailable("Google's agent answers the user's own new message only, not a turn in progress");
+	if (turn.prompt.length === 0) throw unavailable("Google's agent answers the user's own new message only, not a turn in progress", ONE_TURN_MS);
 	assertVerbatim(turn.prompt, turn.originals, turn.sent);
 }
 
@@ -1258,10 +1271,10 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 		await host.step(model, context, stepOptions, writer);
 	} catch (error) {
 		if (error instanceof NotVerbatimError) throw error;
+		writer.retractText();
 		if (!(error instanceof ProviderHttpError)) {
 			options.signal?.throwIfAborted();
-			if (writer.output.content.length > 0) throw error;
-			throw unavailable(`agy failed before answering (${errorText(error)}); this turn goes to the next model`);
+			throw unavailable(`agy failed (${errorText(error)}); this turn goes to the next model`, ONE_TURN_MS);
 		}
 		if (error.status === 403) {
 			await coolInstance(socket, instance, "", DISABLED_COOL_MS);

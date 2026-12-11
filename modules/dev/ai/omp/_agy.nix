@@ -52,7 +52,8 @@
         --subst-var-by real ${binary} \
         --subst-var-by sha256 "$(sha256sum ${binary} | cut -d' ' -f1)" \
         --subst-var-by identities "$ids" \
-        --subst-var-by mcp "$mcp"
+        --subst-var-by mcp "$mcp" \
+        --subst-var-by tools "${lib.concatStringsSep " " mcpTools}"
       chmod +x $out/bin/agy
     '';
 in

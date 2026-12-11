@@ -31,6 +31,7 @@ inputs: let
           ./dev/ai/omp/fallback-transformed-context-fit.patch
           ./dev/ai/omp/stale-plan-approval.patch
           ./dev/ai/omp/ctrl-o-reveal-hidden-tools.patch
+          ./dev/ai/omp/agent-initiated-fallback-restore.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings

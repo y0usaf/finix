@@ -84,7 +84,14 @@ async function handle(message: any): Promise<void> {
 	}
 	if (method === "session/set_config_option") return send({ id, result: { configOptions: options } });
 	if (method === "session/prompt") {
-		prompts++;
+		const counter = path.join(process.env.HOME!, "fake-agy.count");
+		prompts = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
+		fs.writeFileSync(counter, String(prompts));
+		if (prompts === 3) {
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "partial answer before agy dies" } });
+			setTimeout(() => process.exit(9), 50);
+			return;
+		}
 		if (prompts > 2) {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "⚠ Individual quota reached (RESOURCE_EXHAUSTED). Resets in 1s." } });
 			return send({ id, result: { stopReason: "end_turn" } });
@@ -93,6 +100,7 @@ async function handle(message: any): Promise<void> {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "board answered" } });
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
+		update(params.sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking about the board" } });
 		const { tools, result, refused } = await mcp();
 		log({ ev: "mcp", tools, result, refused });
 		store(params.sessionId, params.prompt[0].text, result);

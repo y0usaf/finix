@@ -2,11 +2,12 @@ import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
-const probe = globalThis as unknown as { agyProbe: { runs: number; board: number; hooked: unknown[]; fallback: string[]; mention?: (text: string) => void } };
+const probe = globalThis as unknown as { agyProbe: { runs: number; board: number; hooked: unknown[]; fallback: string[]; mention?: (text: string) => void; wake?: (customType: string, text: string) => void } };
 probe.agyProbe = { runs: 0, board: 0, hooked: [], fallback: [] };
 const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 export default function agyProbe(pi: ExtensionAPI): void {
+	probe.agyProbe.wake = (customType, text) => pi.sendMessage({ customType, content: text, display: true, attribution: "agent" }, { triggerTurn: true });
 	probe.agyProbe.mention = text =>
 		pi.sendMessage(
 			{ customType: "board-mention", content: text, display: true, attribution: "agent", details: { mentions: [{ id: "01M9JBNNZXPPQ7P1QC5P6EH9MZ", author: "Robert", topic: "wren/pilot", hop: 1, body: "Wren, next story beat?" }] } },

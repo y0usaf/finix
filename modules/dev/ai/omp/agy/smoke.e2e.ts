@@ -14,7 +14,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { Snowflake } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-const KEYS = ["PATH", "AUTH_ROUTER_SOCKET", "AGY_BIN", "AGY_ACCOUNT", "AGY_BOT", "AGY_MCP_RELAY", "OPTCHAT_DIR", "GEMINI_API_KEY", "OMP_BOT_NAME"];
+const KEYS = ["PATH", "XDG_RUNTIME_DIR", "AUTH_ROUTER_SOCKET", "AGY_BIN", "AGY_ACCOUNT", "AGY_BOT", "AGY_MCP_RELAY", "OPTCHAT_DIR", "GEMINI_API_KEY", "OMP_BOT_NAME"];
 
 describe("finix agy extension behind agy-guard", () => {
 	let tempDir: string;
@@ -24,8 +24,11 @@ describe("finix agy extension behind agy-guard", () => {
 
 	beforeEach(() => {
 		tempDir = path.join(os.tmpdir(), `finix-agy-smoke-${Snowflake.next()}`);
-		fs.mkdirSync(path.join(tempDir, "acp", "agy2"), { recursive: true });
-		fs.symlinkSync(process.env.FINIX_OMP_AGY_IDENTITY!, path.join(tempDir, "acp", "agy2", "GEMINI.md"));
+		const account = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2");
+		fs.rmSync(account, { recursive: true, force: true });
+		fs.mkdirSync(account, { recursive: true });
+		fs.symlinkSync(process.env.FINIX_OMP_AGY_IDENTITY!, path.join(account, "GEMINI.md"));
+		fs.mkdirSync(path.join(tempDir, "run"), { recursive: true, mode: 0o700 });
 		for (const key of KEYS) savedEnv[key] = process.env[key];
 	});
 
@@ -42,6 +45,7 @@ describe("finix agy extension behind agy-guard", () => {
 	it("runs a switched bot on its own account: verbatim turns, identity only in its Nix-placed file, board over MCP, OptChat tail, quota -> other model", async () => {
 		const log = path.join(process.env.HOME!, "fake-agy.log");
 		fs.rmSync(log, { force: true });
+		fs.rmSync(path.join(process.env.HOME!, "fake-agy.count"), { force: true });
 		const cooled = new Map<string, string>();
 		const asked: Record<string, unknown>[] = [];
 		const routerPath = path.join(tempDir, "router.sock");
@@ -63,13 +67,38 @@ describe("finix agy extension behind agy-guard", () => {
 						asked.push(request);
 						const ready = ["agy1", "agy2"].filter(name => !cooled.has(`antigravity-acp:${name}`) && (!request.only || request.only === `antigravity-acp:${name}`));
 						const login = ready[0];
-						reply = login ? { ok: true, login, acp_dir: path.join(tempDir, "acp", login) } : { ok: true, http_status: 429, retry_ms: 3_600_000, login_id: "" };
+						reply = login ? { ok: true, login, acp_dir: path.join(process.env.HOME!, ".local/share/omp/antigravity-acp", login) } : { ok: true, http_status: 429, retry_ms: 3_600_000, login_id: "" };
 					}
 					socket.write(`${JSON.stringify(reply)}\n`);
 				},
 			},
 		});
-		const anthropicBodies: { tools?: { name: string; defer_loading?: boolean }[] }[] = [];
+		const anthropicBodies: { tools?: { name: string; defer_loading?: boolean }[]; messages?: unknown[] }[] = [];
+		const anthropicProblems: string[] = [];
+		type Block = { type: string; id?: string; tool_use_id?: string; signature?: string; thinking?: string };
+		const blocks = (message: { content: unknown }): Block[] => (Array.isArray(message.content) ? (message.content as Block[]) : [{ type: "text" }]);
+		const anthropicProblem = (body: { tools?: { defer_loading?: boolean }[]; messages?: { role: string; content: unknown }[] }): string | undefined => {
+			if (!(body.tools ?? []).some(tool => tool.defer_loading !== true)) return "At least one tool must have defer_loading=false. All tools cannot be deferred.";
+			const messages = (body.messages ?? []).filter(message => message.role !== "system");
+			if (messages[0]?.role !== "user") return "the first message must be the user's";
+			for (let index = 0; index < messages.length; index++) {
+				const message = messages[index];
+				if (index > 0 && messages[index - 1].role === message.role && message.role === "assistant") return `two assistant messages in a row at ${index}`;
+				for (const block of blocks(message)) {
+					if ((block.type === "thinking" || block.type === "redacted_thinking") && message.role === "assistant" && !block.signature && block.type === "thinking") return `unsigned thinking block at ${index}`;
+				}
+				const uses = message.role === "assistant" ? blocks(message).filter(block => block.type === "tool_use").map(block => block.id) : [];
+				const next = messages[index + 1];
+				const results = next?.role === "user" ? blocks(next).filter(block => block.type === "tool_result").map(block => block.tool_use_id) : [];
+				for (const id of uses) if (!results.includes(id)) return `tool_use ${id} at ${index} has no tool_result right after it`;
+				if (message.role === "user" && index > 0) {
+					const before = messages[index - 1];
+					const used = before.role === "assistant" ? blocks(before).filter(block => block.type === "tool_use").map(block => block.id) : [];
+					for (const block of blocks(message)) if (block.type === "tool_result" && !used.includes(block.tool_use_id)) return `tool_result ${block.tool_use_id} at ${index} answers no tool_use right before it`;
+				}
+			}
+			return undefined;
+		};
 		const sse = (events: Record<string, unknown>[]) => events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
 		const anthropic = Bun.serve({
 			port: 0,
@@ -78,8 +107,11 @@ describe("finix agy extension behind agy-guard", () => {
 				if (!new URL(request.url).pathname.endsWith("/messages")) return new Response("not found", { status: 404 });
 				const body = await request.json();
 				anthropicBodies.push(body);
-				if (!(body.tools ?? []).some((tool: { defer_loading?: boolean }) => tool.defer_loading !== true))
-					return Response.json({ type: "error", error: { type: "invalid_request_error", message: "At least one tool must have defer_loading=false. All tools cannot be deferred." } }, { status: 400 });
+				const problem = anthropicProblem(body);
+				if (problem) {
+					anthropicProblems.push(problem);
+					return Response.json({ type: "error", error: { type: "invalid_request_error", message: problem } }, { status: 400 });
+				}
 				return new Response(
 					sse([
 						{ type: "message_start", message: { id: "msg_smoke", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
@@ -99,6 +131,7 @@ describe("finix agy extension behind agy-guard", () => {
 		const optchat = path.join(tempDir, "optchat");
 		Object.assign(process.env, {
 			PATH: `${bin}:${process.env.PATH}`,
+			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
 			AUTH_ROUTER_SOCKET: routerPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
 			AGY_ACCOUNT: "agy2",
@@ -161,7 +194,7 @@ describe("finix agy extension behind agy-guard", () => {
 			const opened = sent("agy2", "session/new").map(entry => JSON.parse(entry.line).params);
 			expect(opened).toHaveLength(1);
 			expect(opened[0].cwd).toBe(tempDir);
-			expect(opened[0].mcpServers).toEqual([{ name: "omp", command: process.env.FINIX_OMP_AGY_RELAY, args: [expect.stringMatching(/^\d+$/)], env: [] }]);
+			expect(opened[0].mcpServers).toEqual([{ name: "omp", command: process.env.FINIX_OMP_AGY_RELAY, args: [expect.stringMatching(/\/agy-omp-[\w-]+\/mcp\.sock$/)], env: [] }]);
 			expect(sent("agy2", "session/prompt").map(entry => JSON.parse(entry.line).params)).toEqual([{ sessionId: "fake-agy2", prompt: [{ type: "text", text: "hello agy" }] }]);
 			expect(entries().some(entry => entry.ev === "line" && entry.line.includes(identity.slice(0, 40)))).toBe(false);
 			const mcp = entries().filter(entry => entry.ev === "mcp");
@@ -198,9 +231,26 @@ describe("finix agy extension behind agy-guard", () => {
 				"Read a body with board_read id=<id> before acting. They are acked automatically when this turn ends.",
 				"</board-mention>",
 			].join("\n");
+			const settle = async (customType: string) => {
+				for (let tries = 0; tries < 200; tries++) {
+					const messages = session.agent.state.messages;
+					const at = messages.findLastIndex(message => message.role === "custom" && (message as { customType?: string }).customType === customType);
+					if (at >= 0 && messages.slice(at + 1).some(message => message.role === "assistant") && !session.isStreaming) return;
+					await Bun.sleep(25);
+				}
+				throw new Error(`no answer to the ${customType} message`);
+			};
+			(probe as unknown as { wake: (customType: string, text: string) => void }).wake("advisor", "Advisor: check the facts rule before the next beat.");
+			await settle("advisor");
+			await session.waitForIdle();
+			const advised = session.agent.state.messages.findLast(message => message.role === "assistant");
+			expect(advised?.role === "assistant" && `${advised.provider}/${advised.model}`).toBe("anthropic/claude-opus-5-5");
+			expect(sent("agy2", "session/prompt")).toHaveLength(1);
 			(probe as unknown as { mention: (text: string) => void }).mention(stub);
+			await settle("board-mention");
 			await session.waitForIdle();
 			const mentioned = session.agent.state.messages.findLast(message => message.role === "assistant");
+			console.log("agy smoke: after the board mention,", session.model?.provider, JSON.stringify(session.agent.state.messages.slice(-4).map(m => [m.role, (m as { provider?: string }).provider, (m as { stopReason?: string }).stopReason, (m as { errorMessage?: string }).errorMessage])));
 			expect(sent("agy2", "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
 				[{ type: "text", text: stub }],
@@ -209,21 +259,27 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(JSON.stringify(mentioned)).toContain("board answered");
 
 			await session.sendUserMessage("third turn");
+			const crashed = session.agent.state.messages.findLast(message => message.role === "assistant");
+			expect(crashed?.role === "assistant" && `${crashed.provider}/${crashed.model}`).toBe("anthropic/claude-opus-5-5");
+			expect(cooled.has("antigravity-acp:agy2")).toBe(false);
+			await session.sendUserMessage("fourth turn");
 			const last = session.agent.state.messages.findLast(message => message.role === "assistant");
 			expect(sent("agy2", "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
 				[{ type: "text", text: stub }],
 				[{ type: "text", text: "third turn" }],
+				[{ type: "text", text: "fourth turn" }],
 			]);
 			expect(cooled.has("antigravity-acp:agy2")).toBe(true);
 			expect(entries().some(entry => entry.login === "agy1")).toBe(false);
 			expect(asked.every(request => request.only === "antigravity-acp:agy2")).toBe(true);
 			console.log(`agy smoke: Opus fallback request tools ${JSON.stringify(anthropicBodies.map(body => (body.tools ?? []).map(tool => [tool.name, tool.defer_loading === true])))}`);
-			expect(anthropicBodies.length).toBeGreaterThan(0);
+			expect(anthropicProblems).toEqual([]);
+			expect(anthropicBodies.length).toBeGreaterThan(1);
 			for (const body of anthropicBodies) expect((body.tools ?? []).some(tool => tool.defer_loading !== true)).toBe(true);
 			expect(last?.role === "assistant" && `${last.provider}/${last.model}`).toBe("anthropic/claude-opus-5-5");
 			expect(JSON.stringify(last)).toContain("opus answered");
-			console.log("agy smoke: verbatim user and board-mention turns, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
+			console.log("agy smoke: verbatim user and board-mention turns, agy -> advisor turn on Opus -> board mention back on agy, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
 		} finally {
 			router.stop(true);
 			anthropic.stop(true);
