@@ -644,7 +644,7 @@ in {
             advisor.enabled = true;
             advisor.reviewMode = "agent-end";
             advisor.continueSeverity = "blocker";
-            bash.gitGuard = true;
+            bash.gitGuard = false;
             startup.checkUpdate = false;
             startup.setupWizard = false;
             startup.quiet = true;
