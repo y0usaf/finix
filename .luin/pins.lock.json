@@ -668,12 +668,12 @@
       "type": "github"
     },
     "omp-bot": {
-      "lastModified": 1797028587,
-      "narHash": "sha256-5aDnNjoBHzKnP9i1AV1F3DtLriCJorDQkAqGFDCGdbk=",
+      "lastModified": 1797029376,
+      "narHash": "sha256-BZ1B4QFHdLSJsVnZ57OMGQA/S8EwCoF3irorZcv/vHg=",
       "owner": "y0usaf",
       "pinType": "fetch",
       "repo": "omp-bot",
-      "rev": "ac88b83a7038e68f4d97538d87e655af9aa65bef",
+      "rev": "816f2a0f36f5988632f9191b8d4f723a474389c2",
       "type": "github"
     },
     "paseo": {
