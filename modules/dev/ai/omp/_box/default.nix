@@ -2,6 +2,7 @@
   lib,
   pkgs,
   omp,
+  interactiveEnv ? {},
   shares ? [],
   user ? "y0usaf",
 }: let
@@ -35,7 +36,14 @@
       -o BatchMode=yes -o SendEnv=TERM $tty ${user}@127.0.0.1 \
       "exec sh -c $(printf %q "$seed cd $(printf %q "$PWD") && exec $(printf %q "''${OMP_BOX_PROGRAM:-${omp}/bin/omp}") $(for a in "$@"; do printf %q "$a"; printf ' '; done)")"
   '';
-  local = pkgs.writeShellScriptBin "omp" ''exec ${omp}/bin/omp "$@"'';
+  local = pkgs.writeShellScriptBin "omp" ''
+    ${lib.optionalString (interactiveEnv != {}) ''
+      if [ -z "''${OMP_BOT_NAME-}" ]; then
+        export ${lib.concatStringsSep " " (lib.mapAttrsToList (name: value: "${name}=${lib.escapeShellArg value}") interactiveEnv)}
+      fi
+    ''}
+    exec ${omp}/bin/omp "$@"
+  '';
   cli = pkgs.writeShellApplication {
     name = "omp-box";
     runtimeInputs = [pkgs.coreutils pkgs.util-linux pkgs.openssh pkgs.findutils pkgs.jq];

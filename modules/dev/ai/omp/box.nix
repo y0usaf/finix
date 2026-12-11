@@ -1405,6 +1405,9 @@
     inherit user;
     inherit shares;
     inherit (inputPackages.oh-my-pi) omp;
+    interactiveEnv = lib.optionalAttrs (config.environment.variables ? PI_AGY_ACCOUNTS) {
+      inherit (config.environment.variables) PI_AGY_ACCOUNTS PI_AGY_DIRS PI_AGY_PATH PI_AGY_MCP_RELAY;
+    };
   };
 
   selftestBox = mkBox {
