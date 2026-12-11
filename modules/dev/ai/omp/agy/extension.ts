@@ -114,13 +114,15 @@ export function unavailable(detail: string, retryAfterMs = COOL_MS): ProviderHtt
 	});
 }
 
-function noInstance(detail: string): ProviderHttpError {
-	return unavailable(`no signed-in auth-router ${ROUTER_PROVIDER} instance (${detail}); sign one in with: ${SIGN_IN}`);
+class LocalAgyError extends Error {
+	readonly errorId = create(Flag.Safeguard);
 }
 
-class SafeguardError extends Error {
-	readonly errorId = create(Flag.Safeguard);
+function noInstance(detail: string, signIn = false): LocalAgyError {
+	return new LocalAgyError(`Antigravity unavailable: ${detail}${signIn ? `; sign in with: ${SIGN_IN}` : ""}`);
+}
 
+class SafeguardError extends LocalAgyError {
 	constructor(readonly reason: string) {
 		super(`Antigravity safeguard: ${reason}`);
 	}
@@ -1157,7 +1159,7 @@ class NativeHost {
 		current.canLoad = isJson(capabilities) && capabilities.loadSession === true;
 		await rpc.request("authenticate", { methodId: "oauth-personal" }).catch((error: unknown) => {
 			if (error instanceof SafeguardError) throw error;
-			throw noInstance(`agy is not signed in: ${errorText(error)}`);
+			throw noInstance(`agy is not signed in: ${errorText(error)}`, true);
 		});
 	}
 
@@ -1442,7 +1444,7 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	);
 	if (selection.status === "disabled") throw unavailable(accountDisabled(selection.login, "auth-router holds it as disabled", sessions.get(sessionId)?.ui, sessionId), ONE_TURN_MS);
 	if (selection.status === "held") throw held(selection.retryAfterMs);
-	if (selection.status === "none") throw noInstance(selection.detail);
+	if (selection.status === "none") throw noInstance(`no signed-in auth-router ${ROUTER_PROVIDER} instance (${selection.detail})`, true);
 	const { instance } = selection;
 	reported.delete(instance.login);
 	if (!names.includes(instance.login)) throw noInstance(`auth-router offered ${instance.login}, not one of ${names.join(", ")}`);
@@ -1468,7 +1470,7 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 			writer.endAfterTools(`\n\n[agy stopped after running tools in this turn: ${errorText(error)}. The turn ends here so nothing runs twice; the next turn may go to another model.]`);
 			return;
 		}
-		if (error instanceof SafeguardError) throw error;
+		if (error instanceof LocalAgyError) throw error;
 		if (status === undefined) {
 			options.signal?.throwIfAborted();
 			throw unavailable(`agy failed (${errorText(error)}); this turn goes to the next model`, ONE_TURN_MS);

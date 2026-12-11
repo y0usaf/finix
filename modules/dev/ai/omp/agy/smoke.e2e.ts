@@ -991,6 +991,12 @@ describe("finix agy extension behind agy-guard", () => {
 				if (event.type === "retry_fallback_applied") fallbacks.push(event);
 			});
 			expect(AIError.is(503, AIError.Flag.Safeguard)).toBe(false);
+			delete process.env.PI_AGY_ACCOUNTS;
+			expect((await bot.turn("test missing account configuration")).by).toBe("anthropic/claude-opus-5-5");
+			expect(fallbacks.at(-1)?.reason).toContain("Antigravity unavailable: PI_AGY_ACCOUNTS names no account");
+			expect(router.replies).toEqual([]);
+			expect(fakeLog()).toEqual([]);
+			process.env.PI_AGY_ACCOUNTS = ACCOUNTS;
 			expect((await bot.turn("plant a steering edit")).by).toBe("anthropic/claude-opus-5-5");
 			expect(router.replies).toEqual([]);
 			expect(fakeLog()).toEqual([]);
@@ -1002,7 +1008,7 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(fakeLog()).toEqual([]);
 			expect(router.cools).toEqual([]);
 			expect(router.holds.size).toBe(0);
-			expect(retries).toHaveLength(2);
+			expect(retries).toHaveLength(3);
 			for (const retry of retries) {
 				expect(retry.delayMs).toBe(0);
 				expect(AIError.is(retry.errorId, AIError.Flag.Safeguard)).toBe(true);
@@ -1021,7 +1027,7 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(router.cools[0]).toMatchObject({ id: "antigravity-acp:agy2", model: "gemini-4-neon", status: 429 });
 			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
 			expect(fakeLog().some(entry => String(entry.login).startsWith("agy1"))).toBe(false);
-			console.log("agy smoke: verbatim mismatch -> Opus before router access, real guard startup refusal -> Opus without a cooldown, Google quota -> agy2 cooldown and Opus; no agy1");
+			console.log("agy smoke: missing configuration and verbatim mismatch -> Opus before router access, real guard startup refusal -> Opus without a cooldown, Google quota -> agy2 cooldown and Opus; no agy1");
 		} finally {
 			router.stop();
 			anthropic.stop(true);
