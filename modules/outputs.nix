@@ -131,6 +131,30 @@ inputs: let
         doInstallCheck = false;
         disallowedReferences = [];
       };
+  agySystemPromptGuard = let
+    agy = import ./dev/ai/omp/_agy.nix {inherit pkgs;};
+    fake = pkgs.writeShellScript "fake-agy" ''exec ${pkgs.python3}/bin/python3 ${./dev/ai/omp/agy/guard.e2e.py} fake "$@"'';
+    desktop = hosts.y0usaf-desktop.config;
+    src = lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.fileFilter (file: lib.any file.hasExt ["ts" "js" "mjs" "py" "sh" "luau" "lua" "nix"]) ./.;
+    };
+    facts = pkgs.writeText "agy-facts.json" (builtins.toJSON {
+      userFiles = lib.concatMap (user: lib.attrNames (user.files or {})) (lib.attrValues desktop.manzil.users);
+      hostAgy = desktop.environment.variables.PI_AGY_PATH;
+    });
+  in
+    pkgs.runCommand "agy-system-prompt-guard" {
+      nativeBuildInputs = [pkgs.python3 pkgs.bun pkgs.util-linux pkgs.coreutils];
+    } ''
+      export HOME="$TMPDIR/home"
+      mkdir -p "$HOME"
+      cd "$TMPDIR"
+      python3 ${./dev/ai/omp/agy/guard.e2e.py} check --src ${src} --facts ${facts} \
+        --config ${desktop.manzil.users.y0usaf.files.".omp/agent/config.yml".source} \
+        --agy ${agy.guarded fake}/bin/agy --ext ${./dev/ai/omp/agy/extension.ts}
+      touch $out
+    '';
   omp = pkgs.symlinkJoin {
     name = "omp-${ompBuild.version}";
     inherit (ompBuild) version;
@@ -470,6 +494,7 @@ in {
       omp-bot-tern-e2e = ompBotTernE2e;
       tern-typing-e2e = ternTypingE2e;
       omp-extensions-smoke = ompExtensionsSmoke;
+      agy-system-prompt-guard = agySystemPromptGuard;
     };
 
   formatter.${system} = inputPackages.alejandra.default;

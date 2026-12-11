@@ -17,6 +17,7 @@
     ## Rules
     - No code comments; no markdown besides README.md and AGENTS.md.
     - No tests unless asked, except e2e tests of the built artifact under `nix flake check`.
+    - Never change agy's (Antigravity CLI) system prompt in any way: no ACP `_meta`/prompt fields, no custom-agent, rule, skill, plugin, hook, GEMINI.md or AGENTS.md files for it, no persona or prompt text; spawn it only through the guarded `agy` wrapper (enforced by `nix flake check` `agy-system-prompt-guard`).
     - Ship requested changes (commit, push, bump ~/finix pin, switch, restart affected services); ask before deleting untracked files, rewriting pushed history, or external actions.
   '';
   hostSection = lib.optionalString (host != []) ''

@@ -12,7 +12,6 @@ import type { Socket, TCPSocketListener } from "bun";
 export const PROVIDER = "agy";
 export const API = "agy-native";
 const ROUTER_PROVIDER = "antigravity-acp";
-const AGENT = "omp-host-tools";
 const PAYLOAD = "antigravityAgent";
 const SIGN_IN = "auth-router login antigravity-acp agy1";
 const STARTUP_MS = 60_000;
@@ -22,19 +21,6 @@ const COOL_MS = 60_000;
 const MCP_PROTOCOL = "2025-06-18";
 const MAX_FRAME = 32 * 1024 * 1024;
 const EFFORTS = ["low", "medium", "high", "xhigh"];
-const AGENT_MD = [
-	"---",
-	`name: ${AGENT}`,
-	"description: Google's agent with omp's tools in place of its own.",
-	"mainAgent: true",
-	"subagent: false",
-	"tools: []",
-	"inheritCustomizations: true",
-	"excludeDefaultComponents: false",
-	"---",
-	"Your own built-in tools are turned off in this session. The tools you have are omp's, listed as `mcp_ide-tools_<name>`: use them for everything you do on this machine (running code and commands, reading and editing files, the coordination board, memory). A tool call that runs longer than about three minutes is cancelled, so start long jobs in the background and check on them.",
-	"",
-].join("\n");
 const NATIVE_ONLY =
 	"Antigravity CLI only runs Google's own agent for a session's own turns, with omp's tools over MCP on auth-router antigravity-acp instances; omp never drives agy as a model (Antigravity Additional Terms §6). Use another provider's model for subagents and side requests.";
 const STRIPPED_ENV =
@@ -236,6 +222,35 @@ function withTimeout<T>(operation: Promise<T>, ms: number, message: string): Pro
 	return Promise.race([operation, timeout]).finally(() => clearTimeout(timer));
 }
 
+const ACP_SHAPES: Record<string, string[]> = {
+	initialize: ["protocolVersion", "clientCapabilities", "clientInfo"],
+	authenticate: ["methodId"],
+	"session/new": ["cwd", "mcpServers"],
+	"session/prompt": ["sessionId", "prompt"],
+	"session/cancel": ["sessionId"],
+	"session/set_config_option": ["sessionId", "configId", "value"],
+};
+
+function underscoreKey(value: unknown): string | undefined {
+	for (const [key, item] of Array.isArray(value) ? value.entries() : isJson(value) ? Object.entries(value) : []) {
+		const found = typeof key === "string" && key.startsWith("_") ? key : underscoreKey(item);
+		if (found) return found;
+	}
+	return undefined;
+}
+
+export function assertStockAcp(method: string, params: Json): void {
+	const shape = ACP_SHAPES[method];
+	const problem = !shape
+		? "method"
+		: (Object.keys(params).find(key => !shape.includes(key)) ??
+			underscoreKey(params) ??
+			(method === "session/new" && !(Array.isArray(params.mcpServers) && params.mcpServers.length === 0) ? "mcpServers" : undefined) ??
+			(method === "session/set_config_option" && !["model", "thought_level"].includes(String(params.configId)) ? "configId" : undefined) ??
+			(method === "session/prompt" && !(Array.isArray(params.prompt) && params.prompt.every(block => isJson(block) && (block.type === "text" || block.type === "image"))) ? "prompt" : undefined));
+	if (problem) throw new Error(`agy ACP request refused: ${method} carries a non-stock ${problem}`);
+}
+
 class Rpc {
 	readonly closed: Promise<void>;
 	#next = 1;
@@ -257,6 +272,7 @@ class Rpc {
 	}
 
 	request<T = Json>(method: string, params: Json): Promise<T> {
+		assertStockAcp(method, params);
 		if (this.#done) return Promise.reject(new Error("Antigravity CLI ACP connection closed"));
 		const id = this.#next++;
 		const pending = Promise.withResolvers<unknown>();
@@ -266,6 +282,7 @@ class Rpc {
 	}
 
 	notify(method: string, params: Json): void {
+		assertStockAcp(method, params);
 		if (!this.#done) this.#write(JSON.stringify({ jsonrpc: "2.0", method, params }));
 	}
 
@@ -585,8 +602,6 @@ interface NativeProcess {
 	close(): void;
 	cwd: string;
 	toolsKey: string;
-	resume: boolean;
-	load: boolean;
 }
 
 interface NativeSession {
@@ -669,28 +684,10 @@ async function hostTools(model: Model, tools: readonly Tool[] | undefined, optio
 	);
 }
 
-export function botInstructions(env: Record<string, string | undefined> = process.env): string | undefined {
-	const name = env.OMP_BOT_NAME?.trim();
-	const state = env.OMP_BOT_STATE?.trim();
-	if (!name || !state) return undefined;
-	const parts = [`You are ${name}, one of y0usaf's omp bots. The coordination board and your memory are in your tools.`];
-	try {
-		const roster: unknown = JSON.parse(fs.readFileSync(path.join(state, "bots.json"), "utf8"));
-		const bot = Array.isArray(roster) ? roster.find(entry => isJson(entry) && entry.name === name) : undefined;
-		if (isJson(bot) && typeof bot.persona === "string" && bot.persona.trim()) parts.push(bot.persona.trim());
-	} catch {}
-	try {
-		const prompt = fs.readFileSync(path.join(state, "bots", name, "prompt.md"), "utf8").trim();
-		if (prompt) parts.push(prompt);
-	} catch {}
-	return parts.join("\n\n");
-}
-
 class NativeHost {
 	#process: NativeProcess | undefined;
 	#session: NativeSession | undefined;
 	#step: NativeStep | undefined;
-	#loading = false;
 	#draining: Promise<void> | undefined;
 	#contextTokens = 0;
 	#held: { kind: "text" | "thinking"; text: string } | undefined;
@@ -725,7 +722,7 @@ class NativeHost {
 				this.#stopProcess();
 				await this.#setup(step, this.#startProcess(cwd, tools, toolsKey));
 			}
-			if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd, botInstructions()));
+			if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd));
 			await this.#setup(step, this.#configure(model, options.reasoning));
 			step.controller.signal.throwIfAborted();
 			this.#prompt(step, input);
@@ -770,8 +767,6 @@ class NativeHost {
 		const binary = findAgy();
 		if (!binary) throw noInstance("agy is not installed: set PI_AGY_PATH");
 		if (!Bun.which("nc", { PATH: process.env.PATH ?? "" })) throw new Error("Antigravity CLI needs nc (netcat) on PATH to reach omp's tools");
-		const agentFile = Bun.file(path.join(this.geminiDir, "config", "agents", `${AGENT}.md`));
-		if (!(await agentFile.exists()) || (await agentFile.text()) !== AGENT_MD) await Bun.write(agentFile, AGENT_MD);
 		const bridge = new McpBridge(
 			tools,
 			(name, args) => this.#callTool(current, name, args),
@@ -784,8 +779,6 @@ class NativeHost {
 				[
 					binary,
 					"acp",
-					"--agent",
-					AGENT,
 					"--gemini-dir",
 					this.geminiDir,
 					"--disable-telemetry",
@@ -816,18 +809,15 @@ class NativeHost {
 			ndjson(child.stdout),
 			(method, params) => method === "session/update" && this.#process === current && this.#onUpdate(params),
 		);
-		const current: NativeProcess = { rpc, close, cwd, toolsKey, resume: false, load: false };
+		const current: NativeProcess = { rpc, close, cwd, toolsKey };
 		this.#process = current;
 		void child.exited.then(code => lost(new Error(`Antigravity CLI exited with code ${code}`)), lost);
 		void rpc.closed.then(() => lost(new Error("Antigravity CLI ACP connection closed")));
-		const init = await rpc.request("initialize", {
+		await rpc.request("initialize", {
 			protocolVersion: 1,
 			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
 			clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
 		});
-		const caps = isJson(init.agentCapabilities) ? init.agentCapabilities : {};
-		current.load = caps.loadSession === true;
-		current.resume = isJson(caps.sessionCapabilities) && isJson(caps.sessionCapabilities.resume);
 		await rpc.request("authenticate", { methodId: "oauth-personal" }).catch((error: unknown) => {
 			throw noInstance(`agy is not signed in: ${errorText(error)}`);
 		});
@@ -886,30 +876,12 @@ class NativeHost {
 		if (step) this.#settle(step, error);
 	}
 
-	async #openSession(cwd: string, instructions: string | undefined): Promise<void> {
+	async #openSession(cwd: string): Promise<void> {
 		const current = this.#process;
 		if (!current) throw new Error("Antigravity CLI process is unavailable");
-		const recorded = this.#session;
-		const request = {
-			cwd,
-			mcpServers: [],
-			...(instructions ? { _meta: { antigravity: { systemPrompt: { append: instructions } } } } : {}),
-		};
-		let opened: { sessionId: string; turn: number; configOptions?: unknown };
-		try {
-			if (!recorded || !(current.resume || current.load)) throw new Error("no session to reopen");
-			this.#loading = !current.resume;
-			const response = await current.rpc.request(current.resume ? "session/resume" : "session/load", { ...request, sessionId: recorded.id });
-			opened = { configOptions: response?.configOptions, sessionId: recorded.id, turn: recorded.turn };
-		} catch (error) {
-			if (this.#process !== current) throw error;
-			if (recorded) process.stderr.write(`agy: started a new session in place of ${recorded.id}: ${errorText(error)}\n`);
-			const response = await current.rpc.request("session/new", request);
-			if (typeof response.sessionId !== "string") throw new Error("Antigravity CLI opened no session");
-			opened = { sessionId: response.sessionId, configOptions: response.configOptions, turn: 0 };
-		} finally {
-			this.#loading = false;
-		}
+		const response = await current.rpc.request("session/new", { cwd, mcpServers: [] });
+		if (typeof response.sessionId !== "string") throw new Error("Antigravity CLI opened no session");
+		const opened = { sessionId: response.sessionId, configOptions: response.configOptions, turn: 0 };
 		if (this.#process !== current) throw new Error("Antigravity CLI stopped while opening its session");
 		this.#session = {
 			id: opened.sessionId,
@@ -1004,7 +976,7 @@ class NativeHost {
 
 	#onUpdate(params: Json): void {
 		const step = this.#step;
-		if (this.#loading || !step?.prompt || step.cancelling || step.controller.signal.aborted) return;
+		if (!step?.prompt || step.cancelling || step.controller.signal.aborted) return;
 		if (params.sessionId !== this.#session?.id || !isJson(params.update)) return;
 		const update = params.update;
 		if (update.sessionUpdate === "usage_update") this.#contextTokens = positive(update.used) ?? this.#contextTokens;
