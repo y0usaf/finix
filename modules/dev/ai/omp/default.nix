@@ -567,7 +567,7 @@ in {
     primaryModel = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Host-only primary model override for desktop OMP and host bots; keeps the shared catalog and boxed bots unchanged.";
+      description = "Host-only primary model override for y0usaf's interactive desktop OMP; host and boxed bots keep the shared catalog default.";
     };
     primaryFallbacks = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -677,6 +677,7 @@ in {
               advisor = "none";
             };
             extensions = map (path: "${extDir}/${path}") [
+              "agy.ts"
               "pi-chronobreak"
               "pi-donsetch"
               "msg-timestamps.ts"
