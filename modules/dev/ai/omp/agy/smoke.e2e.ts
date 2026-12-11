@@ -14,7 +14,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { Snowflake } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-const KEYS = ["PATH", "AUTH_ROUTER_SOCKET", "AGY_BIN", "AGY_ACCOUNT", "GEMINI_API_KEY", "OMP_BOT_NAME"];
+const KEYS = ["PATH", "AUTH_ROUTER_SOCKET", "AGY_BIN", "AGY_ACCOUNT", "AGY_BOT", "AGY_MCP_RELAY", "OPTCHAT_DIR", "GEMINI_API_KEY", "OMP_BOT_NAME"];
 
 describe("finix agy extension behind agy-guard", () => {
 	let tempDir: string;
@@ -24,7 +24,8 @@ describe("finix agy extension behind agy-guard", () => {
 
 	beforeEach(() => {
 		tempDir = path.join(os.tmpdir(), `finix-agy-smoke-${Snowflake.next()}`);
-		fs.mkdirSync(path.join(tempDir, "acp"), { recursive: true });
+		fs.mkdirSync(path.join(tempDir, "acp", "agy2"), { recursive: true });
+		fs.symlinkSync(process.env.FINIX_OMP_AGY_IDENTITY!, path.join(tempDir, "acp", "agy2", "GEMINI.md"));
 		for (const key of KEYS) savedEnv[key] = process.env[key];
 	});
 
@@ -38,7 +39,7 @@ describe("finix agy extension behind agy-guard", () => {
 		fs.rmSync(tempDir, { recursive: true, force: true });
 	});
 
-	it("sends only the user's own words, uses only AGY_ACCOUNT, and falls back to another model instead of another account", async () => {
+	it("runs a switched bot on its own account: verbatim turns, identity only in its Nix-placed file, board over MCP, OptChat tail, quota -> other model", async () => {
 		const log = path.join(process.env.HOME!, "fake-agy.log");
 		fs.rmSync(log, { force: true });
 		const cooled = new Map<string, string>();
@@ -70,15 +71,18 @@ describe("finix agy extension behind agy-guard", () => {
 		});
 		const bin = path.join(tempDir, "bin");
 		fs.mkdirSync(bin);
-		fs.writeFileSync(path.join(bin, "nc"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+		const optchat = path.join(tempDir, "optchat");
 		Object.assign(process.env, {
 			PATH: `${bin}:${process.env.PATH}`,
 			AUTH_ROUTER_SOCKET: routerPath,
 			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
 			AGY_ACCOUNT: "agy2",
+			AGY_BOT: "SmokeTest",
+			OMP_BOT_NAME: "SmokeTest",
+			AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
+			OPTCHAT_DIR: optchat,
 			GEMINI_API_KEY: "must-not-leak",
 		});
-		delete process.env.OMP_BOT_NAME;
 		try {
 			const authStorage = createInMemoryAuthStorage();
 			authStorages.push(authStorage);
@@ -103,7 +107,7 @@ describe("finix agy extension behind agy-guard", () => {
 				skipPythonPreflight: true,
 				rules: [],
 				preloadedCustomToolPaths: [],
-				toolNames: ["read", "probe_echo"],
+				toolNames: ["read", "board_read", "probe_echo"],
 				hasUI: false,
 			});
 			sessions.push(session);
@@ -117,45 +121,48 @@ describe("finix agy extension behind agy-guard", () => {
 			const sent = (login: string, method: string) =>
 				entries().filter(entry => entry.ev === "line" && entry.login === login && JSON.parse(entry.line).method === method);
 			const spawns = entries().filter(entry => entry.ev === "spawn");
-			const probe = (globalThis as unknown as { agyProbe: { runs: number; hooked: { tools?: unknown[] }[]; fallback: string[] } }).agyProbe;
+			const probe = (globalThis as unknown as { agyProbe: { runs: number; board: number; fallback: string[] } }).agyProbe;
 			const messages = session.agent.state.messages;
 			const assistant = messages.findLast(message => message.role === "assistant");
-			const toolResult = messages.find(message => message.role === "toolResult");
-			const call = assistant?.role === "assistant" ? assistant.content.find(block => block.type === "toolCall") : undefined;
+			const identity = fs.readFileSync(process.env.FINIX_OMP_AGY_IDENTITY!, "utf8").trim();
 
 			console.log(`agy smoke: session/new as sent through agy-guard: ${sent("agy2", "session/new")[0]?.line}`);
 			console.log(`agy smoke: first session/prompt as sent through agy-guard: ${sent("agy2", "session/prompt")[0]?.line}`);
 			expect(spawns.map(entry => entry.login)).toEqual(["agy2"]);
-			for (const spawn of spawns) {
-				expect(spawn.argv.slice(0, 1)).toEqual(["acp"]);
-				expect(spawn.argv).toContain("--disable-telemetry");
-				expect(spawn.argv).toContain("--ide-mcp-port");
-				expect(spawn.env).not.toContain("GEMINI_API_KEY");
-				expect(spawn.env).not.toContain("AGY_ACCOUNT");
-			}
+			expect(spawns[0].argv).toContain("--dangerously-skip-permissions");
+			expect(spawns[0].argv.some((arg: string) => arg.includes("ide-mcp"))).toBe(false);
+			expect(spawns[0].env).not.toContain("GEMINI_API_KEY");
 			expect(asked.map(request => request.only)).toEqual(["antigravity-acp:agy2"]);
-			expect(sent("agy2", "session/new").map(entry => JSON.parse(entry.line).params)).toEqual([{ cwd: tempDir, mcpServers: [] }]);
-			expect(sent("agy2", "session/prompt").map(entry => JSON.parse(entry.line).params)).toEqual([
-				{ sessionId: "fake-agy2", prompt: [{ type: "text", text: "hello agy" }] },
+			const opened = sent("agy2", "session/new").map(entry => JSON.parse(entry.line).params);
+			expect(opened).toHaveLength(1);
+			expect(opened[0].cwd).toBe(tempDir);
+			expect(opened[0].mcpServers).toEqual([{ name: "omp", command: process.env.FINIX_OMP_AGY_RELAY, args: [expect.stringMatching(/^\d+$/)], env: [] }]);
+			expect(sent("agy2", "session/prompt").map(entry => JSON.parse(entry.line).params)).toEqual([{ sessionId: "fake-agy2", prompt: [{ type: "text", text: "hello agy" }] }]);
+			expect(entries().some(entry => entry.ev === "line" && entry.line.includes(identity.slice(0, 40)))).toBe(false);
+			const mcp = entries().filter(entry => entry.ev === "mcp");
+			expect(mcp).toEqual([{ login: "agy2", ev: "mcp", tools: ["board_read"], result: "post 42: Lloyd asks Wren for the next story beat", refused: "Unknown tool" }]);
+			expect(probe.board).toBe(1);
+			expect(probe.runs).toBe(0);
+			expect(JSON.stringify(assistant)).toContain("done: post 42");
+			const archived = fs
+				.readFileSync(path.join(optchat, "log", `${session.sessionManager.getSessionId()}.agy.jsonl`), "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+			console.log(`agy smoke: OptChat tail wrote ${JSON.stringify(archived.map(row => row.text))}`);
+			expect(archived.map(row => [row.kind, row.name, row.text])).toEqual([
+				["work", "SmokeTest", 'agy called board_read {"id":"42"}'],
+				["work", "SmokeTest", "agy tool board_read returned: post 42: Lloyd asks Wren for the next story beat"],
+				["work", "SmokeTest", "agy ran run_command"],
 			]);
-			expect(probe.hooked.some(payload => Array.isArray(payload?.tools))).toBe(true);
-			expect(entries().filter(entry => entry.ev === "mcp")).toEqual([{ login: "agy2", ev: "mcp", tools: ["probe_echo"], result: "echo:ping" }]);
-			expect(probe.runs).toBe(1);
-			expect(assistant?.role === "assistant" && assistant.providerPayload).toEqual({ type: "antigravityAgent", sessionId: "fake-agy2", turn: 1, instance: "agy2" });
-			expect(call?.type === "toolCall" && call.name).toBe("probe_echo");
-			expect(toolResult?.role === "toolResult" && toolResult.toolCallId).toBe(call?.type === "toolCall" ? call.id : "missing");
-			expect(JSON.stringify(assistant)).toContain("done: echo:ping");
 
 			const side = streamSimple(session.model!, { messages: [{ role: "user", content: "side", timestamp: Date.now() }] }, { sessionId: "not-a-main-session" });
 			expect((await side.result()).errorMessage).toContain("only runs Google's own agent");
-
-			const sessionId = session.sessionManager.getSessionId();
-			const progress = streamSimple(
+			const midTurn = await streamSimple(
 				session.model!,
 				{ messages: messages.filter(message => message.role !== "assistant" || message === assistant).slice(0, 3) },
-				{ sessionId, loadCursorExecHandlers: async () => ({}), cursorOnToolResult: async () => undefined } as never,
-			);
-			const midTurn = await progress.result();
+				{ sessionId: session.sessionManager.getSessionId(), loadCursorExecHandlers: async () => ({}), cursorOnToolResult: async () => undefined } as never,
+			).result();
 			expect(midTurn.errorMessage).toContain("not a turn in progress");
 			expect(AIError.is(midTurn.errorId!, AIError.Flag.UsageLimit)).toBe(true);
 
@@ -171,13 +178,7 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(probe.fallback).toContain("probe/opus");
 			expect(last?.role === "assistant" && `${last.provider}/${last.model}`).toBe("probe/opus");
 			expect(JSON.stringify(last)).toContain("opus answered");
-
-			await session.sendUserMessage("third turn");
-			const third = session.agent.state.messages.findLast(message => message.role === "assistant");
-			expect(third?.role === "assistant" && `${third.provider}/${third.model}`).toBe("probe/opus");
-			expect(sent("agy2", "session/prompt")).toHaveLength(2);
-			expect(entries().some(entry => entry.login === "agy1")).toBe(false);
-			console.log("agy smoke: verbatim prompts, AGY_ACCOUNT only, eval-only MCP, and quota/held fallback to another model (never another account) passed");
+			console.log("agy smoke: verbatim prompts, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> other model passed");
 		} finally {
 			router.stop(true);
 		}

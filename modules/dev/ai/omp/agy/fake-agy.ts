@@ -1,11 +1,11 @@
+import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
-import * as net from "node:net";
 import * as path from "node:path";
 
 const argv = process.argv.slice(2);
 const flag = (name: string) => argv[argv.indexOf(name) + 1];
-const login = path.basename(flag("--gemini-dir"));
-const port = Number(flag("--ide-mcp-port"));
+const geminiDir = flag("--gemini-dir");
+const login = path.basename(geminiDir);
 const log = (entry: Record<string, unknown>) => fs.appendFileSync(path.join(process.env.HOME!, "fake-agy.log"), `${JSON.stringify({ login, ...entry })}\n`);
 log({ ev: "spawn", argv, env: Object.keys(process.env).sort() });
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -15,43 +15,73 @@ const options = [
 	{ id: "thought_level", type: "select", currentValue: "high", options: [{ value: "high" }] },
 ];
 let prompts = 0;
+let server: { name: string; command: string; args: string[] } | undefined;
 
-function mcp(): Promise<{ tools: string[]; result: string }> {
-	return new Promise((resolve, reject) => {
-		const socket = net.createConnection(port, "127.0.0.1");
+function mcp(): Promise<{ tools: string[]; result: string; refused: string }> {
+	const child = Bun.spawn([server!.command, ...server!.args], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env: {} });
+	const waiting = new Map<number, (value: any) => void>();
+	let id = 0;
+	void (async () => {
 		let buffer = "";
-		let id = 0;
-		const waiting = new Map<number, (value: any) => void>();
-		const call = (method: string, params: Record<string, unknown>) =>
-			new Promise<any>(done => {
-				waiting.set(++id, done);
-				socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-			});
-		socket.setEncoding("utf8");
-		socket.on("error", reject);
-		socket.on("data", chunk => {
-			buffer += chunk;
+		for await (const chunk of child.stdout) {
+			buffer += new TextDecoder().decode(chunk);
 			for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
 				const reply = JSON.parse(buffer.slice(0, end));
 				buffer = buffer.slice(end + 1);
 				waiting.get(reply.id)?.(reply.result ?? reply.error);
 			}
+		}
+	})();
+	const call = (method: string, params: Record<string, unknown>) =>
+		new Promise<any>(done => {
+			waiting.set(++id, done);
+			child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+			void child.stdin.flush();
 		});
-		socket.on("connect", async () => {
-			await call("initialize", { protocolVersion: "2025-06-18" });
-			const listed = await call("tools/list", {});
-			const tools = listed.tools.map((tool: { name: string }) => tool.name);
-			const result = await call("tools/call", { name: "probe_echo", arguments: { text: "ping" } });
-			resolve({ tools, result: result.content?.[0]?.text ?? JSON.stringify(result) });
-		});
-	});
+	return (async () => {
+		await call("initialize", { protocolVersion: "2025-06-18" });
+		const listed = await call("tools/list", {});
+		const result = await call("tools/call", { name: "board_read", arguments: { id: "42" } });
+		const refused = await call("tools/call", { name: "probe_echo", arguments: { text: "ping" } });
+		return { tools: listed.tools.map((tool: { name: string }) => tool.name), result: result.content?.[0]?.text ?? JSON.stringify(result), refused: refused.message ?? JSON.stringify(refused) };
+	})();
+}
+
+const varint = (n: number) => {
+	const out: number[] = [];
+	do {
+		out.push((n & 0x7f) | (n > 0x7f ? 0x80 : 0));
+		n = Math.floor(n / 128);
+	} while (n > 0);
+	return out;
+};
+const field = (n: number, body: Uint8Array | string) => {
+	const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
+	return new Uint8Array([...varint(n * 8 + 2), ...varint(bytes.length), ...bytes]);
+};
+const join = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap(part => [...part]));
+
+function store(sessionId: string, said: string, result: string): void {
+	const dir = path.join(geminiDir, "antigravity-cli", "conversations");
+	fs.mkdirSync(dir, { recursive: true });
+	const db = new Database(path.join(dir, `${sessionId}.db`));
+	db.run("CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)");
+	const insert = db.prepare("INSERT INTO steps (step_type, step_payload) VALUES (?, ?)");
+	insert.run(14, field(19, field(2, said)));
+	insert.run(15, field(20, field(7, join(field(1, "c1"), field(2, "board_read"), field(3, '{"id":"42"}')))));
+	insert.run(132, join(field(5, field(4, field(2, "board_read"))), field(140, field(2, field(1, result)))));
+	insert.run(21, field(5, field(4, field(2, "run_command"))));
+	db.close();
 }
 
 async function handle(message: any): Promise<void> {
 	const { id, method, params } = message;
 	if (method === "initialize") return send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
 	if (method === "authenticate") return send({ id, result: {} });
-	if (method === "session/new") return send({ id, result: { sessionId: `fake-${login}`, configOptions: options } });
+	if (method === "session/new") {
+		server = params.mcpServers[0];
+		return send({ id, result: { sessionId: `fake-${login}`, configOptions: options } });
+	}
 	if (method === "session/set_config_option") return send({ id, result: { configOptions: options } });
 	if (method === "session/prompt") {
 		prompts++;
@@ -59,8 +89,9 @@ async function handle(message: any): Promise<void> {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "⚠ Individual quota reached (RESOURCE_EXHAUSTED). Resets in 1s." } });
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
-		const { tools, result } = await mcp();
-		log({ ev: "mcp", tools, result });
+		const { tools, result, refused } = await mcp();
+		log({ ev: "mcp", tools, result, refused });
+		store(params.sessionId, params.prompt[0].text, result);
 		update(params.sessionId, { sessionUpdate: "usage_update", used: 1234, size: 1048576 });
 		update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `done: ${result}` } });
 		return send({ id, result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5 } } });
