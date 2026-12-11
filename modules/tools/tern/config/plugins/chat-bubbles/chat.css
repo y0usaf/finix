@@ -77,7 +77,7 @@
 	flex: 1 1 0;
 	min-width: 0;
 }
-:where(:root:not(#carly) .tv-block > .sf-chat-reader.sf-main:not([data-surface='omp.rewind']) > :not([data-role='omp.user']):not([data-role^='omp.assistant']):not([data-role='omp.advisor']):not([data-role='omp.queue']):not([data-role='omp.working']):not([data-role='omp.bot.you']):not([data-role='omp.bot.reply'])) {
+:where(:root:not(#carly) .tv-block > .sf-chat-reader.sf-main:not([data-surface='omp.rewind']) > :not([data-role='omp.user']):not([data-role='omp.assistant']):not([data-role='omp.assistant.rewound']):not([data-role='omp.advisor']):not([data-role='omp.queue']):not([data-role='omp.working']):not([data-role='omp.bot.you']):not([data-role='omp.bot.reply'])) {
 	margin-top: 6px;
 	margin-bottom: 6px;
 }
@@ -172,14 +172,14 @@
 	color: inherit;
 	border-color: rgb(255 255 255 / 14%);
 }
-:root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] {
+:root:not(#carly) .sf-chat-reader :is([data-role='omp.assistant'], [data-role='omp.assistant.rewound']) {
 	position: relative;
 	align-items: flex-start;
 	box-sizing: border-box;
 	padding-left: var(--av-pad, 0px);
 	margin-block: 6px 14px;
 }
-:root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md {
+:root:not(#carly) .sf-chat-reader :is([data-role='omp.assistant'], [data-role='omp.assistant.rewound']) > .sf-md {
 	position: relative;
 	z-index: 0;
 	box-sizing: border-box;
@@ -203,29 +203,29 @@
 	color: var(--bot-bubble-ink);
 	--t1: var(--bot-bubble-ink);
 }
-:root.tn-phone:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md {
+:root.tn-phone:not(#carly) .sf-chat-reader :is([data-role='omp.assistant'], [data-role='omp.assistant.rewound']) > .sf-md {
 	max-width: 100%;
 	padding: 9px 15px;
 }
-:root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a {
+:root:not(#carly) .sf-chat-reader :is([data-role='omp.assistant'], [data-role='omp.assistant.rewound']) > .sf-md .md a {
 	color: var(--bot-bubble-link, var(--sf-c-link));
 	text-decoration: underline;
 	text-decoration-color: rgb(from var(--bot-bubble-link, currentColor) r g b / 45%);
 }
-:root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md :not(pre) > code {
+:root:not(#carly) .sf-chat-reader :is([data-role='omp.assistant'], [data-role='omp.assistant.rewound']) > .sf-md .md :not(pre) > code {
 	background: var(--bot-bubble-code);
 	box-shadow: inset 0 0 0 1px var(--bot-bubble-code-ring);
 }
-:root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md pre {
+:root:not(#carly) .sf-chat-reader :is([data-role='omp.assistant'], [data-role='omp.assistant.rewound']) > .sf-md .md pre {
 	background: var(--bot-bubble-code);
 	border: 1px solid var(--bot-bubble-code-ring);
 	border-radius: 10px;
 }
-:root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > [data-role='omp.turn.usage'] {
+:root:not(#carly) .sf-chat-reader :is([data-role='omp.assistant'], [data-role='omp.assistant.rewound']) > [data-role='omp.turn.usage'] {
 	left: auto;
 	right: 0;
 }
-:root:not(#carly) .sf-chat-reader :is(.sf-card[data-role='omp.user'], [data-role^='omp.assistant']) .sf-md > .md:last-child > :last-child {
+:root:not(#carly) .sf-chat-reader :is(.sf-card[data-role='omp.user'], [data-role='omp.assistant'], [data-role='omp.assistant.rewound']) .sf-md > .md:last-child > :last-child {
 	margin-bottom: 0;
 }
 :root:not(#carly) .sf-chat-reader .md :not(pre) > code {

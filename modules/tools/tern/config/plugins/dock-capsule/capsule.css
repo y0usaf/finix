@@ -1,6 +1,11 @@
 html.lay-dock.tabs-v:not(.tabs-auto) {
-	--vt-room: 0px;
+	--vt-room: 0px !important;
 	--vt-w: 44px;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel,
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar {
+	left: 0 !important;
+	right: 0 !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) #panel .tn-stage {
 	left: calc(198px * var(--tn-zoom, 1)) !important;

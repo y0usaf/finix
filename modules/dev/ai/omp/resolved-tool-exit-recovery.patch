@@ -1,0 +1,26 @@
+diff --git a/packages/coding-agent/src/session/exit-diagnostics.ts b/packages/coding-agent/src/session/exit-diagnostics.ts
+--- a/packages/coding-agent/src/session/exit-diagnostics.ts
++++ b/packages/coding-agent/src/session/exit-diagnostics.ts
+@@ -237,7 +237,10 @@ function findUnfinishedTurn(
+ 	} else if (exit.kind === "normal" && !exit.pendingToolCalls?.length) {
+ 		return undefined;
+ 	}
+-	if (tail.role === "assistant" && !tail.content.some(isToolCallContent)) return undefined;
++	if (
++		tail.role === "assistant" &&
++		(!tail.content.some(isToolCallContent) || tail.stopReason === "stop")
++	) return undefined;
+ 
+ 	let previousAssistant: AssistantMessage | undefined;
+ 	for (let index = tailIndex; index >= 0; index--) {
+@@ -248,7 +251,9 @@ function findUnfinishedTurn(
+ 	}
+ 	if (
+ 		tail.role === "toolResult" &&
+-		(previousAssistant?.stopReason === "error" || previousAssistant?.stopReason === "aborted")
++		(previousAssistant?.stopReason === "error" ||
++			previousAssistant?.stopReason === "aborted" ||
++			previousAssistant?.stopReason === "stop")
+ 	) {
+ 		return undefined;
+ 	}

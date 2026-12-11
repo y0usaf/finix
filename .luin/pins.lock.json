@@ -228,7 +228,9 @@
   "nodes": {
     "alejandra": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794417255,
       "narHash": "sha256-Zclsi5WQdYxPPsFbAuPjuLQoKdUnQ+idCKPAhOKBNq8=",
@@ -240,7 +242,9 @@
     },
     "ash": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1793999352,
       "narHash": "sha256-4MKaiEI7LaKFFaHpexVYGfVM+HJYA02uQkkqhbCu0Q4=",
@@ -253,7 +257,9 @@
     },
     "auth-router": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1796998894,
       "narHash": "sha256-bqGVROmgDLIU9CslwCIffD24Wxf2B9Fnbkyc7O651Ec=",
@@ -274,7 +280,9 @@
     },
     "bolo": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1796674266,
       "narHash": "sha256-ZMBNiIvpeOefrNdyYLbO5g8njQFx7IANJRSRqVO6wW0=",
@@ -287,7 +295,9 @@
     },
     "bootvine": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794596610,
       "narHash": "sha256-/HiRoqYVy3k9ETi08nQSJlxiLdY1mEwR1x9wCOmIT+I=",
@@ -300,7 +310,9 @@
     },
     "claude-code-nix": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794960137,
       "narHash": "sha256-+pARhHaJijnv8acZJR93NoQjgud6NsoYa0zEpmgA5nc=",
@@ -312,7 +324,9 @@
     },
     "cleanker": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794947020,
       "narHash": "sha256-SutJzLamZ9xpFAgOevHdOfZJuiQdufx35zYjQaHXu2o=",
@@ -343,7 +357,9 @@
     },
     "cursors": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1796060217,
       "narHash": "sha256-u4bq8hC5lKrkyuLfEgLeDR7j7izvB7VVAd0aOgpDxis=",
@@ -355,7 +371,9 @@
     },
     "deepseek-harness-flake": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794313884,
       "narHash": "sha256-T4QSXb7qXkiXF8HU27Xz0eoKBZBJqN1qO8LdsrD8Mxo=",
@@ -367,7 +385,9 @@
     },
     "dsh-tern": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794973021,
       "narHash": "sha256-SaXTQwyCCpHF44P8i2wI6icXPX2MAQetVRdeSlyUUW4=",
@@ -380,9 +400,15 @@
     },
     "durapi": {
       "follows": {
-        "nixpkgs": ["nixpkgs"],
-        "pi": ["pi"],
-        "pi-donsetch": ["pi-donsetch"]
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "pi": [
+          "pi"
+        ],
+        "pi-donsetch": [
+          "pi-donsetch"
+        ]
       },
       "lastModified": 1793416173,
       "narHash": "sha256-NJibqTpI2y+eUTiOf34q8cb5CQSsUF4lOdKwmrwC06M=",
@@ -394,7 +420,9 @@
     },
     "ekko": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1793155304,
       "narHash": "sha256-/U+6+1SxEVofDV2G+VWtANJmhYmuRnT/AZ8Jnd0obRA=",
@@ -406,7 +434,9 @@
     },
     "finix": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794972273,
       "narHash": "sha256-+UGq/o6ShaJkjB0IrFs2gBIfrLLzMkoUj5NgMRtuC90=",
@@ -418,7 +448,9 @@
     },
     "fonts": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794686917,
       "narHash": "sha256-/WnSOrF4DAg05aUIcUy+ZrfbUVigaqID7a9F5z4tYY4=",
@@ -439,7 +471,9 @@
     },
     "iets": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794385027,
       "narHash": "sha256-YFfGtsQEw5MQECnyIQqfMC1Wp51Tz/8oPD062mptAbE=",
@@ -451,7 +485,9 @@
     },
     "leverage": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1795234136,
       "narHash": "sha256-aXfmu5ZcQpj5AgKb7miXiAdqrFjM6XegxGoklCf6ogA=",
@@ -464,7 +500,9 @@
     },
     "linear-cli": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1796313327,
       "narHash": "sha256-OIN6UcyC5odlrQBIz22UXpcoLQuTDSCal0M0b1VybF8=",
@@ -476,7 +514,9 @@
     },
     "luin": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1797009868,
       "narHash": "sha256-/uEUCLLJc2nZ8H+GZV5+p6CC/oVrTg6LY0bMiJg3YMA=",
@@ -499,7 +539,9 @@
     },
     "manzil": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1790687912,
       "narHash": "sha256-2cU7gxZN2Bbq9nVvYbjCJRhi9ECwvxbPQCtL400hzw8=",
@@ -511,7 +553,9 @@
     },
     "microvm": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794529892,
       "narHash": "sha256-m5iXk3ILiCuRpCgqYWNiGVFmu8YLh2FNxxaZj/Auc10=",
@@ -523,7 +567,9 @@
     },
     "mint": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1795280134,
       "narHash": "sha256-/Pc26NvKlH2eUkHices16CeNK/xwovb8xZxJyOLav/w=",
@@ -536,7 +582,9 @@
     },
     "monstar": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794585779,
       "narHash": "sha256-kK5N3Sz66/GeV2iFzBEBARjYLffONuywAsPOlGuvcSM=",
@@ -548,7 +596,9 @@
     },
     "nectarlink": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1795366338,
       "narHash": "sha256-Si8VLCoOxo4hXRwHYCRvkKSDKboV54ulRoVx1WAlrSs=",
@@ -560,7 +610,9 @@
     },
     "nh": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794858467,
       "narHash": "sha256-fnvVJNRVkurXxF7dNSfCCGk+EhEYkhl4yXPYgtKWiSs=",
@@ -572,8 +624,13 @@
     },
     "nix-generators": {
       "follows": {
-        "iets": ["strictix", "iets"],
-        "nixpkgs": ["nixpkgs"]
+        "iets": [
+          "strictix",
+          "iets"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1793972504,
       "narHash": "sha256-be3Gq7KqoY1jBIQg6jnjpw4ypzZgN/juqfvbupAoKaw=",
@@ -585,7 +642,9 @@
     },
     "nix-on-droid": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1793008205,
       "narHash": "sha256-V6bt1fv+nKIfg/lHPHC9rbV2yk2I3vOyOEibU3JgUCo=",
@@ -615,7 +674,9 @@
     },
     "nixpkgs-librewolf": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1787498568,
       "narHash": "sha256-9i/VTdusq/+NM/tz+J1Re+ojkMB8MBf0QshnYfzHz30=",
@@ -627,7 +688,9 @@
     },
     "obs-image-reaction": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1760729386,
       "narHash": "sha256-FNXtNwwRsHZ+h21xCIN//0CF5xjCPAlDJBKEgUmomjc=",
@@ -639,7 +702,9 @@
     },
     "obs-twitch-tts": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1793459846,
       "narHash": "sha256-GYQFpGofgHkXOt0Zyf4+JCG03Q1EB3n/RAFxTCkGyck=",
@@ -669,16 +734,18 @@
     },
     "omp-bot": {
       "lastModified": 1797029376,
-      "narHash": "sha256-BZ1B4QFHdLSJsVnZ57OMGQA/S8EwCoF3irorZcv/vHg=",
+      "narHash": "sha256-OWwnNNMejL+jcZuX4qTRpCCN/abnqmbSrpKa+Szq5Ao=",
       "owner": "y0usaf",
       "pinType": "fetch",
       "repo": "omp-bot",
-      "rev": "816f2a0f36f5988632f9191b8d4f723a474389c2",
+      "rev": "1991da0a5b668103c1a41a8590e2bb2fb4c3334e",
       "type": "github"
     },
     "paseo": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794972402,
       "narHash": "sha256-IOLnLC3lFJSgzOtrW6NxG/AroQXrl593t7ANyAl5BE4=",
@@ -690,7 +757,9 @@
     },
     "phi": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1796060217,
       "narHash": "sha256-T2C5J50N3CGVTsVPI30MXABAG0LXi0aTfL0GLNY5v3g=",
@@ -703,8 +772,12 @@
     },
     "pi": {
       "follows": {
-        "nixpkgs": ["nixpkgs"],
-        "nixpkgs-darwin-x64": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "nixpkgs-darwin-x64": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1791074476,
       "narHash": "sha256-DjWJE7KcCdNF/M3RrO76rKCSd6oFLo2dX9wFT0nwEXk=",
@@ -734,7 +807,9 @@
     },
     "pi-donsetch": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1793416174,
       "narHash": "sha256-DZ+E+Ajvr3fa5Oh6Z16KPxVdxcXCaUnWVQIXC9Aexng=",
@@ -746,8 +821,12 @@
     },
     "pi-harness": {
       "follows": {
-        "nixpkgs": ["nixpkgs"],
-        "pi": ["pi"]
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "pi": [
+          "pi"
+        ]
       },
       "lastModified": 1791080650,
       "narHash": "sha256-rmZ73GJv2nxz1EEOPWs6t1D0ujKO1mmcSAMP5c6fBhI=",
@@ -769,7 +848,9 @@
     },
     "rush": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794429882,
       "narHash": "sha256-LdADdbybpfTn9peKxyDTrMZd8UxlGAHrcP6aLgI3ah4=",
@@ -790,7 +871,9 @@
     },
     "strictix": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1796972563,
       "narHash": "sha256-JiT23HgE9sDfOjl3Dihib7aPGNSHWs8DrtflbCewWVw=",
@@ -821,7 +904,9 @@
     },
     "tern-script": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1794973686,
       "narHash": "sha256-7LHnwCfv4eXcN4m4UmbvXIAFJoafG0oIX9RlEmk+158=",
@@ -834,7 +919,9 @@
     },
     "tomoe": {
       "follows": {
-        "nixpkgs": ["nixpkgs"]
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "lastModified": 1796986853,
       "narHash": "sha256-IlxUTQVo4amBd3IeAv1oyyu624Lyx/BVXkJxpi5TRto=",
@@ -846,7 +933,9 @@
     },
     "tomoe-stable": {
       "follows": {
-        "tomoe": ["tomoe-stable--tomoe"]
+        "tomoe": [
+          "tomoe-stable--tomoe"
+        ]
       },
       "lastModified": 1796168582,
       "narHash": "sha256-LykJY1rF+nH4EZ2Pxq22W+PJJjQsGY8ep0n3WoNm2+o=",

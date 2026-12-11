@@ -300,13 +300,14 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] {
 	position: static;
+	box-sizing: border-box;
 	flex: none;
 	align-self: flex-start;
 	width: calc(var(--cc-omp-w) - var(--cc-left-w) - var(--cc-right-w));
 	height: 0;
 	min-height: 0;
 	margin: 0 0 0 calc(50% - var(--cc-omp-w) / 2 + var(--cc-left-w) + (var(--cc-editor-out) - var(--cc-editor-in)) / 2);
-	padding: 0 64px 0 8px;
+	padding: 0 calc(var(--cc-pill-w) + var(--cc-pill-gap) + 12px) 0 8px;
 	gap: 8px;
 	align-items: center;
 	overflow: visible;
@@ -324,10 +325,6 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-brand,
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-place {
 	display: none;
-}
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-status.sf-cut,
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] [data-role="omp.composer.usage"].sf-cut {
-	display: flex !important;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.model"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.effort"],
@@ -355,10 +352,11 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	font-weight: 500;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-status {
-	flex: 1 1 auto;
+	flex: 1 1 0;
 	min-width: 0;
 	height: var(--cc-chip);
 	align-items: center;
+	overflow: hidden;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-seg {
 	height: calc(var(--cc-chip) - 2px);
@@ -366,17 +364,26 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 	border-radius: calc(var(--cc-chip) / 2 - 1px);
 	font-size: 12px;
 	color: rgb(from var(--dock-fg) r g b / 78%);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.bar"] .sf-seg:hover {
 	background: rgb(from var(--dock-fg) r g b / 10%);
 	color: var(--dock-fg) !important;
 }
-html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.usage"] {
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.usage"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.rate"] {
 	margin-left: auto;
 	font-size: 12px;
 	color: rgb(from var(--dock-fg) r g b / 58%);
 	font-variant-numeric: tabular-nums;
-	flex: none;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.context"] {

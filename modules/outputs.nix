@@ -34,6 +34,7 @@ inputs: let
           ./dev/ai/omp/agent-initiated-fallback-restore.patch
           ./dev/ai/omp/verbatim-input.patch
           ./dev/ai/omp/safeguard-fallback.patch
+          ./dev/ai/omp/resolved-tool-exit-recovery.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings
