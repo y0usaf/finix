@@ -266,12 +266,22 @@
         --window-size=1920,1080 --user-agent=${lib.escapeShellArg userAgent}
     '';
   };
+  inherit (ompBox) luin;
+  storeMount = if luin then "/luin/pkgs" else "/nix/store";
+  storeProtection = ["ro" "nodev" "nosuid"];
 in {
   system.stateVersion = "24.05";
-  boot.initrd.systemd = {
-    tmpfiles.settings.luin."/luin/pkgs".L.argument = "/nix/store";
-    services.initrd-find-nixos-closure.unitConfig.RequiresMountsFor = ["/sysroot/luin/pkgs"];
-  };
+  boot.initrd.systemd =
+    if luin
+    then {
+      tmpfiles.settings.luin."${storeMount}".d.mode = "0755";
+      services.initrd-find-nixos-closure.unitConfig.RequiresMountsFor = lib.mkForce ["/sysroot${storeMount}"];
+    }
+    else {
+      tmpfiles.settings.luin."/luin/pkgs".L.argument = "/nix/store";
+      services.initrd-find-nixos-closure.unitConfig.RequiresMountsFor = ["/sysroot/luin/pkgs"];
+    };
+  boot.nixStoreMountOpts = lib.mkIf luin storeProtection;
 
   microvm = {
     hypervisor = "qemu";
@@ -284,7 +294,7 @@ in {
         {
           tag = "store";
           source = "/nix/store";
-          mountPoint = "/nix/store";
+          mountPoint = storeMount;
           proto = "9p";
           readOnly = true;
         }
@@ -477,7 +487,11 @@ in {
   security.sudo.wheelNeedsPassword = false;
 
   fileSystems =
-    {
+    lib.optionalAttrs luin {
+      "/nix/store".enable = false;
+      "${storeMount}".options = ["cache=loose"] ++ storeProtection;
+    }
+    // lib.optionalAttrs (!luin) {
       "/nix/store".options = ["cache=loose"];
       "/luin/pkgs" = {
         device = "/nix/store";
@@ -485,6 +499,8 @@ in {
         options = ["ro" "bind"];
         neededForBoot = true;
       };
+    }
+    // {
       "${home}/.omp/run" = {
         device = "tmpfs";
         fsType = "tmpfs";
@@ -517,6 +533,15 @@ in {
 
   systemd = {
     oomd.enable = false;
+    suppressedSystemUnits = lib.optional luin "nix-store.mount";
+    mounts = lib.optionals luin [
+      {
+        what = "store";
+        where = storeMount;
+        overrideStrategy = "asDropin";
+        unitConfig.DefaultDependencies = false;
+      }
+    ];
     network.networks."10-eth0" = {
       matchConfig.Driver = "virtio_net";
       networkConfig = {

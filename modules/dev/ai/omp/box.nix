@@ -1138,10 +1138,11 @@
   mkBox = {
     state,
     port,
+    luin ? false,
   }: let
     guest = flakeInputs.nixpkgs.lib.nixosSystem {
       specialArgs.ompBox = {
-        inherit user port seedMount bots;
+        inherit user port seedMount bots luin;
         boardPort = config.user.dev.ompBoard.port;
         inherit authRouterPort agyBots agyAccounts;
         inherit (config.user.dev.omp) agyWorkDirs;
@@ -1400,6 +1401,10 @@
     state = "${home}/.local/state/omp-box";
     port = 22422;
   };
+  luinBox = mkBox {
+    inherit (box) state port;
+    luin = true;
+  };
 
   pkg = pkgs.callPackage ./_box {
     inherit user;
@@ -1619,6 +1624,7 @@ in {
     finix.persistence.homeServices = ["omp-box" "omp-box-auth-router" "omp-box-grants" "omp-box-proxy" "omp-box-seed"];
     environment.systemPackages = [pkg];
     system.build.ompBoxRunner = box.runner;
+    system.build.ompBoxLuinRunner = luinBox.runner;
     system.build.ompBoxSeed = seed;
     system.build.ompBoxSelftest = selftest;
     system.build.ompBox = pkg;
