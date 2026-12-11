@@ -7,7 +7,7 @@ const flag = (name: string) => argv[argv.indexOf(name) + 1];
 const geminiDir = flag("--gemini-dir");
 const login = path.basename(geminiDir);
 const log = (entry: Record<string, unknown>) => fs.appendFileSync(path.join(process.env.HOME!, "fake-agy.log"), `${JSON.stringify({ login, ...entry })}\n`);
-log({ ev: "spawn", argv, env: Object.keys(process.env).sort() });
+log({ ev: "spawn", argv, env: Object.keys(process.env).sort(), pid: process.pid, guard: process.ppid });
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const update = (sessionId: string, body: Record<string, unknown>) => send({ method: "session/update", params: { sessionId, update: body } });
 const options = [
@@ -69,6 +69,29 @@ function agentapiShim(): void {
 	fs.writeFileSync(path.join(bin, "agentapi"), `#!/bin/sh\nexec "${real}" agentapi "$@"\n`, { mode: 0o755 });
 }
 
+const home = (name: string) => path.join(process.env.HOME!, name);
+const historyFile = (sessionId: string) => path.join(home("fake-agy.history"), `${sessionId}.jsonl`);
+
+function history(sessionId: string): { said: string; answered: string }[] {
+	if (!fs.existsSync(historyFile(sessionId))) return [];
+	return fs.readFileSync(historyFile(sessionId), "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+}
+
+function remember(sessionId: string, said: string, answered: string): void {
+	fs.mkdirSync(home("fake-agy.history"), { recursive: true });
+	fs.appendFileSync(historyFile(sessionId), `${JSON.stringify({ said, answered })}\n`);
+}
+
+function newSession(): string {
+	const counter = home("fake-agy.sessions-made");
+	const made = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
+	fs.writeFileSync(counter, String(made));
+	const sessionId = made === 1 ? `fake-${login}` : `fake-${login}-${made}`;
+	fs.mkdirSync(home("fake-agy.history"), { recursive: true });
+	fs.writeFileSync(historyFile(sessionId), "");
+	return sessionId;
+}
+
 let summary: Database | undefined;
 
 function summaries(): void {
@@ -98,13 +121,31 @@ async function handle(message: any): Promise<void> {
 	if (method === "authenticate") return send({ id, result: {} });
 	if (method === "session/new") {
 		server = params.mcpServers[0];
-		return send({ id, result: { sessionId: `fake-${login}`, configOptions: options } });
+		return send({ id, result: { sessionId: newSession(), configOptions: options } });
+	}
+	if (method === "session/load") {
+		if (!fs.existsSync(historyFile(params.sessionId))) return send({ id, error: { code: -32002, message: `Resource not found: ${params.sessionId}` } });
+		server = params.mcpServers[0];
+		const replayed = history(params.sessionId);
+		for (const { said, answered } of replayed) {
+			update(params.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: said } });
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answered } });
+		}
+		log({ ev: "loaded", sessionId: params.sessionId, replayed: replayed.length });
+		return send({ id, result: { configOptions: options } });
 	}
 	if (method === "session/set_config_option") return send({ id, result: { configOptions: options } });
 	if (method === "session/prompt") {
 		if (fs.existsSync(path.join(process.env.HOME!, "fake-agy.refuse"))) {
 			log({ ev: "refused" });
 			process.exit(77);
+		}
+		if (fs.existsSync(home("fake-agy.recall"))) {
+			const said = params.prompt.map((block: { text?: string }) => block.text ?? "").join("");
+			const answered = `recall: ${[...history(params.sessionId).map(turn => turn.said), said].join(" | ")}`;
+			remember(params.sessionId, said, answered);
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answered } });
+			return send({ id, result: { stopReason: "end_turn" } });
 		}
 		const counter = path.join(process.env.HOME!, "fake-agy.count");
 		prompts = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
@@ -132,6 +173,7 @@ async function handle(message: any): Promise<void> {
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
 		if (prompts === 2) {
+			remember(params.sessionId, params.prompt[0].text, "board answered");
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "board answered" } });
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
@@ -139,6 +181,7 @@ async function handle(message: any): Promise<void> {
 		const { tools, result, refused } = await mcp();
 		log({ ev: "mcp", tools, result, refused });
 		store(params.sessionId, params.prompt[0].text, result);
+		remember(params.sessionId, params.prompt[0].text, `done: ${result}`);
 		summaries();
 		update(params.sessionId, { sessionUpdate: "usage_update", used: 1234, size: 1048576 });
 		update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `done: ${result}` } });

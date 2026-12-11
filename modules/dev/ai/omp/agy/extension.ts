@@ -40,6 +40,8 @@ export const MCP_NAME = "omp";
 export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release"];
 const ARCHIVE_TEXT = 1200;
 const VERBATIM = "ompVerbatimProviders";
+const SESSION_ENTRY = "agy-session";
+const RESTARTED = "[agy's context restarted: Antigravity could not resume its earlier conversation, so this turn starts a fresh one.]\n\n";
 
 type Json = Record<string, unknown>;
 type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -81,6 +83,14 @@ interface SessionInfo {
 	kind: "main" | "sub";
 	cwd?: string;
 	ui?: ExtensionContext["ui"];
+	entries?: () => readonly unknown[];
+	branch?: () => readonly unknown[];
+	mark?: (data: SessionMark) => void;
+}
+interface SessionMark {
+	instance: string;
+	sessionId: string;
+	turn: number;
 }
 
 const sessions = new Map<string, SessionInfo>();
@@ -260,6 +270,7 @@ const ACP_SHAPES: Record<string, string[]> = {
 	initialize: ["protocolVersion", "clientCapabilities", "clientInfo"],
 	authenticate: ["methodId"],
 	"session/new": ["cwd", "mcpServers"],
+	"session/load": ["sessionId", "cwd", "mcpServers"],
 	"session/prompt": ["sessionId", "prompt"],
 	"session/cancel": ["sessionId"],
 	"session/set_config_option": ["sessionId", "configId", "value"],
@@ -279,7 +290,7 @@ export function assertStockAcp(method: string, params: Json): void {
 		? "method"
 		: (Object.keys(params).find(key => !shape.includes(key)) ??
 			underscoreKey(params) ??
-			(method === "session/new" && !(Array.isArray(params.mcpServers) && params.mcpServers.length <= 1 && params.mcpServers.every(ompServer)) ? "mcpServers" : undefined) ??
+			((method === "session/new" || method === "session/load") && !(Array.isArray(params.mcpServers) && params.mcpServers.length <= 1 && params.mcpServers.every(ompServer)) ? "mcpServers" : undefined) ??
 			(method === "session/set_config_option" && !["model", "thought_level"].includes(String(params.configId)) ? "configId" : undefined) ??
 			(method === "session/prompt" && !(Array.isArray(params.prompt) && params.prompt.every(block => isJson(block) && (block.type === "text" || block.type === "image"))) ? "prompt" : undefined));
 	if (problem) throw new Error(`agy ACP request refused: ${method} carries a non-stock ${problem}`);
@@ -782,6 +793,8 @@ interface NativeProcess {
 	cwd: string;
 	toolsKey: string;
 	socket: string;
+	canLoad: boolean;
+	loading: boolean;
 }
 
 interface NativeSession {
@@ -959,7 +972,14 @@ class NativeHost {
 				this.#stopProcess();
 				await this.#setup(step, this.#startProcess(cwd, tools, toolsKey));
 			}
-			if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd));
+			if (!this.#session?.open) {
+				const earlier = this.#session;
+				if (earlier && !(await this.#setup(step, this.#loadSession(earlier, cwd)))) {
+					step.writer.write("text", RESTARTED);
+					if (!this.#process) await this.#setup(step, this.#startProcess(cwd, tools, toolsKey));
+				}
+				if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd));
+			}
 			await this.#setup(step, this.#configure(model, options.reasoning));
 			step.controller.signal.throwIfAborted();
 			this.#prompt(step, turn);
@@ -1008,7 +1028,11 @@ class NativeHost {
 			(name, args) => this.#callTool(current, name, args),
 			() => current.close(),
 		);
-		const lost = (error: Error) => this.#process === current && this.#lost(error);
+		const lost = (error: Error) => {
+			if (this.#process !== current) return;
+			if (current.loading) this.#stopProcess();
+			else this.#lost(error);
+		};
 		let child: ReturnType<typeof Bun.spawn<"pipe", "pipe", "ignore">>;
 		try {
 			child = Bun.spawn(
@@ -1044,15 +1068,17 @@ class NativeHost {
 			(method, params) => method === "session/update" && this.#process === current && this.#onUpdate(params),
 			async (_method, params) => askPermission(params, this.#process === current && !bot() ? sessions.get(this.ompSession)?.ui : undefined),
 		);
-		const current: NativeProcess = { rpc, close, cwd, toolsKey, socket: bridge.socketPath };
+		const current: NativeProcess = { rpc, close, cwd, toolsKey, socket: bridge.socketPath, canLoad: false, loading: false };
 		this.#process = current;
 		void child.exited.then(code => lost(new Error(`Antigravity CLI exited with code ${code}`)), lost);
 		void rpc.closed.then(() => lost(new Error("Antigravity CLI ACP connection closed")));
-		await rpc.request("initialize", {
+		const initialized = await rpc.request("initialize", {
 			protocolVersion: 1,
 			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
 			clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
 		});
+		const capabilities = isJson(initialized) ? initialized.agentCapabilities : undefined;
+		current.canLoad = isJson(capabilities) && capabilities.loadSession === true;
 		await rpc.request("authenticate", { methodId: "oauth-personal" }).catch((error: unknown) => {
 			throw noInstance(`agy is not signed in: ${errorText(error)}`);
 		});
@@ -1126,6 +1152,51 @@ class NativeHost {
 			defaultEffort: configValue(opened.configOptions, "thought_level") as string | undefined,
 		};
 		this.#contextTokens = 0;
+		this.#mark(this.#session);
+	}
+
+	#mark(session: NativeSession): void {
+		try {
+			sessions.get(this.ompSession)?.mark?.({ instance: this.instance, sessionId: session.id, turn: session.turn });
+		} catch {}
+	}
+
+	#resumable(session: NativeSession): boolean {
+		const info = sessions.get(this.ompSession);
+		const marks = (entries: readonly unknown[] | undefined): SessionMark[] =>
+			(entries ?? []).flatMap(entry =>
+				isJson(entry) && entry.type === "custom" && entry.customType === SESSION_ENTRY && isJson(entry.data) && entry.data.instance === this.instance && typeof entry.data.sessionId === "string" && typeof entry.data.turn === "number"
+					? [entry.data as unknown as SessionMark]
+					: [],
+			);
+		const latest = marks(info?.branch?.()).at(-1);
+		if (latest?.sessionId !== session.id || latest.turn !== session.turn) return false;
+		return !marks(info?.entries?.()).some(mark => mark.sessionId === session.id && mark.turn > session.turn);
+	}
+
+	async #loadSession(session: NativeSession, cwd: string): Promise<boolean> {
+		const current = this.#process;
+		if (!current) throw new Error("Antigravity CLI process is unavailable");
+		if (!current.canLoad || !this.#resumable(session)) return false;
+		current.loading = true;
+		try {
+			const response = await current.rpc.request("session/load", { sessionId: session.id, cwd, mcpServers: mcpServers(current.socket) });
+			if (this.#process !== current) return false;
+			const options = isJson(response) ? response.configOptions : undefined;
+			session.open = true;
+			session.agyModel = undefined;
+			session.effort = undefined;
+			session.agyModels = (configValue(options, "model", true) as string[] | undefined) ?? session.agyModels;
+			session.defaultEffort = (configValue(options, "thought_level") as string | undefined) ?? session.defaultEffort;
+			this.#session = session;
+			this.#contextTokens = 0;
+			return true;
+		} catch {
+			if (this.#process === current) this.#stopProcess();
+			return false;
+		} finally {
+			current.loading = false;
+		}
 	}
 
 	#archive(session: NativeSession): void {
@@ -1192,6 +1263,7 @@ class NativeHost {
 		this.#releaseHeld(step.writer);
 		step.writer.usage(this.#contextTokens, isJson(response.usage) ? response.usage : undefined);
 		session.turn++;
+		this.#mark(session);
 		step.writer.finish(response.stopReason === "max_tokens" ? "length" : "stop", {
 			type: PAYLOAD,
 			sessionId: session.id,
@@ -1334,10 +1406,20 @@ export function streamAgy(model: Model, context: Context, options?: SimpleStream
 	return stream;
 }
 
-function remember(ctx: ExtensionContext): void {
-	const id = ctx.sessionManager.getSessionId?.();
+function remember(pi: ExtensionAPI, ctx: ExtensionContext): void {
+	const manager = ctx.sessionManager;
+	const id = manager.getSessionId?.();
 	if (!id) return;
-	sessions.set(String(id), { kind: ctx.agent?.kind === "main" ? "main" : "sub", cwd: ctx.sessionManager.getCwd?.(), ui: ctx.hasUI ? ctx.ui : undefined });
+	sessions.set(String(id), {
+		kind: ctx.agent?.kind === "main" ? "main" : "sub",
+		cwd: manager.getCwd?.(),
+		ui: ctx.hasUI ? ctx.ui : undefined,
+		entries: () => manager.getEntries?.() ?? [],
+		branch: () => manager.getBranch?.() ?? [],
+		mark: data => {
+			if (manager.getSessionId?.() === id) pi.appendEntry(SESSION_ENTRY, data);
+		},
+	});
 }
 
 export default function agy(pi: ExtensionAPI): void {
@@ -1367,7 +1449,7 @@ export default function agy(pi: ExtensionAPI): void {
 		if (id) typed.set(String(id), recordTurn(event.messages));
 		return undefined;
 	});
-	pi.on("session_start", (_event, ctx) => remember(ctx));
-	pi.on("session_switch", (_event, ctx) => remember(ctx));
+	pi.on("session_start", (_event, ctx) => remember(pi, ctx));
+	pi.on("session_switch", (_event, ctx) => remember(pi, ctx));
 	pi.on("cache_warming_decision", (_event, ctx) => (ctx.model?.provider === PROVIDER ? { action: "stop" } : undefined));
 }
