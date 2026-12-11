@@ -544,5 +544,89 @@ want(t2.frontier(16) === 20, "Tree.frontier holds at unbuilt l=2 node 16+4", Str
 for (let i = 0; i < 6; i++) t2.set({ l: 2, i }, `l2-${i} ${"w".repeat(300)}`);
 for (let i = 0; i < 3; i++) t2.set({ l: 3, i }, `l3-${i} ${"w".repeat(300)}`);
 want(t2.frontier(16) === 26, "Tree.frontier advances to earliest remaining unbuilt node 24+2", String(t2.frontier(16)));
+
+const future = Date.now() + 60_000;
+aborted = false;
+const bigCtx = { ...fakeCtx, model: { provider: "test", id: "m", contextWindow: 1_048_576, maxTokens: 65_536 } };
+await hooks.session_start({}, bigCtx);
+const usageSeed = [{ role: "user", content: [{ type: "text", text: "first turn" }], timestamp: future }];
+await hooks.context({ messages: usageSeed }, bigCtx);
+const cumulativeOut = (await hooks.context(
+	{
+		messages: [
+			...usageSeed,
+			{ role: "assistant", stopReason: "stop", provider: "test", content: [{ type: "text", text: "ok" }], usage: { totalTokens: 942_435, contextTokens: 244_115 }, timestamp: future + 10 },
+			{ role: "user", content: [{ type: "text", text: "next" }], timestamp: future + 20 },
+		],
+	},
+	bigCtx,
+)) as { messages: unknown[] } | undefined;
+want(!aborted && Array.isArray(cumulativeOut?.messages), "high cumulative totalTokens with modest contextTokens does not falsely abort", String(aborted));
+
+aborted = false;
+await hooks.session_start({}, bigCtx);
+await hooks.context({ messages: usageSeed }, bigCtx);
+const zeroContextOut = (await hooks.context(
+	{
+		messages: [
+			...usageSeed,
+			{ role: "assistant", stopReason: "stop", provider: "test", content: [{ type: "text", text: "ok" }], usage: { totalTokens: 942_435, contextTokens: 0 }, timestamp: future + 10 },
+			{ role: "user", content: [{ type: "text", text: "next" }], timestamp: future + 20 },
+		],
+	},
+	bigCtx,
+)) as { messages: unknown[] } | undefined;
+want(!aborted && Array.isArray(zeroContextOut?.messages), "contextTokens=0 does not fall back to cumulative totalTokens", String(aborted));
+
+const shared = globalThis as unknown as { ompVerbatimProviders?: Set<string> };
+const prevVerbatim = shared.ompVerbatimProviders;
+shared.ompVerbatimProviders = new Set(["agy"]);
+aborted = false;
+const agyCtx = { ...fakeCtx, model: { provider: "agy", id: "gemini-4-neon", contextWindow: 1_048_576, maxTokens: 65_536 } };
+await hooks.session_start({}, agyCtx);
+const agyOut = await hooks.context(
+	{
+		messages: [
+			{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: future },
+			{ role: "assistant", stopReason: "stop", provider: "agy", content: [{ type: "text", text: "done" }], usage: { totalTokens: 1_021_918, contextTokens: 258_243 }, timestamp: future + 10 },
+			{ role: "user", content: [{ type: "text", text: "follow up" }], timestamp: future + 20 },
+		],
+	},
+	agyCtx,
+);
+want(!aborted && agyOut === undefined, "verbatim provider (agy) bypasses optchat context framing and abort", String(agyOut));
+
+aborted = false;
+await hooks.session_start({}, fakeCtx);
+await hooks.context({ messages: usageSeed }, fakeCtx);
+const fallbackOut = (await hooks.context(
+	{
+		messages: [
+			...usageSeed,
+			{ role: "assistant", stopReason: "stop", provider: "agy", content: [{ type: "text", text: "done" }], usage: { totalTokens: 1_021_918, contextTokens: 258_243 }, timestamp: future + 10 },
+			{ role: "user", content: [{ type: "text", text: "after fallback" }], timestamp: future + 20 },
+		],
+	},
+	fakeCtx,
+)) as { messages: unknown[] } | undefined;
+want(!aborted && Array.isArray(fallbackOut?.messages), "fallback from agy to smaller non-verbatim model ignores agy internal usage", String(aborted));
+if (prevVerbatim === undefined) delete shared.ompVerbatimProviders;
+else shared.ompVerbatimProviders = prevVerbatim;
+
+aborted = false;
+await hooks.session_start({}, fakeCtx);
+await hooks.context({ messages: usageSeed }, fakeCtx);
+const foldedPrior = (await hooks.context(
+	{
+		messages: [
+			...usageSeed,
+			{ role: "assistant", stopReason: "stop", provider: "test", content: [{ type: "text", text: "huge prior" }], usage: { totalTokens: 95_000 }, timestamp: future + 10 },
+			{ role: "user", content: [{ type: "text", text: "fresh turn after prior overflow" }], timestamp: future + 20 },
+		],
+	},
+	fakeCtx,
+)) as { messages: unknown[] } | undefined;
+want(!aborted && Array.isArray(foldedPrior?.messages) && JSON.stringify(foldedPrior.messages).includes("fresh turn after prior overflow"), "prior-turn usage past limit folds to current turnStart instead of aborting in a loop", String(aborted));
+
 fs.rmSync(root, { recursive: true, force: true });
 console.log("optchat zoom e2e: ok");

@@ -97,8 +97,20 @@ interface Logged {
 	toolName?: string;
 	isError?: boolean;
 	details?: { question?: unknown };
-	usage?: { totalTokens?: number };
+	provider?: string;
+	usage?: { totalTokens?: number; contextTokens?: number };
 	timestamp?: number;
+}
+
+const verbatim = (provider: string | undefined): boolean =>
+	provider !== undefined && ((globalThis as unknown as { ompVerbatimProviders?: Set<string> }).ompVerbatimProviders?.has(provider) ?? false);
+
+function contextUsage(message: Logged): number {
+	if (verbatim(message.provider)) return 0;
+	const usage = message.usage;
+	if (!usage) return 0;
+	if (typeof usage.contextTokens === "number") return usage.contextTokens > 0 ? usage.contextTokens : 0;
+	return usage.totalTokens ?? 0;
 }
 
 function joinText(content: unknown): string {
@@ -674,7 +686,7 @@ export default function optchat(pi: ExtensionAPI): void {
 	function tokens(out: Logged[], system: number): number {
 		let total = 0;
 		for (let k = out.length - 1; k >= 0; k--) {
-			const used = out[k].role === "assistant" && (out[k].timestamp ?? 0) > (snap as Snapshot).time ? (out[k].usage?.totalTokens ?? 0) : 0;
+			const used = out[k].role === "assistant" && (out[k].timestamp ?? 0) > (snap as Snapshot).time ? contextUsage(out[k]) : 0;
 			if (used > 0) return total + used;
 			total += tokensOf(out[k]);
 		}
@@ -699,6 +711,7 @@ export default function optchat(pi: ExtensionAPI): void {
 			if (rest > limit) break;
 			if (replied(messages[k]) && (fold < 0 || rest <= limit / 2)) fold = k;
 		}
+		if (fold < 0 && floor > at) fold = floor;
 		if (fold >= 0) {
 			out = frame(messages, repin(messages, session, fold));
 			need = tokens(out, system);
@@ -788,7 +801,7 @@ export default function optchat(pi: ExtensionAPI): void {
 	});
 
 	pi.on("context", async (event, ctx) => {
-		if (!enabled) return undefined;
+		if (!enabled || verbatim(ctx.model?.provider)) return undefined;
 		if (!active(ctx)) {
 			const pin = pinned(ctx);
 			if (!pin.view.trim()) return undefined;
