@@ -1609,6 +1609,7 @@ in {
     finix.persistence.homeServices = ["omp-box" "omp-box-auth-router" "omp-box-grants" "omp-box-proxy" "omp-box-seed"];
     environment.systemPackages = [pkg];
     system.build.ompBoxRunner = box.runner;
+    system.build.ompBoxSeed = seed;
     system.build.ompBoxSelftest = selftest;
     system.build.ompBox = pkg;
 
