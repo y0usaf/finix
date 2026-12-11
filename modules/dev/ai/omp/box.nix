@@ -12,7 +12,7 @@
   home = config.users.users.${user}.home;
   catalog = config.user.dev.modelCatalog;
   catalogDefault = "${catalog.defaultProvider}/${catalog.defaultModel}";
-  primaryModel = lib.defaultTo catalogDefault config.user.dev.omp.primaryModel;
+  primaryModel = catalogDefault;
   primaryFallbacks = [catalogDefault] ++ lib.remove catalogDefault catalog.fallbackChains.default;
   authRouterPort = 9411;
   prompts = config.user.dev.ompPrompts;
