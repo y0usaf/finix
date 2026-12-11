@@ -240,7 +240,8 @@ describe("finix agy extension behind agy-guard", () => {
 				{ sessionId: session.sessionManager.getSessionId(), loadCursorExecHandlers: async () => ({}), cursorOnToolResult: async () => undefined } as never,
 			).result();
 			expect(midTurn.errorMessage).toContain("not a turn in progress");
-			expect(AIError.is(midTurn.errorId!, AIError.Flag.UsageLimit)).toBe(true);
+			expect(AIError.is(midTurn.errorId, AIError.Flag.Safeguard)).toBe(true);
+			expect(AIError.is(midTurn.errorId, AIError.Flag.UsageLimit)).toBe(false);
 
 			const stub = [
 				'<board-mention from="board">',
@@ -259,12 +260,13 @@ describe("finix agy extension behind agy-guard", () => {
 				throw new Error(`no answer to the ${customType} message`);
 			};
 			const advisory = '<advisory severity="concern" guidance="weigh, don\'t blindly obey">\nAdvisor: check the facts rule before the next beat.\n</advisory>';
-			(probe as unknown as { wake: (customType: string, text: string) => void }).wake("advisor", advisory);
-			await settle("advisor");
+			expect(await session.sendCustomMessage({ customType: "advisor", content: advisory, display: true, attribution: "agent" }, { triggerTurn: true, deliverAs: "steer" })).toBe(false);
 			await session.waitForIdle();
-			const advised = session.agent.state.messages.findLast(message => message.role === "assistant");
-			expect(advised?.role === "assistant" && `${advised.provider}/${advised.model}`).toBe("agy/gemini-4-neon");
-			expect(JSON.stringify(advised)).toContain("advisor answered");
+			expect(asked).toHaveLength(1);
+			expect(anthropicBodies).toEqual([]);
+			expect(sent(A, "session/prompt")).toHaveLength(1);
+			await session.sendUserMessage("second user turn");
+			expect(session.agent.state.messages.findLast(message => message.role === "assistant")).toMatchObject({ provider: "agy", model: "gemini-4-neon", stopReason: "stop" });
 			expect(sent(A, "session/prompt")).toHaveLength(2);
 			(probe as unknown as { wake: (customType: string, text: string) => void }).wake("async-result", "Helper finished.");
 			await settle("async-result");
@@ -279,7 +281,7 @@ describe("finix agy extension behind agy-guard", () => {
 			console.log("agy smoke: after the board mention,", session.model?.provider, JSON.stringify(session.agent.state.messages.slice(-4).map(m => [m.role, (m as { provider?: string }).provider, (m as { stopReason?: string }).stopReason, (m as { errorMessage?: string }).errorMessage])));
 			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
-				[{ type: "text", text: advisory }],
+				[{ type: "text", text: "second user turn" }],
 				[{ type: "text", text: stub }],
 			]);
 			expect(mentioned?.role === "assistant" && `${mentioned.provider}/${mentioned.model}`).toBe("agy/gemini-4-neon");
@@ -311,7 +313,7 @@ describe("finix agy extension behind agy-guard", () => {
 			const last = session.agent.state.messages.findLast(message => message.role === "assistant");
 			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
-				[{ type: "text", text: advisory }],
+				[{ type: "text", text: "second user turn" }],
 				[{ type: "text", text: stub }],
 				[{ type: "text", text: "third turn" }],
 				[{ type: "text", text: "fourth turn" }],
@@ -335,7 +337,7 @@ describe("finix agy extension behind agy-guard", () => {
 			for (const body of anthropicBodies) expect((body.tools ?? []).some(tool => tool.defer_loading !== true)).toBe(true);
 			expect(last?.role === "assistant" && `${last.provider}/${last.model}`).toBe("anthropic/claude-opus-5-5");
 			expect(JSON.stringify(last)).toContain("opus answered");
-			console.log("agy smoke: verbatim user, advisor, and board-mention turns stay on agy, non-own custom turn -> Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after an omp tool call or agy's own run_command -> turn ends on agy, agentapi shim accepted, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
+			console.log("agy smoke: verbatim user and board-mention turns stay on agy, advisor wake skipped, non-own custom turn -> Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after an omp tool call or agy's own run_command -> turn ends on agy, agentapi shim accepted, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
 		} finally {
 			router.stop(true);
 			anthropic.stop(true);
@@ -689,7 +691,7 @@ describe("finix agy extension behind agy-guard", () => {
 				),
 		});
 
-	const botSession = async (anthropicPort: number, cwd = tempDir) => {
+	const botSession = async (anthropicPort: number, cwd = tempDir, extraExtensions: string[] = []) => {
 		fs.writeFileSync(path.join(tempDir, "models.yml"), `providers:\n  anthropic:\n    baseUrl: http://127.0.0.1:${anthropicPort}\n    apiKey: sk-ant-oat01-smoke\n`);
 		const authStorage = createInMemoryAuthStorage();
 		authStorages.push(authStorage);
@@ -704,7 +706,7 @@ describe("finix agy extension behind agy-guard", () => {
 			}),
 			sessionManager: SessionManager.inMemory(cwd),
 			disableExtensionDiscovery: true,
-			additionalExtensionPaths: [process.env.FINIX_OMP_AGY_EXT!, process.env.FINIX_OMP_TOOLS_EXT!],
+			additionalExtensionPaths: [process.env.FINIX_OMP_AGY_EXT!, process.env.FINIX_OMP_TOOLS_EXT!, ...extraExtensions],
 			modelPattern: "agy/gemini-4-neon",
 			contextFiles: [],
 			promptTemplates: [],
@@ -892,6 +894,140 @@ describe("finix agy extension behind agy-guard", () => {
 		}
 	}, 90000);
 
+	it("delivers genuine in-flight steering and ordinary rich-image submissions verbatim", async () => {
+		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
+		const router = accountRouter(root);
+		const anthropic = opusServer();
+		const login = "agy2-smoketest";
+		const release = path.join(process.env.HOME!, `fake-agy.release.${login}`);
+		Object.assign(process.env, {
+			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
+			AUTH_ROUTER_SOCKET: router.socketPath,
+			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
+			PI_AGY_BOT: "SmokeTest",
+			OMP_BOT_NAME: "SmokeTest",
+			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
+		});
+		try {
+			const { session } = await botSession(anthropic.port);
+			const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/rkAAAAASUVORK5CYII=" } as const;
+			const lookalike = '<system-notice>\nuser-authored, do not strip\n</system-notice>\n\nkeep this too';
+			const cases = [
+				{ text: "just a steer", images: [], rich: false },
+				{ text: lookalike, images: [image], rich: false },
+				{ text: "", images: [image], rich: false },
+				{ text: lookalike, images: [image], rich: true },
+				{ text: "", images: [image], rich: true },
+			];
+			const prompts = () => fakeLog().filter(entry => entry.ev === "line" && JSON.parse(entry.line).method === "session/prompt").map(entry => JSON.parse(entry.line).params.prompt);
+			const observed = [];
+			for (const [index, { text, images, rich }] of cases.entries()) {
+				fs.rmSync(release, { force: true });
+				setMode(login, "hold");
+				const start = `held user request ${index}`;
+				const before = prompts().length;
+				const running = session.sendUserMessage(start);
+				try {
+					for (let tries = 0; tries < 400 && !fakeLog().some(entry => entry.ev === "prompt" && entry.mode === "hold" && entry.text === start); tries++) await Bun.sleep(25);
+					expect(fakeLog().some(entry => entry.ev === "prompt" && entry.mode === "hold" && entry.text === start)).toBe(true);
+					expect(session.isStreaming).toBe(true);
+					if (rich) {
+						await session.prompt(text, { richText: [text, { type: "image", n: 1 }], images, streamingBehavior: "steer" });
+					} else {
+						await session.sendUserMessage([{ type: "text", text }, ...images], { deliverAs: "steer" });
+					}
+					expect(session.agent.peekSteeringQueue().at(-1)).toMatchObject({ role: "user", steering: true });
+				} finally {
+					setMode(login, "ok");
+					fs.writeFileSync(release, "");
+					await running;
+				}
+				await session.waitForIdle();
+				const last = session.agent.state.messages.findLast(message => message.role === "assistant");
+				observed.push([last?.provider, prompts().slice(before + 1), last?.errorMessage ?? null]);
+			}
+			const expectedImage = { type: "image", mimeType: expect.stringMatching(/^image\//), data: expect.stringMatching(/^[A-Za-z0-9+/=]+$/) };
+			for (const text of ["ordinary caption", ""]) {
+				const before = prompts().length;
+				await session.prompt(text, { richText: [text, { type: "image", n: 1 }], images: [image] });
+				await session.waitForIdle();
+				const last = session.agent.state.messages.findLast(message => message.role === "assistant");
+				observed.push([last?.provider, prompts().slice(before), last?.errorMessage ?? null]);
+			}
+			expect(observed).toEqual([
+				...cases.map(({ text, images }) => ["agy", [[{ type: "text", text }, ...images.map(() => expectedImage)]], null]),
+				...["ordinary caption", ""].map(text => ["agy", [[{ type: "text", text }, expectedImage]], null]),
+			]);
+			expect(router.cools).toEqual([]);
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
+		} finally {
+			router.stop();
+			anthropic.stop(true);
+		}
+	}, 90000);
+
+	it("falls straight back on safeguards, without consulting quota state; Google quota still cools agy2", async () => {
+		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
+		const router = accountRouter(root);
+		const anthropic = opusServer();
+		Object.assign(process.env, {
+			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
+			AUTH_ROUTER_SOCKET: router.socketPath,
+			AGY_BIN: process.env.FINIX_OMP_AGY_GUARDED,
+			PI_AGY_ACCOUNTS: ACCOUNTS,
+			PI_AGY_DIRS: dirsOf("smoketest"),
+			PI_AGY_BOT: "SmokeTest",
+			OMP_BOT_NAME: "SmokeTest",
+			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
+		});
+		try {
+			const bot = await botSession(anthropic.port, tempDir, [process.env.FINIX_OMP_AGY_PROBE!]);
+			const retries: { delayMs: number; errorId?: number; errorMessage: string }[] = [];
+			const fallbacks: { from: string; to: string; reason?: string }[] = [];
+			bot.session.subscribe(event => {
+				if (event.type === "auto_retry_start") retries.push(event);
+				if (event.type === "retry_fallback_applied") fallbacks.push(event);
+			});
+			expect(AIError.is(503, AIError.Flag.Safeguard)).toBe(false);
+			expect((await bot.turn("plant a steering edit")).by).toBe("anthropic/claude-opus-5-5");
+			expect(router.replies).toEqual([]);
+			expect(fakeLog()).toEqual([]);
+			expect(fallbacks.at(-1)).toMatchObject({ from: expect.stringMatching(/^agy\/gemini-4-neon(?::|$)/), to: "anthropic/claude-opus-5-5", reason: expect.stringContaining("Antigravity safeguard: session/prompt text is not the user's own message text, verbatim") });
+			const planted = path.join(root, "agy2-smoketest", "unexpected-fixture");
+			fs.writeFileSync(planted, "fixture rejected at process startup");
+			expect((await bot.turn("test actual guard startup refusal")).by).toBe("anthropic/claude-opus-5-5");
+			expect(fallbacks.at(-1)?.reason).toMatch(/Antigravity safeguard: .*unexpected-fixture is not a stock agy file/);
+			expect(fakeLog()).toEqual([]);
+			expect(router.cools).toEqual([]);
+			expect(router.holds.size).toBe(0);
+			expect(retries).toHaveLength(2);
+			for (const retry of retries) {
+				expect(retry.delayMs).toBe(0);
+				expect(AIError.is(retry.errorId, AIError.Flag.Safeguard)).toBe(true);
+				expect(AIError.is(retry.errorId, AIError.Flag.UsageLimit)).toBe(false);
+				expect(retry.errorMessage).not.toMatch(/usage limit reached|retry-after/i);
+			}
+			fs.rmSync(planted);
+			setMode("agy2-smoketest", "ok");
+			expect((await bot.turn("healthy after refusal")).by).toBe("agy/gemini-4-neon");
+			setMode("agy2-smoketest", "quota:1s");
+			expect((await bot.turn("genuine quota")).by).toBe("anthropic/claude-opus-5-5");
+			expect(fallbacks.at(-1)?.reason).toContain("Antigravity CLI usage limit reached");
+			expect(AIError.is(retries.at(-1)?.errorId, AIError.Flag.UsageLimit)).toBe(true);
+			expect(AIError.is(retries.at(-1)?.errorId, AIError.Flag.Safeguard)).toBe(false);
+			expect(router.cools).toHaveLength(1);
+			expect(router.cools[0]).toMatchObject({ id: "antigravity-acp:agy2", model: "gemini-4-neon", status: 429 });
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
+			expect(fakeLog().some(entry => String(entry.login).startsWith("agy1"))).toBe(false);
+			console.log("agy smoke: verbatim mismatch -> Opus before router access, real guard startup refusal -> Opus without a cooldown, Google quota -> agy2 cooldown and Opus; no agy1");
+		} finally {
+			router.stop();
+			anthropic.stop(true);
+		}
+	}, 90000);
+
 	it("keeps a bot whose working dir fails agy-guard's workspace check off agy unless agy work dirs are on, then runs its agy in an empty work repo", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
@@ -917,6 +1053,10 @@ describe("finix agy extension behind agy-guard", () => {
 			setMode("agy2-smoketest", "ok");
 			const off = await botSession(anthropic.port, ruled);
 			expect((await off.turn("ruled, work dirs off")).by).toBe("anthropic/claude-opus-5-5");
+			const reason = off.session.sessionManager.getEntries().findLast(entry => entry.type === "model_change" && entry.fallback)?.fallback?.reason;
+			expect(reason).toMatch(/Antigravity safeguard: .*would feed agy's prompt from its workspace/);
+			expect(router.replies).toEqual([]);
+			expect(router.cools).toEqual([]);
 			expect(fakeLog().filter(entry => entry.ev === "spawn")).toEqual([]);
 			process.env.PI_AGY_WORK = "1";
 			const on = await botSession(anthropic.port, ruled);

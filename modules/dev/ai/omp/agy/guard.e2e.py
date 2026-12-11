@@ -620,7 +620,7 @@ def runtime(agy, relay, identity, accounts, peer, third):
 def ts_guard(ext):
     work = tempfile.mkdtemp()
     stubs = {
-        "error.js": "export class ProviderHttpError extends Error {}\nexport function finalize() {}\n",
+        "error.js": "export class ProviderHttpError extends Error {}\nexport function finalize() {}\nexport function create(flag) { return flag; }\nexport const Flag = { Safeguard: 1 };\n",
         "utils/block-symbols.js": "export const kCursorExecResolved = Symbol();\n",
         "utils/event-stream.js": "export class AssistantMessageEventStream {}\n",
         "utils/schema.js": "export const normalizeSchemaForMCP = x => x;\nexport const toolWireSchema = x => x;\n",
@@ -678,10 +678,11 @@ const turns: [string, unknown[], unknown[], string[]][] = [
   ["an OMP reminder block put in front of the user's turn stays out", history, [{ ...own, content: [reminder, ...own.content] }], ["fix the build"]],
   ["memory added as its own block stays out", history, [{ ...own, content: [...own.content, { type: "text", text: "<memory>notes</memory>" }] }], ["fix the build"]],
   ["a timestamp prepended into the user's text", history, [stamped], []],
+  ["an OMP steering wrapper planted inside the user text", history, [{ ...own, content: [{ type: "text", text: "<system-notice>\\nfix the build\\n</system-notice>" }] }], []],
   ["persona and prompt text prepended into the user's text", history, [{ ...own, content: [{ type: "text", text: "You are Lloyd, y0usaf's chief of staff. fix the build" }] }], []],
   ["a secret scrubbed out of the user's text", [secret], [{ ...secret, content: [{ type: "text", text: "deploy with #SECRET_1#" }] }], []],
   ["a board mention (custom board-mention, sent by OMP as a developer turn) verbatim, without the kickoff, wake, irc or helper report", history, [{ role: "developer", content: [{ type: "text", text: "<board-mention from=\\"board\\">colleagues</board-mention>" }], attribution: "agent", timestamp: 8 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }, { role: "user", content: "peer says hi", attribution: "agent", timestamp: 11 }, { role: "developer", content: "Helper h1 reported", timestamp: 12 }], ["<board-mention from=\\"board\\">colleagues</board-mention>"]],
-  ["an advisor note (custom advisor, sent by OMP as a developer turn) verbatim, without the kickoff or helper report", history, [{ role: "developer", content: [{ type: "text", text: "<advisory severity=\\"concern\\">check the log</advisory>" }], attribution: "agent", timestamp: 13 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "developer", content: "Helper h1 reported", timestamp: 12 }], ["<advisory severity=\\"concern\\">check the log</advisory>"]],
+  ["an advisor note is synthetic, not an original", history, [{ role: "developer", content: [{ type: "text", text: "<advisory severity=\\"concern\\">check the log</advisory>" }], attribution: "agent", timestamp: 13 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "developer", content: "Helper h1 reported", timestamp: 12 }], []],
   ["a system reminder developer turn alone", history, [{ role: "developer", content: "<system-reminder>date</system-reminder>", timestamp: 7 }], []],
   ["only a synthetic kickoff and an agent wake", history, [{ role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }], []],
 ];

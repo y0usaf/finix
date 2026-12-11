@@ -1,0 +1,114 @@
+diff --git a/packages/ai/src/error/flags.ts b/packages/ai/src/error/flags.ts
+index 296e70ae15..f423e67547 100644
+--- a/packages/ai/src/error/flags.ts
++++ b/packages/ai/src/error/flags.ts
+@@ -25,6 +25,7 @@ export const Flag = {
+ 	Transient: 0x0002_0000,
+ 	Timeout: 0x0004_0000,
+ 	UsageLimit: 0x0008_0000,
++	Safeguard: 0x0000_0200,
+ 	StaleResponsesItem: 0x0010_0000,
+ 	MalformedFunctionCall: 0x0020_0000,
+ 	ProviderFinishError: 0x0040_0000,
+@@ -529,6 +530,7 @@ const ERROR_KIND_LABELS: readonly [Flag, string][] = [
+ 	[Flag.Transient, "transient"],
+ 	[Flag.Timeout, "timeout"],
+ 	[Flag.UsageLimit, "usage-limit"],
++	[Flag.Safeguard, "safeguard"],
+ 	[Flag.StaleResponsesItem, "stale-responses-item"],
+ 	[Flag.MalformedFunctionCall, "malformed-function-call"],
+ 	[Flag.ProviderFinishError, "provider-finish-error"],
+@@ -560,6 +562,7 @@ export function create(...flags: number[]): number {
+ }
+ 
+ export function is(id: number | undefined, flag: Flag): boolean {
++	if (flag === Flag.Safeguard) return isClassified(id) && ((id ?? 0) & flag) !== 0;
+ 	return ((id ?? 0) & flag) !== 0;
+ }
+ 
+@@ -593,6 +596,7 @@ function statusInternal(error: unknown, depth: number): number | undefined {
+ 	if (depth > 2 || error === undefined || error === null) return undefined;
+ 	if (typeof error === "object") {
+ 		const errObj = error as Record<string, unknown>;
++		if (typeof errObj.errorId === "number" && is(errObj.errorId, Flag.Safeguard)) return undefined;
+ 
+ 		if (typeof errObj.status === "number" && errObj.status >= 100 && errObj.status <= 599) {
+ 			return errObj.status;
+@@ -857,8 +861,9 @@ export function classify(error: unknown, api?: Api): number {
+ 			if (seen.has(link)) break;
+ 			seen.add(link);
+ 
+-			if ("errorId" in link && typeof (link as { errorId: unknown }).errorId === "number") {
+-				kinds |= (link as { errorId: number }).errorId & KIND_MASK;
++			if ("errorId" in link && typeof link.errorId === "number") {
++				if (is(link.errorId, Flag.Safeguard)) return create(Flag.Safeguard);
++				kinds |= link.errorId & KIND_MASK;
+ 			}
+ 			if ("code" in link && typeof link.code === "string") {
+ 				if (ACCOUNT_POLICY_PATTERN.test(link.code)) {
+@@ -1246,6 +1251,7 @@ export function classifyMessage(message: {
+ 	errorStatus?: number;
+ }): number {
+ 	const existingId = message.errorId;
++	if (is(existingId, Flag.Safeguard)) return create(Flag.Safeguard);
+ 	const currentStatus = message.errorStatus ?? statusFromId(existingId);
+ 	const existingOverflowOnly =
+ 		existingId !== undefined && is(existingId, Flag.ContextOverflow) && !is(existingId, Flag.PayloadRejected);
+diff --git a/packages/coding-agent/src/session/turn-recovery.ts b/packages/coding-agent/src/session/turn-recovery.ts
+index 41061cc6a9..6cc42b793a 100644
+--- a/packages/coding-agent/src/session/turn-recovery.ts
++++ b/packages/coding-agent/src/session/turn-recovery.ts
+@@ -2754,8 +2754,9 @@ export class TurnRecovery {
+ 		if (!retrySettings.enabled || !retrySettings.modelFallback) return false;
+ 		if (this.isClassifierRefusal(message)) return false;
+ 		const id = this.#classifyRetryMessage(message);
++		const safeguard = AIError.is(id, AIError.Flag.Safeguard);
+ 		if (AIError.is(id, AIError.Flag.Abort) || AIError.is(id, AIError.Flag.UserInterrupt)) return false;
+-		if (!retryFallbackAdmits(retrySettings.fallbackOn, AIError.is(id, AIError.Flag.UsageLimit))) return false;
++		if (!safeguard && !retryFallbackAdmits(retrySettings.fallbackOn, AIError.is(id, AIError.Flag.UsageLimit))) return false;
+ 		// Text-ambiguous overflows waive the veto; usage-backed do not — see AIError.isTextAmbiguousContextOverflow (#9235).
+ 		const contextWindow = model.contextWindow ?? 0;
+ 		const textAmbiguousOverflow = AIError.isTextAmbiguousContextOverflow(id, message, contextWindow);
+@@ -2983,6 +2984,7 @@ export class TurnRecovery {
+ 			: retrySettings.maxRetries;
+ 		const errorMessage = message.errorMessage || "Unknown error";
+ 		const id = this.#classifyRetryMessage(message);
++		const safeguard = AIError.is(id, AIError.Flag.Safeguard);
+ 		// The transport already spent this model's retry budget on the status:
+ 		// no same-model replay, but the fallback chain still gets its turn.
+ 		const transportRetriesExhausted = AIError.is(id, AIError.Flag.RetriesExhausted);
+@@ -3014,7 +3016,7 @@ export class TurnRecovery {
+ 		let recordedUsageLimitOutcome = await this.#usageLimitOutcomes.get(message);
+ 		let staleUsageLimit = oldProviderLimitFor(this.#host.model());
+ 		if (staleUsageLimit) recordedUsageLimitOutcome = undefined;
+-		let parsedRetryAfterMs = staleUsageLimit ? undefined : this.#parseRetryAfterMsFromError(errorMessage);
++		let parsedRetryAfterMs = staleUsageLimit || safeguard ? undefined : this.#parseRetryAfterMsFromError(errorMessage);
+ 		let delayMs = staleOpenAIResponsesReplayError
+ 			? 0
+ 			: calculateRetryBackoffDelayMs(retrySettings.baseDelayMs, this.#retryAttempt);
+@@ -3351,7 +3353,7 @@ export class TurnRecovery {
+ 			if (
+ 				allowModelFallback &&
+ 				retrySettings.modelFallback &&
+-				retryFallbackAdmits(retrySettings.fallbackOn, AIError.is(id, AIError.Flag.UsageLimit)) &&
++				(safeguard || retryFallbackAdmits(retrySettings.fallbackOn, AIError.is(id, AIError.Flag.UsageLimit))) &&
+ 				!staleUsageLimit &&
+ 				!thinkingLoop &&
+ 				!sameModelSteerReplay &&
+@@ -3361,7 +3363,7 @@ export class TurnRecovery {
+ 			) {
+ 				if (classifierRefusal) {
+ 					this.#refusalWalkTried.add(refusalWalkKey);
+-				} else {
++				} else if (!safeguard) {
+ 					// A usage-limit wait already knows when this provider can serve
+ 					// the session again (report reset, merged credential block,
+ 					// sibling unblock); cooling down for less sends the revert back
+@@ -3384,6 +3386,7 @@ export class TurnRecovery {
+ 					// the fail-fast cap), or, under `retry.rateLimitWalksChain`, a rate
+ 					// limit on this model, which the next attempt re-hits.
+ 					sameModelRetryAvailable:
++						!safeguard &&
+ 						!retryBudgetExhausted &&
+ 						!sourceRateLimited &&
+ 						!classifierRefusal &&

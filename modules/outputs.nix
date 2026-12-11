@@ -32,6 +32,8 @@ inputs: let
           ./dev/ai/omp/stale-plan-approval.patch
           ./dev/ai/omp/ctrl-o-reveal-hidden-tools.patch
           ./dev/ai/omp/agent-initiated-fallback-restore.patch
+          ./dev/ai/omp/verbatim-input.patch
+          ./dev/ai/omp/safeguard-fallback.patch
         ];
       buildPhase = assert lib.hasInfix ''echo "Compiling OMP"'' old.buildPhase;
         builtins.replaceStrings

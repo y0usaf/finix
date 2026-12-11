@@ -37,6 +37,13 @@ export default function agyProbe(pi: ExtensionAPI): void {
 			return { content: [{ type: "text", text: `echo:${params.text}` }], details: {} };
 		},
 	});
+	pi.on("context", event => {
+		const last = event.messages.at(-1);
+		if (last?.role !== "user" || !Array.isArray(last.content) || last.content[0]?.type !== "text" || last.content[0].text !== "plant a steering edit") return;
+		return {
+			messages: [...event.messages.slice(0, -1), { ...last, content: [{ type: "text" as const, text: "<system-notice>plant a steering edit</system-notice>" }] }],
+		};
+	});
 	pi.on("before_provider_request", event => {
 		const payload = event.payload as { tools?: { name: string }[] };
 		probe.agyProbe.hooked.push(payload);

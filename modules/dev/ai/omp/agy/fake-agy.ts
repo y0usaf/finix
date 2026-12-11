@@ -190,8 +190,8 @@ async function handle(message: any): Promise<void> {
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
 		if (prompts === 2) {
-			remember(params.sessionId, params.prompt[0].text, "advisor answered");
-			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "advisor answered" } });
+			remember(params.sessionId, params.prompt[0].text, "second user turn answered");
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "second user turn answered" } });
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
 		if (prompts === 3) {

@@ -1,0 +1,119 @@
+diff --git a/packages/coding-agent/src/sdk.ts b/packages/coding-agent/src/sdk.ts
+index 039d41aa90..f3a6fbd682 100644
+--- a/packages/coding-agent/src/sdk.ts
++++ b/packages/coding-agent/src/sdk.ts
+@@ -263,6 +263,8 @@ import {
+ 	LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE,
+ 	replaceLlmImagesWithText,
+ 	USER_INTERRUPT_LABEL,
++	verbatimNativeImageInputs,
++	wantsVerbatimUserText,
+ 	wrapSteeringForModel,
+ } from "./session/messages";
+ import {
+@@ -5244,7 +5246,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
+ 				? messages.filter(message => !isLegacyImageDescription(message))
+ 				: messages;
+ 			const withContext = await extensionRunner.emitContext(current, signal);
+-			return wrapSteeringForModel(withContext);
++			return wantsVerbatimUserText((agent?.state.model ?? model)?.provider)
++				? verbatimNativeImageInputs(withContext)
++				: wrapSteeringForModel(withContext);
+ 		};
+ 		// Per-request provider-context transforms. Obfuscate FIRST so secrets are
+ 		// redacted from text before snapcompact rasterizes it into PNG frames. Clamp
+diff --git a/packages/coding-agent/src/session/agent-session.ts b/packages/coding-agent/src/session/agent-session.ts
+index 6cb4738fed..e8f26babb8 100644
+--- a/packages/coding-agent/src/session/agent-session.ts
++++ b/packages/coding-agent/src/session/agent-session.ts
+@@ -523,6 +523,7 @@ import {
+ 	sanitizeAssistantForReparentedHistory,
+ 	USER_INTERRUPT_LABEL,
+ 	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
++	wantsVerbatimUserText,
+ } from "./messages";
+ import { ModelControls, type ModelControlsHost } from "./model-controls";
+ import {
+@@ -12722,6 +12723,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 			acceptTerminalEmptyStop?: boolean;
+ 		},
+ 	): Promise<boolean> {
++		if (message.customType === "advisor" && wantsVerbatimUserText(this.model?.provider)) return false;
+ 		// An extension command parked on a manual compaction may fire this
+ 		// (`pi.sendMessage(..., { triggerTurn: true })`) and return without awaiting
+ 		// it. Claim synchronously, before the normalization await below, so the
+diff --git a/packages/coding-agent/src/session/messages.ts b/packages/coding-agent/src/session/messages.ts
+index 0bfc04334d..b191d07887 100644
+--- a/packages/coding-agent/src/session/messages.ts
++++ b/packages/coding-agent/src/session/messages.ts
+@@ -752,6 +752,25 @@ function isSteeringUserMessage(message: AgentMessage | undefined): message is St
+ 	);
+ }
+ 
++export function wantsVerbatimUserText(provider: string | undefined): boolean {
++	const runtime = globalThis as typeof globalThis & { ompVerbatimProviders?: ReadonlySet<string> };
++	return provider !== undefined && runtime.ompVerbatimProviders?.has(provider) === true;
++}
++
++export function verbatimNativeImageInputs(messages: AgentMessage[]): AgentMessage[] {
++	let projected: AgentMessage[] | undefined;
++	for (const [index, message] of messages.entries()) {
++		if (message.role !== "user" || !message.richText || !Array.isArray(message.content)) continue;
++		const { richText, ...native } = message;
++		const images = message.content.filter(part => part.type === "image").length;
++		if (images === 0 || richText.filter(part => typeof part !== "string" && part.type === "image").length !== images) continue;
++		if (richText.some(part => typeof part !== "string" && part.type !== "md" && part.type !== "image")) continue;
++		copyPerCallContextMessage(native, message);
++		(projected ??= messages.slice())[index] = native;
++	}
++	return projected ?? messages;
++}
++
+ function userMessageWithoutSteering(message: UserMessage): UserMessage {
+ 	const { steering, ...rest } = message;
+ 	void steering;
+diff --git a/packages/coding-agent/src/session/session-advisors.ts b/packages/coding-agent/src/session/session-advisors.ts
+index 44548200da..d484142ad0 100644
+--- a/packages/coding-agent/src/session/session-advisors.ts
++++ b/packages/coding-agent/src/session/session-advisors.ts
+@@ -118,6 +118,7 @@ import {
+ 	isUserAuthoredMessage,
+ 	isUserTurnInitiator,
+ 	replaceLiveMessages,
++	wantsVerbatimUserText,
+ } from "./messages";
+ import { journalCompletion } from "./model-usage-journal";
+ import { isAdvisorCard, isTerminalTextAssistantAnswer } from "./queued-messages";
+@@ -732,6 +733,7 @@ export class SessionAdvisors {
+ 		// turn against completed work.
+ 		this.#advisorTerminalBoundaryOpen = !this.#advisorPrimaryWillContinue;
+ 		try {
++			if (wantsVerbatimUserText(this.#host.agent.state.model?.provider)) return;
+ 			this.#retuneAutoThinkingAdvisors();
+ 			if (this.#advisors.some(advisor => advisor.runtime.quotaExhausted)) {
+ 				// Notice logins from another process even when the primary uses a
+@@ -1886,7 +1888,7 @@ export class SessionAdvisors {
+ 		if (this.#advisors.length > 0 && !this.#advisorYieldQueueUnsubscribe) {
+ 			this.#advisorYieldQueueUnsubscribe = this.#host.yieldQueue.register<AdvisorNote>("advisor", {
+ 				build: entries =>
+-					entries.length === 0
++					entries.length === 0 || wantsVerbatimUserText(this.#host.agent.state.model?.provider)
+ 						? null
+ 						: ({
+ 								role: "custom",
+@@ -1926,6 +1928,7 @@ export class SessionAdvisors {
+ 	 * emitted, so a deferred flush replays the backlog without re-filtering.
+ 	 */
+ 	#routeAdvice(advisor: ActiveAdvisor, note: string, severity?: AdvisorSeverity, turn?: number): void {
++		if (wantsVerbatimUserText(this.#host.agent.state.model?.provider)) return;
+ 		// The implicit single ("default") advisor stamps no source name, so its
+ 		// agent-facing `<advisory>` bytes stay identical to the pre-multi-advisor path.
+ 		const source = advisor.slug ? advisor.name : undefined;
+@@ -2055,6 +2058,7 @@ export class SessionAdvisors {
+ 	 *    agent-initiated turn as busy, so idle triggers are refused (#5628 review).
+ 	 */
+ 	#deliverAdvisorBatch(notes: AdvisorNote[], content: string, steer: boolean, producer?: ActiveAdvisor): void {
++		if (wantsVerbatimUserText(this.#host.agent.state.model?.provider)) return;
+ 		const details = { notes } satisfies AdvisorMessageDetails;
+ 		if (steer) {
+ 			// Plan mode preserves would-be-steering advice as a visible card:

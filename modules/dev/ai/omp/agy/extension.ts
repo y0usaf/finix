@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Database } from "bun:sqlite";
 import type { AssistantMessage, Context, Message, Model, SimpleStreamOptions, Tool, ToolCall, ToolResultMessage } from "@oh-my-pi/pi-ai";
-import { finalize, ProviderHttpError } from "@oh-my-pi/pi-ai/error";
+import { create, finalize, Flag, ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { normalizeSchemaForMCP, toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
@@ -37,6 +37,7 @@ const ACCOUNT_DISABLED =
 const DISABLED_COOL_MS = 24 * 3600 * 1000;
 const ONE_TURN_MS = 1;
 const LOCKED = 75;
+const GUARD_REFUSED = 77;
 const DIR_NAME = /^[A-Za-z0-9_-]+$/;
 export const MCP_NAME = "omp";
 export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release"];
@@ -117,8 +118,12 @@ function noInstance(detail: string): ProviderHttpError {
 	return unavailable(`no signed-in auth-router ${ROUTER_PROVIDER} instance (${detail}); sign one in with: ${SIGN_IN}`);
 }
 
-function refused(detail: string): ProviderHttpError {
-	return new ProviderHttpError(detail, 503, { code: "UNAVAILABLE" });
+class SafeguardError extends Error {
+	readonly errorId = create(Flag.Safeguard);
+
+	constructor(readonly reason: string) {
+		super(`Antigravity safeguard: ${reason}`);
+	}
 }
 
 function rateLimited(detail: string): ProviderHttpError {
@@ -189,12 +194,19 @@ export function workDir(env: Record<string, string | undefined> = process.env): 
 	return env.PI_AGY_WORK === "1" && name && env.HOME ? path.join(env.HOME, ".local", "share", "omp", "antigravity-acp", "work", name) : undefined;
 }
 
+async function guardReason(stderr: ReadableStream<Uint8Array>): Promise<string | undefined> {
+	const decoder = new TextDecoder();
+	let tail = "";
+	for await (const chunk of stderr) tail = (tail + decoder.decode(chunk, { stream: true })).slice(-4096);
+	return /^agy-guard: refused: (.+)$/m.exec(tail)?.[1];
+}
+
 async function workspaceProblem(cwd: string): Promise<string | undefined> {
 	const binary = findAgy();
 	if (!binary) return "agy is not installed";
 	const child = Bun.spawn([binary, "--check", "--cwd", cwd], { cwd, stdin: "ignore", stdout: "ignore", stderr: "pipe", env: await agyEnv() });
-	const [code, said] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-	return code === 0 ? undefined : said.trim() || `agy-guard --check exited with code ${code}`;
+	const [code, reason] = await Promise.all([child.exited, guardReason(child.stderr)]);
+	return code === 0 ? undefined : reason || `agy-guard --check exited with code ${code}`;
 }
 
 export async function agyCwd(cwd: string): Promise<string> {
@@ -202,19 +214,10 @@ export async function agyCwd(cwd: string): Promise<string> {
 	const problem = await workspaceProblem(cwd);
 	if (!problem) return cwd;
 	const work = workDir();
-	if (!work) throw unavailable(`${bot()}'s working dir cannot host agy (${problem}) and agy work dirs are off; this turn goes to the next model`, ONE_TURN_MS);
+	if (!work) throw new SafeguardError(`${bot()}'s working dir cannot host agy (${problem}) and agy work dirs are off`);
 	const again = await workspaceProblem(work);
-	if (again) throw unavailable(`${bot()}'s agy work dir ${work} cannot host agy either (${again}); this turn goes to the next model`, ONE_TURN_MS);
+	if (again) throw new SafeguardError(`${bot()}'s agy work dir ${work} cannot host agy either (${again})`);
 	return work;
-}
-
-export class AccountBusyError extends ProviderHttpError {}
-
-function busy(geminiDir: string): AccountBusyError {
-	return new AccountBusyError(`Antigravity CLI usage limit reached: agy-guard's lock on ${geminiDir} is held by another agy; this turn goes to the next model retry-after-ms=${ONE_TURN_MS}`, 429, {
-		code: "RESOURCE_EXHAUSTED",
-		headers: new Headers({ "retry-after-ms": String(ONE_TURN_MS) }),
-	});
 }
 
 const bot = (): string => process.env.OMP_BOT_NAME?.trim() ?? "";
@@ -360,7 +363,7 @@ export function assertStockAcp(method: string, params: Json): void {
 			((method === "session/new" || method === "session/load") && !(Array.isArray(params.mcpServers) && params.mcpServers.length <= 1 && params.mcpServers.every(ompServer)) ? "mcpServers" : undefined) ??
 			(method === "session/set_config_option" && !["model", "thought_level"].includes(String(params.configId)) ? "configId" : undefined) ??
 			(method === "session/prompt" && !(Array.isArray(params.prompt) && params.prompt.every(block => isJson(block) && (block.type === "text" || block.type === "image"))) ? "prompt" : undefined));
-	if (problem) throw new Error(`agy ACP request refused: ${method} carries a non-stock ${problem}`);
+	if (problem) throw new SafeguardError(`${method} carries a non-stock ${problem}`);
 }
 
 type Ask = Pick<ExtensionContext["ui"], "select">;
@@ -378,29 +381,25 @@ export async function askPermission(params: Json, ui: Ask | undefined): Promise<
 }
 
 class Rpc {
-	readonly closed: Promise<void>;
 	#next = 1;
 	#pending = new Map<number, PromiseWithResolvers<unknown>>();
 	#write: (line: string) => void;
 	#done = false;
-	#markClosed!: () => void;
 
 	constructor(
 		write: (line: string) => void,
 		lines: AsyncIterable<string>,
 		readonly onNotify: (method: string, params: Json) => void,
-		readonly onRequest: (method: string, params: Json) => Promise<Json | undefined> = async () => undefined,
+		readonly onRequest: (method: string, params: Json) => Promise<Json | undefined>,
+		readonly onClose: () => Promise<Error>,
 	) {
 		this.#write = write;
-		this.closed = new Promise(resolve => {
-			this.#markClosed = resolve;
-		});
 		void this.#read(lines);
 	}
 
-	request<T = Json>(method: string, params: Json): Promise<T> {
+	async request<T = Json>(method: string, params: Json): Promise<T> {
 		assertStockAcp(method, params);
-		if (this.#done) return Promise.reject(new Error("Antigravity CLI ACP connection closed"));
+		if (this.#done) throw await this.onClose();
 		const id = this.#next++;
 		const pending = Promise.withResolvers<unknown>();
 		this.#pending.set(id, pending);
@@ -418,9 +417,9 @@ class Rpc {
 			for await (const line of lines) this.#handle(line);
 		} catch {}
 		this.#done = true;
-		for (const pending of this.#pending.values()) pending.reject(new Error("Antigravity CLI ACP connection closed"));
+		const error = await this.onClose();
+		for (const pending of this.#pending.values()) pending.reject(error);
 		this.#pending.clear();
-		this.#markClosed();
 	}
 
 	#handle(line: string): void {
@@ -939,7 +938,7 @@ function carries(sent: unknown, original: unknown): boolean {
 
 export function ownTurn(message: unknown): message is Json & { timestamp: number } {
 	if (!isJson(message) || typeof message.timestamp !== "number") return false;
-	if (message.role === "custom") return message.customType === "board-mention" || message.customType === "advisor";
+	if (message.role === "custom") return message.customType === "board-mention";
 	return message.role === "user" && message.synthetic !== true && message.attribution !== "agent";
 }
 
@@ -965,17 +964,12 @@ export function turnInput(messages: readonly Message[], own: ReadonlyMap<number,
 	return turn;
 }
 
-export class NotVerbatimError extends ProviderHttpError {}
-
 export function assertVerbatim(prompt: readonly Json[], originals: readonly unknown[], sent?: readonly unknown[]): void {
 	const texted = prompt.flatMap(block => (block.type === "text" ? [block.text] : []));
 	const own = originals.flatMap(original => texts(isJson(original) ? original.content : undefined));
 	const carried = sent === undefined || originals.every((original, at) => carries(sent[at], isJson(original) ? original.content : undefined));
 	if (carried && texted.length === own.length && texted.every((text, at) => typeof text === "string" && text === own[at])) return;
-	throw new NotVerbatimError("Antigravity CLI usage limit reached: session/prompt text is not the user's own message text, verbatim; agy receives nothing else retry-after-ms=1", 429, {
-		code: "RESOURCE_EXHAUSTED",
-		headers: new Headers({ "retry-after-ms": "1" }),
-	});
+	throw new SafeguardError("session/prompt text is not the user's own message text, verbatim; agy receives nothing else");
 }
 
 function latestTurn(messages: readonly Message[]): AgyPayload | undefined {
@@ -1100,7 +1094,7 @@ class NativeHost {
 			if (current.loading) this.#stopProcess();
 			else this.#lost(error);
 		};
-		let child: ReturnType<typeof Bun.spawn<"pipe", "pipe", "ignore">>;
+		let child: ReturnType<typeof Bun.spawn<"pipe", "pipe", "pipe">>;
 		try {
 			child = Bun.spawn(
 				[
@@ -1111,7 +1105,7 @@ class NativeHost {
 					"--disable-telemetry",
 					...(bot() ? ["--dangerously-skip-permissions"] : []),
 				],
-				{ cwd, stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...(await agyEnv()), AGY_LOGIN: this.instance } },
+				{ cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...(await agyEnv()), AGY_LOGIN: this.instance } },
 			);
 		} catch (error) {
 			bridge.close();
@@ -1124,6 +1118,17 @@ class NativeHost {
 			bridge.close();
 			child.kill("SIGTERM");
 		};
+		const reason = guardReason(child.stderr).catch(() => undefined);
+		let failure: Promise<Error> | undefined;
+		const exitError = () => failure ??= withTimeout(
+			child.exited.then(async code => {
+				if (code === LOCKED) return new SafeguardError(`agy-guard's lock on ${this.geminiDir} is held by another agy`);
+				const detail = code === GUARD_REFUSED ? await reason : undefined;
+				return detail ? new SafeguardError(detail) : new Error(`Antigravity CLI exited with code ${code}`);
+			}),
+			CANCEL_MS,
+			"Antigravity CLI ACP connection closed",
+		).catch(error => error instanceof Error ? error : new Error(errorText(error)));
 		const rpc = new Rpc(
 			line => {
 				try {
@@ -1134,25 +1139,24 @@ class NativeHost {
 			ndjson(child.stdout),
 			(method, params) => method === "session/update" && this.#process === current && this.#onUpdate(params),
 			async (_method, params) => askPermission(params, this.#process === current && !bot() ? sessions.get(this.ompSession)?.ui : undefined),
+			async () => {
+				const error = await exitError();
+				lost(error);
+				return error;
+			},
 		);
 		const current: NativeProcess = { rpc, close, cwd, toolsKey, socket: bridge.socketPath, canLoad: false, loading: false };
 		this.#process = current;
-		const exitError = (code: number | null) => (code === LOCKED ? busy(this.geminiDir) : new Error(`Antigravity CLI exited with code ${code}`));
-		const exitCode = () => withTimeout(child.exited, CANCEL_MS, "Antigravity CLI did not exit");
-		void child.exited.then(code => lost(exitError(code)), lost);
-		void rpc.closed.then(() => exitCode().then(code => lost(exitError(code)), () => lost(new Error("Antigravity CLI ACP connection closed"))));
-		const initialized = await rpc
-			.request("initialize", {
-				protocolVersion: 1,
-				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-				clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
-			})
-			.catch(async (error: unknown) => {
-				throw (await exitCode().catch(() => undefined)) === LOCKED ? busy(this.geminiDir) : error;
-			});
+		void child.exited.then(exitError).then(lost, lost);
+		const initialized = await rpc.request("initialize", {
+			protocolVersion: 1,
+			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+			clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
+		});
 		const capabilities = isJson(initialized) ? initialized.agentCapabilities : undefined;
 		current.canLoad = isJson(capabilities) && capabilities.loadSession === true;
 		await rpc.request("authenticate", { methodId: "oauth-personal" }).catch((error: unknown) => {
+			if (error instanceof SafeguardError) throw error;
 			throw noInstance(`agy is not signed in: ${errorText(error)}`);
 		});
 	}
@@ -1264,8 +1268,9 @@ class NativeHost {
 			this.#session = session;
 			this.#contextTokens = 0;
 			return true;
-		} catch {
+		} catch (error) {
 			if (this.#process === current) this.#stopProcess();
+			if (error instanceof SafeguardError && error.reason !== "ACP message with non-stock session/load of a session agy-guard did not see agy create for this --gemini-dir") throw error;
 			return false;
 		} finally {
 			current.loading = false;
@@ -1405,14 +1410,14 @@ class NativeHost {
 }
 
 export function gate(context: Context, options: Options): void {
-	if (bot() && process.env.PI_AGY_BOT !== bot()) throw unavailable("this omp bot is not switched onto agy");
+	if (bot() && process.env.PI_AGY_BOT !== bot()) throw new SafeguardError("this omp bot is not switched onto agy");
 	const info = options.sessionId ? sessions.get(options.sessionId) : undefined;
-	if (info?.kind !== "main") throw refused(NATIVE_ONLY);
-	if (options.prewarm || options.maxTokens === 1) throw refused("Antigravity's agent keeps its own context; omp does not warm it");
+	if (info?.kind !== "main") throw new SafeguardError(NATIVE_ONLY);
+	if (options.prewarm || options.maxTokens === 1) throw new SafeguardError("Antigravity's agent keeps its own context; omp does not warm it");
 	if (typeof options.loadCursorExecHandlers !== "function" || typeof options.cursorOnToolResult !== "function")
 		throw new Error("omp no longer passes loadCursorExecHandlers/cursorOnToolResult to provider streams: agy extension needs an update");
 	const turn = turnInput(context.messages, typed.get(String(options.sessionId)));
-	if (turn.prompt.length === 0) throw unavailable("Google's agent answers the user's own new message only, not a turn in progress", ONE_TURN_MS);
+	if (turn.prompt.length === 0) throw new SafeguardError("Google's agent answers the user's own new message only, not a turn in progress");
 	assertVerbatim(turn.prompt, turn.originals, turn.sent);
 }
 
@@ -1454,7 +1459,6 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	try {
 		await host.step(model, context, stepOptions, writer);
 	} catch (error) {
-		if (error instanceof NotVerbatimError || error instanceof AccountBusyError) throw error;
 		const ranTools = !writer.retractText();
 		const status = error instanceof ProviderHttpError ? error.status : undefined;
 		if (status === 403) await coolInstance(socket, instance, "", DISABLED_COOL_MS, true);
@@ -1464,6 +1468,7 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 			writer.endAfterTools(`\n\n[agy stopped after running tools in this turn: ${errorText(error)}. The turn ends here so nothing runs twice; the next turn may go to another model.]`);
 			return;
 		}
+		if (error instanceof SafeguardError) throw error;
 		if (status === undefined) {
 			options.signal?.throwIfAborted();
 			throw unavailable(`agy failed (${errorText(error)}); this turn goes to the next model`, ONE_TURN_MS);
