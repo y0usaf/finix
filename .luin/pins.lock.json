@@ -778,12 +778,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1795993086,
-      "narHash": "sha256-KERJHoOO9QDbqN1JZ3oUnz3HsPf2Gt3rTdeT29PbZ/I=",
+      "lastModified": 1796972563,
+      "narHash": "sha256-JiT23HgE9sDfOjl3Dihib7aPGNSHWs8DrtflbCewWVw=",
       "owner": "y0usaf",
       "pinType": "flake",
       "repo": "strictix",
-      "rev": "e91136d1da4bc959abea34a9b665851dd1879d74",
+      "rev": "e5b6d76cb99a3d8535057deee6ab7827cba7f4ed",
       "type": "github"
     },
     "tern-ekko": {
