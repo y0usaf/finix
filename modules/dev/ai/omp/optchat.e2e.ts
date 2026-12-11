@@ -628,5 +628,71 @@ const foldedPrior = (await hooks.context(
 )) as { messages: unknown[] } | undefined;
 want(!aborted && Array.isArray(foldedPrior?.messages) && JSON.stringify(foldedPrior.messages).includes("fresh turn after prior overflow"), "prior-turn usage past limit folds to current turnStart instead of aborting in a loop", String(aborted));
 
+aborted = false;
+const forkHistory: Record<string, unknown>[] = [];
+for (let i = 0; i < 12; i++) {
+	forkHistory.push(
+		{ role: "user", content: [{ type: "text", text: `old-turn-${i} ${"u".repeat(25_000)}` }], timestamp: future + 1000 + i * 20 },
+		{ role: "assistant", stopReason: "stop", provider: "test", content: [{ type: "text", text: `old-reply-${i} ${"r".repeat(25_000)}` }], timestamp: future + 1000 + i * 20 + 10 },
+	);
+}
+forkHistory.push({ role: "user", content: [{ type: "text", text: "forked fresh turn" }], timestamp: future + 5000 });
+const forkCtx = {
+	...bigCtx,
+	sessionManager: {
+		...bigCtx.sessionManager,
+		getSessionId: () => "01a26705-forked",
+		getBranch: () => forkHistory.map((message, i) => ({ type: "message", id: `f${i}`, message })),
+	},
+};
+await hooks.session_start({}, forkCtx);
+const forkedOut = (await hooks.context({ messages: forkHistory }, forkCtx)) as { messages: Record<string, unknown>[] } | undefined;
+const forkedJson = JSON.stringify(forkedOut?.messages ?? []);
+want(
+	!aborted &&
+		Array.isArray(forkedOut?.messages) &&
+		forkedOut.messages.length < forkHistory.length &&
+		!forkedJson.includes("old-turn-0") &&
+		forkedJson.includes("old-reply-11") &&
+		forkedJson.includes("forked fresh turn"),
+	"huge unindexed lag on a forked session caps repin at raw ceiling while keeping recent prior context",
+	`aborted=${aborted}, len=${forkedOut?.messages?.length}/${forkHistory.length}`,
+);
+
+aborted = false;
+await hooks.session_start({}, tightCtx);
+let abortErr = false;
+try {
+	await hooks.context(
+		{
+			messages: [
+				{ role: "user", content: [{ type: "text", text: "keep-old" }], timestamp: future + 6000 },
+				{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "z".repeat(40_000) }], timestamp: future + 6010 },
+				{ role: "user", content: [{ type: "text", text: "too-big " + "q".repeat(200_000) }], timestamp: future + 6020 },
+			],
+		},
+		tightCtx,
+	);
+} catch (err) {
+	abortErr = String(err).includes("would send about");
+}
+want(abortErr && aborted, "oversized single turn still aborts", `${abortErr}/${aborted}`);
+aborted = false;
+const recoveredOut = (await hooks.context(
+	{
+		messages: [
+			{ role: "user", content: [{ type: "text", text: "keep-old" }], timestamp: future + 6000 },
+			{ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "z".repeat(40_000) }], timestamp: future + 6010 },
+			{ role: "user", content: [{ type: "text", text: "recovered turn" }], timestamp: future + 6020 },
+		],
+	},
+	tightCtx,
+)) as { messages: Record<string, unknown>[] } | undefined;
+want(
+	!aborted && Array.isArray(recoveredOut?.messages) && JSON.stringify(recoveredOut.messages).includes("recovered turn"),
+	"abort clears snap so subsequent call repins cleanly even with same turnStart timestamp",
+	`aborted=${aborted}, len=${recoveredOut?.messages?.length}`,
+);
+
 fs.rmSync(root, { recursive: true, force: true });
 console.log("optchat zoom e2e: ok");

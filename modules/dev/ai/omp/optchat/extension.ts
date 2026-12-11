@@ -555,7 +555,7 @@ export default function optchat(pi: ExtensionAPI): void {
 		return entriesOf(message).length > 0 && (typeof message.timestamp !== "number" || saved.has(message.timestamp));
 	}
 
-	function repin(messages: Logged[], session: string, floor: number): number {
+	function repin(messages: Logged[], session: string, floor: number, raw: number): number {
 		const state = readState(STORE);
 		const view = readView(STORE);
 		const rows = view.split("\n");
@@ -577,7 +577,7 @@ export default function optchat(pi: ExtensionAPI): void {
 				logged++;
 			}
 			if (messages[k].role === "toolResult") continue;
-			if (pick >= 0 && pickNeed <= 0 && k < turn && size > RAW / 2) break;
+			if (pick >= 0 && k < turn && (size > raw || (pickNeed <= 0 && size > RAW / 2))) break;
 			pick = k;
 			pickNeed = need;
 			pickLogged = logged;
@@ -695,8 +695,9 @@ export default function optchat(pi: ExtensionAPI): void {
 
 	function bot(messages: Logged[], session: string, ctx: ExtensionContext): Logged[] {
 		const span = ctx.model?.contextWindow ?? 0;
-		let at = window(messages, span >= LARGE_CONTEXT ? RAW_LARGE : RAW);
-		if (at < 0) at = repin(messages, session, 0);
+		const raw = span >= LARGE_CONTEXT ? RAW_LARGE : RAW;
+		let at = window(messages, raw);
+		if (at < 0) at = repin(messages, session, 0, raw);
 		if (span <= 0) return frame(messages, at);
 		const limit = span - Math.min(ctx.model.maxTokens ?? span, span / 4);
 		const system = tokensOf(ctx.getSystemPrompt() ?? "");
@@ -713,10 +714,11 @@ export default function optchat(pi: ExtensionAPI): void {
 		}
 		if (fold < 0 && floor > at) fold = floor;
 		if (fold >= 0) {
-			out = frame(messages, repin(messages, session, fold));
+			out = frame(messages, repin(messages, session, fold, raw));
 			need = tokens(out, system);
 			if (need <= limit) return out;
 		}
+		snap = undefined;
 		ctx.abort();
 		throw new Error(`optchat: ${BOT} would send about ${need} tokens to ${ctx.model.provider}/${ctx.model.id}, past the ${limit} its context window leaves after its output, even with its current run folded`);
 	}
