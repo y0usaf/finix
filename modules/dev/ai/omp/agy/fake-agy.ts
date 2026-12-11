@@ -85,8 +85,12 @@ async function handle(message: any): Promise<void> {
 	if (method === "session/set_config_option") return send({ id, result: { configOptions: options } });
 	if (method === "session/prompt") {
 		prompts++;
-		if (prompts > 1) {
+		if (prompts > 2) {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "⚠ Individual quota reached (RESOURCE_EXHAUSTED). Resets in 1s." } });
+			return send({ id, result: { stopReason: "end_turn" } });
+		}
+		if (prompts === 2) {
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "board answered" } });
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
 		const { tools, result, refused } = await mcp();

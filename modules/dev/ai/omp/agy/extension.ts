@@ -816,12 +816,16 @@ export function recordTurn(messages: readonly unknown[]): Map<number, unknown> {
 	return new Map(messages.slice(last + 1).filter(ownTurn).map(message => [message.timestamp, message]));
 }
 
+function paired(original: Json, message: Message): boolean {
+	return original.role === "custom" ? message.role === "developer" || message.role === "user" : message.role === "user";
+}
+
 export function turnInput(messages: readonly Message[], own: ReadonlyMap<number, unknown> | undefined): Turn {
 	const last = messages.findLastIndex(message => message.role === "assistant");
 	const turn: Turn = { prompt: [], originals: [], sent: [] };
 	for (const message of messages.slice(last + 1)) {
-		const original = message.role === "user" ? own?.get(message.timestamp) : undefined;
-		if (!isJson(original)) continue;
+		const original = own?.get(message.timestamp);
+		if (!isJson(original) || !paired(original, message)) continue;
 		turn.prompt.push(...llmBlocks(message.content, original.content));
 		turn.originals.push(original);
 		turn.sent.push(message.content);
