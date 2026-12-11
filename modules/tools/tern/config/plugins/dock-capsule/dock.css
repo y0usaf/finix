@@ -10,11 +10,11 @@ html.lay-dock.tabs-v:not(.tabs-auto) {
 	--cc-dock-bottom: 12px;
 	--cc-dock-gap: 12px;
 	--cc-editor-gap: 10px;
-	--cc-editor-pad: 8px;
+	--cc-editor-pad: 6px;
 	--cc-editor-in: 16px;
-	--cc-editor-out: 60px;
+	--cc-editor-out: 48px;
 	--cc-chip: 28px;
-	--cc-btn: 30px;
+	--cc-btn: 32px;
 	--cc-left-w: 132px;
 	--cc-right-w: 50px;
 	--cc-pill-w: 48px;
@@ -417,41 +417,74 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"],
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.skip"] {
 	position: absolute;
-	top: calc(50% - var(--cc-btn) / 2);
-	bottom: auto;
-	right: 8px;
+	top: auto;
+	bottom: var(--cc-editor-pad);
+	right: var(--cc-editor-pad);
 	left: auto;
 	margin: 0;
+	padding: 0;
 	z-index: 15 !important;
 	pointer-events: auto !important;
+	width: var(--cc-btn);
+	min-width: var(--cc-btn);
 	height: var(--cc-btn);
-	border-radius: calc(var(--cc-btn) / 2);
+	border-radius: 999px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	transition:
+		background-color 0.16s var(--cc-ease),
+		color 0.16s var(--cc-ease),
+		opacity 0.16s var(--cc-ease),
+		transform 0.16s var(--cc-ease);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"] {
-	min-width: 34px;
-	padding: 0 10px;
-	background: light-dark(#007aff, #0a84ff);
-	color: #fff;
-	font-size: 12.5px;
+	background: var(--bot-send, light-dark(#007aff, #0a84ff));
+	color: var(--bot-send-ink, #fff);
+	font-size: 13px;
 	font-weight: 600;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.send"] .kbd {
+	width: var(--cc-btn);
+	min-width: var(--cc-btn);
+	height: var(--cc-btn);
 	background: transparent;
 	border: 0;
 	box-shadow: none;
-	color: #fff;
+	color: inherit;
 	padding: 0;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"] {
-	width: var(--cc-btn) !important;
-	min-width: var(--cc-btn) !important;
-	padding: 0 !important;
-	background: light-dark(#ff3b30, #ff453a) !important;
-	color: #fff !important;
+	background: light-dark(#1c1d21, #f2f3f5) !important;
+	color: light-dark(#ffffff, #111318) !important;
 	font-size: 0 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.stop"]::before {
+	left: 50%;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	width: 10px;
+	height: 10px;
+	border-radius: 2.2px;
+	background: currentColor;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.skip"] {
+	background: light-dark(#d97706, #f59e0b) !important;
+	color: #ffffff !important;
+	font-size: 0 !important;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader [data-role="omp.composer.skip"]::before {
+	content: '';
+	width: 14px;
+	height: 14px;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23fff' d='M3.5 4.2L9.5 8l-6 3.8V4.2ZM11 4.2h1.6v7.6H11V4.2Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader.sf-folded [data-role="omp.composer.send"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader.sf-folded [data-role="omp.composer.stop"],
+html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .sf-chat-reader.sf-folded [data-role="omp.composer.skip"] {
+	width: 24px;
+	min-width: 24px;
+	height: 24px;
 }
 
 html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat section.tn-pane:not(.off) .tv-dock.seated .sf-chat-reader [data-role="omp.editor"] {

@@ -20,8 +20,6 @@ ROSTER = [
     {"name": "Robert", "tint": "teal"},
 ]
 KNOWN = {
-    ("chat-bubbles/chat.css", "is", ".sf-card[data-role='omp.user']"): 1,
-    ("chat-bubbles/chat.css", "is", "[data-role^='omp.assistant']"): 1,
     ("omp-bot:faces", "is", ".tt"): 4,
     ("omp-bot:faces", "is", ".nav-row"): 3,
     ("omp-bot-remote/remote.css", "descendant", "#tn-ph-top"): 11,
