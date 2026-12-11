@@ -268,6 +268,10 @@
   };
 in {
   system.stateVersion = "24.05";
+  boot.initrd.systemd = {
+    tmpfiles.settings.luin."/luin/pkgs".L.argument = "/nix/store";
+    services.initrd-find-nixos-closure.unitConfig.RequiresMountsFor = ["/sysroot/luin/pkgs"];
+  };
 
   microvm = {
     hypervisor = "qemu";
@@ -475,6 +479,12 @@ in {
   fileSystems =
     {
       "/nix/store".options = ["cache=loose"];
+      "/luin/pkgs" = {
+        device = "/nix/store";
+        fsType = "none";
+        options = ["ro" "bind"];
+        neededForBoot = true;
+      };
       "${home}/.omp/run" = {
         device = "tmpfs";
         fsType = "tmpfs";
