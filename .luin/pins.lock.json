@@ -822,12 +822,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1796315131,
-      "narHash": "sha256-VlQvjlpluOsu0olr4NfVjUX0fUOsoPMQmLaDszq1cHQ=",
+      "lastModified": 1796968422,
+      "narHash": "sha256-EnqMp5KIh+lvA/Z2wuCyzW/ERwI0Dp5iEhWoGf0kiHg=",
       "owner": "y0usaf",
       "pinType": "flake",
       "repo": "tomoe",
-      "rev": "7fcfdf8e5db2ba223723f1d5671339b492da0ce2",
+      "rev": "775c658fccd3ee2b2d461b5a16688f96172dcd25",
       "type": "github"
     },
     "tomoe-stable": {
