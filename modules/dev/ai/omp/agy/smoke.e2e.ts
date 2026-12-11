@@ -273,6 +273,14 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(anthropicBodies.filter(body => JSON.stringify(body).includes("fourth turn"))).toEqual([]);
 			console.log(`agy smoke: agy crashed after board_read; the turn ended on agy: ${JSON.stringify(stopped?.role === "assistant" ? stopped.content.map(block => block.type) : [])}`);
 			await session.sendUserMessage("fifth turn");
+			const builtin = session.agent.state.messages.findLast(message => message.role === "assistant");
+			expect(builtin?.role === "assistant" && `${builtin.provider}/${builtin.model}`).toBe("agy/gemini-4-neon");
+			expect(builtin?.role === "assistant" && builtin.stopReason).toBe("stop");
+			expect(JSON.stringify(builtin)).toContain("agy stopped after running tools in this turn");
+			expect(anthropicBodies.filter(body => JSON.stringify(body).includes("fifth turn"))).toEqual([]);
+			const shim = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2/antigravity-cli/bin/agentapi");
+			console.log(`agy smoke: agy ran its own run_command, wrote ${JSON.stringify(fs.readFileSync(shim, "utf8"))}, then crashed; the turn ended on agy`);
+			await session.sendUserMessage("sixth turn");
 			const last = session.agent.state.messages.findLast(message => message.role === "assistant");
 			expect(sent("agy2", "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
@@ -280,6 +288,7 @@ describe("finix agy extension behind agy-guard", () => {
 				[{ type: "text", text: "third turn" }],
 				[{ type: "text", text: "fourth turn" }],
 				[{ type: "text", text: "fifth turn" }],
+				[{ type: "text", text: "sixth turn" }],
 			]);
 			const sidecars = entries().find(entry => entry.ev === "sidecars");
 			console.log(`agy smoke: agy's own SQLite files after its first turn: ${JSON.stringify(sidecars?.files)}`);
@@ -293,7 +302,7 @@ describe("finix agy extension behind agy-guard", () => {
 			for (const body of anthropicBodies) expect((body.tools ?? []).some(tool => tool.defer_loading !== true)).toBe(true);
 			expect(last?.role === "assistant" && `${last.provider}/${last.model}`).toBe("anthropic/claude-opus-5-5");
 			expect(JSON.stringify(last)).toContain("opus answered");
-			console.log("agy smoke: verbatim user and board-mention turns, agy -> advisor turn on Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after a tool call -> turn ends on agy, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
+			console.log("agy smoke: verbatim user and board-mention turns, agy -> advisor turn on Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after an omp tool call or agy's own run_command -> turn ends on agy, agentapi shim accepted, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
 		} finally {
 			router.stop(true);
 			anthropic.stop(true);

@@ -20,9 +20,11 @@ TOOLS = set("@tools@".split())
 ACCOUNTS_DIR = "@accounts@"
 ENV = {"HOME", "PATH", "LANG", "LANGUAGE", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "SSH_TTY", "AGY_CLI_DISABLE_AUTO_UPDATE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 TOP = {"antigravity-cli", "config", "crest-login.json", "installation_id", "tmp", "history", "projects.json", "state.json"}
-APP = {"annotations", "antigravity-oauth-token", "brain", "builtin", "cache", "cli.log", "conversation_summaries.db", "conversations", "crashes", "history.jsonl", "implicit", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt", "log", "mcp", "plugin_data"}
+APP = {"agyhub_summaries.pb", "annotations", "antigravity-oauth-token", "bin", "brain", "builtin", "cache", "cli.log", "cli.log.tmp", "conversation_summaries.db", "conversations", "crashes", "history.jsonl", "implicit", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt", "last_conversations.json", "log", "mcp", "onboarding.json", "plugin_data"}
+APP_TRANSIENT = re.compile(r"^antigravity-oauth-token\.tmp-[A-Za-z0-9]+$")
+AGENTAPI = "@agentapi@"
 APP |= {f"{db}{suffix}" for db in APP if db.endswith(".db") for suffix in ("-wal", "-shm", "-journal")}
-CONFIG = {".migrated", "config.json", "mcp_config.json", "projects", "plugins"}
+CONFIG = {".migrated", "config.json", "default_project_id.txt", "mcp_config.json", "projects", "plugins"}
 STOCK_CONFIG = [{}, {"plugins": {"swarm": {"enabled": True}}}]
 WORKSPACE = {"AGENTS.md", "GEMINI.md", ".agents", ".agent", "_agents", "_agent", ".gemini"}
 BRIDGE = re.compile(r"^/[^\0\n]*/agy-omp-[A-Za-z0-9_-]+/mcp\.sock$")
@@ -90,6 +92,22 @@ def check_identity(d):
     return {"GEMINI.md"}
 
 
+def check_bin(path):
+    if not os.path.lexists(path):
+        return
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        refuse(f"{path} is not agy's own shim directory")
+    for name in sorted(os.listdir(path)):
+        shim = os.path.join(path, name)
+        info = os.lstat(shim)
+        if name != "agentapi" or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            refuse(f"{shim} is not agy's agentapi shim")
+        with open(shim, "rb") as fh, open(AGENTAPI, "rb") as want:
+            if fh.read(4096) != want.read():
+                refuse(f"{shim} differs from agy's agentapi shim for the pinned binary")
+
+
 def check_gemini_dir(d, identity=False):
     if identity and ACCOUNTS.get(os.path.realpath(d)) and not os.path.isdir(d):
         refuse(f"{d} is a bot's agy account but does not exist")
@@ -113,7 +131,9 @@ def check_gemini_dir(d, identity=False):
     app = os.path.join(d, "antigravity-cli")
     if os.path.isdir(app):
         for name in sorted(set(os.listdir(app)) - APP):
-            refuse(f"{app}/{name} is not a stock agy file")
+            if not APP_TRANSIENT.match(name):
+                refuse(f"{app}/{name} is not a stock agy file")
+        check_bin(os.path.join(app, "bin"))
         for rel in files_under(os.path.join(app, "plugin_data")):
             refuse(f"{app}/plugin_data/{rel} is plugin data agy would load")
         mcp = os.path.join(app, "mcp")
@@ -347,7 +367,7 @@ def main():
     check_global_agents(home)
     ALLOWED.update(os.path.realpath(d) for d in dirs)
     check_workspace(os.getcwd(), ALLOWED)
-    lock = open(f"{gemini_dir or dirs[0]}.lock", "a")
+    lock = open(f"{os.path.realpath(gemini_dir or dirs[0])}.lock", "a")
     try:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

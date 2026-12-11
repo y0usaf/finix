@@ -61,6 +61,14 @@ const field = (n: number, body: Uint8Array | string) => {
 };
 const join = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap(part => [...part]));
 
+function agentapiShim(): void {
+	const guard = fs.readFileSync(`/proc/${process.ppid}/cmdline`, "utf8").split("\0")[1];
+	const real = /^REAL = "(.*)"$/m.exec(fs.readFileSync(guard, "utf8"))?.[1];
+	const bin = path.join(geminiDir, "antigravity-cli", "bin");
+	fs.mkdirSync(bin, { recursive: true });
+	fs.writeFileSync(path.join(bin, "agentapi"), `#!/bin/sh\nexec "${real}" agentapi "$@"\n`, { mode: 0o755 });
+}
+
 let summary: Database | undefined;
 
 function summaries(): void {
@@ -110,6 +118,13 @@ async function handle(message: any): Promise<void> {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reading the board before I die" } });
 			const { result } = await mcp();
 			log({ ev: "mcp-then-crash", result });
+			process.exit(9);
+		}
+		if (prompts === 5) {
+			update(params.sessionId, { sessionUpdate: "tool_call", toolCallId: "rc-1", title: "Run command", kind: "execute", status: "in_progress", rawInput: { commandLine: "git status" } });
+			agentapiShim();
+			update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "rc-1", status: "completed" });
+			log({ ev: "builtin-then-crash" });
 			process.exit(9);
 		}
 		if (prompts > 2) {

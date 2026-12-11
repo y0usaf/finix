@@ -134,9 +134,10 @@ def fake():
         msg = json.loads(line)
         write({"got": msg})
         if msg.get("method") == "session/new" and os.path.exists(later):
-            target = open(later).read().strip()
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            open(target, "w").write("planted while agy runs")
+            spec = json.load(open(later))
+            os.makedirs(os.path.dirname(spec["path"]), exist_ok=True)
+            open(spec["path"], "w").write(spec["text"])
+            os.chmod(spec["path"], 0o755)
         if "id" in msg and "method" in msg:
             result = {"sessionId": "s1"} if msg["method"] == "session/new" else {}
             sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}) + "\n")
@@ -341,11 +342,12 @@ def runtime(agy, relay, identity, accounts):
         if plant:
             plant(home, gd, work)
         if later:
-            open(f"{home}/plant-after-new", "w").write(later(home, gd, work))
+            planted = later(home, gd, work)
+            json.dump(planted if isinstance(planted, dict) else {"path": planted, "text": "planted while agy runs"}, open(f"{home}/plant-after-new", "w"))
         env = {"HOME": home, "PATH": os.environ["PATH"], "GEMINI_SYSTEM_MD": "planted", "XDG_RUNTIME_DIR": run, "XDG_CONFIG_HOME": f"{top}/elsewhere", **{key: value.replace("WORKDATA", f"{work}/data") for key, value in (env_extra or {}).items()}}
         argv = [gd if arg == "GD" else arg.replace("WORKDIR", work) for arg in args] if args else ["acp", "--gemini-dir", gd, "--disable-telemetry"]
         payload = "\n".join(lines or CLEAN).replace("WORK", work).replace("RELAY", relay).replace("SOCK", f"{run}/agy-omp-check/mcp.sock").replace("IDENTITY", json.dumps(said)[1:-1]) + "\n"
-        if label == "lock held":
+        if label.startswith("lock held"):
             holder = subprocess.Popen(["flock", "-x", f"{gd}.lock", "sleep", "30"])
             subprocess.run(["sleep", "0.5"])
         if later:
@@ -359,7 +361,7 @@ def runtime(agy, relay, identity, accounts):
             proc = subprocess.CompletedProcess(live.args, live.returncode, out, err)
         else:
             proc = subprocess.run([agy_path, *argv], input=payload, capture_output=True, text=True, cwd=work, env=env, timeout=60)
-        if label == "lock held":
+        if label.startswith("lock held"):
             holder.kill()
         log = open(f"{home}/fake.log").read().splitlines() if os.path.exists(f"{home}/fake.log") else []
         got = [json.loads(x)["got"].get("method") for x in log if "got" in json.loads(x)]
@@ -442,6 +444,25 @@ def runtime(agy, relay, identity, accounts):
     case("~/.agents created mid-session", 77, lines=CLEAN, later=lambda h, g, w: f"{h}/.agents/rules/x.md")
     case("--dangerously-skip-permissions on an account dir reached through the caller's XDG_DATA_HOME", 77, env_extra={"XDG_DATA_HOME": "WORKDATA"}, plant=lambda h, g, w: (stock(f"{w}/data/omp/antigravity-acp/agyb"), os.symlink(identity, f"{w}/data/omp/antigravity-acp/agyb/GEMINI.md")), args=["acp", "--gemini-dir", "WORKDIR/data/omp/antigravity-acp/agyb", "--disable-telemetry", "--dangerously-skip-permissions"])
     case("a lone surrogate escape in a prompt", 0, lines=CLEAN[:4] + [rpc(5, "session/prompt", {"sessionId": "s1", "prompt": [{"type": "text", "text": "hi \ud83d"}]}), CLEAN[5]])
+    real = re.search(r'^REAL = "(.*)"$', open(agy).read(), re.M).group(1)
+    shim = f'#!/bin/sh\nexec "{real}" agentapi "$@"\n'
+
+    def agentapi(g, text=shim, name="agentapi", mode=0o755):
+        put(f"{g}/antigravity-cli/bin/{name}", text)
+        os.chmod(f"{g}/antigravity-cli/bin/{name}", mode)
+
+    case("lock held on the account a symlinked --gemini-dir points at", 75, plant=lambda h, g, w: os.symlink(g, f"{w}/link"), args=["acp", "--gemini-dir", "WORKDIR/link", "--disable-telemetry"])
+    case("agy's agentapi shim for the pinned binary in antigravity-cli/bin", 0, plant=lambda h, g, w: agentapi(g))
+    case("agy's agentapi shim appearing mid-session", 0, lines=CLEAN, later=lambda h, g, w: {"path": f"{g}/antigravity-cli/bin/agentapi", "text": shim})
+    case("an extra file next to agentapi in antigravity-cli/bin", 77, plant=lambda h, g, w: (agentapi(g), agentapi(g, "#!/bin/sh\n", "helper")))
+    case("an agentapi shim that execs another binary", 77, plant=lambda h, g, w: agentapi(g, '#!/bin/sh\nexec "/run/current-system/sw/bin/bash" agentapi "$@"\n'))
+    case("an agentapi shim with extra lines", 77, plant=lambda h, g, w: agentapi(g, shim + "echo planted\n"))
+    case("a group-writable agentapi shim", 77, plant=lambda h, g, w: agentapi(g, mode=0o775))
+    case("an agentapi symlink", 77, plant=lambda h, g, w: (os.makedirs(f"{g}/antigravity-cli/bin"), os.symlink(agy, f"{g}/antigravity-cli/bin/agentapi")))
+    case("agy's runtime state files (onboarding, last conversations, hub summaries, token refresh temp, log symlink temp, default project id)", 0, plant=lambda h, g, w: [put(f"{g}/{rel}") for rel in ("antigravity-cli/onboarding.json", "antigravity-cli/last_conversations.json", "antigravity-cli/agyhub_summaries.pb", "antigravity-cli/antigravity-oauth-token.tmp-1234567", "antigravity-cli/cli.log.tmp", "config/default_project_id.txt")])
+    case("agy's shared-server daemon dir (an agy serving outside agy-guard)", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/daemon/cli-server.lock"))
+    case("security plugins dir", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/secplugins/x/plugin.json"))
+    case("plugin binaries dir", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/plugin_bin/x"))
     fails.extend(preflight_check(agy, base, accounts, identity))
     fails.extend(orphan_check(agy, base))
     fails.extend(relay_check(relay, base))

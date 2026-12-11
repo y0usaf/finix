@@ -673,8 +673,10 @@ class StepWriter {
 		this.stream.push({ type: "done", reason: "stop", message: this.output });
 	}
 
+	ranAgentTools = false;
+
 	retractText(): boolean {
-		if (this.output.content.some(block => block.type === "toolCall")) return false;
+		if (this.ranAgentTools || this.output.content.some(block => block.type === "toolCall")) return false;
 		this.#textIndex = undefined;
 		this.#thinkingIndex = undefined;
 		this.output.content = [];
@@ -1229,6 +1231,7 @@ class NativeHost {
 		if (!step?.prompt || step.cancelling || step.controller.signal.aborted) return;
 		if (params.sessionId !== this.#session?.id || !isJson(params.update)) return;
 		const update = params.update;
+		if ((update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") && typeof update.toolCallId === "string") step.writer.ranAgentTools = true;
 		if (update.sessionUpdate === "usage_update") this.#contextTokens = positive(update.used) ?? this.#contextTokens;
 		else if (update.sessionUpdate === "agent_message_chunk") {
 			if (isJson(update.content) && update.content.type === "text" && typeof update.content.text === "string") this.#stream(step, "text", update.content.text);

@@ -33,9 +33,13 @@
     '';
     dontFixup = true;
   };
+  agentapi = binary: pkgs.writeText "agy-agentapi-shim" "#!/bin/sh\nexec \"${binary}\" agentapi \"$@\"\n";
   guarded = binary:
     pkgs.runCommand "agy-${version}" {
-      passthru = {inherit unwrapped guarded relay mcpTools;};
+      passthru = {
+        inherit unwrapped guarded relay mcpTools;
+        agentapi = agentapi binary;
+      };
       meta = {
         description = "Google Antigravity CLI behind agy-guard: unmodified binary, stock config dirs, stock ACP only";
         homepage = "https://antigravity.google";
@@ -55,7 +59,8 @@
         --subst-var-by identities "$ids" \
         --subst-var-by mcp "$mcp" \
         --subst-var-by tools "${lib.concatStringsSep " " mcpTools}" \
-        --subst-var-by accounts "${accountsDir}"
+        --subst-var-by accounts "${accountsDir}" \
+        --subst-var-by agentapi ${agentapi binary}
       chmod +x $out/bin/agy
     '';
 in
