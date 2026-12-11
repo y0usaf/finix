@@ -13,6 +13,47 @@ RAW = re.compile(r"libexec/agy|agy-unwrapped|agy[\w.]*\.unwrapped|_agy\.nix.*\)\
 GUARD = {"dev/ai/omp/agy/guard.py", "dev/ai/omp/agy/guard.e2e.py", "dev/ai/omp/agy/elf-same.py"}
 WHOLE = re.compile(r"^dev/ai/omp/agy/|^dev/ai/omp/_agy\.nix$|^hosts/[^/]+/agy\.nix$")
 CODE = (".ts", ".js", ".mjs", ".py", ".sh", ".luau", ".lua", ".nix")
+EXT = "dev/ai/omp/agy/extension.ts"
+BUILDERS = ("function llmBlocks(", "export function turnInput(", "#prompt(step: NativeStep")
+STRING_OPS = re.compile(r"""`|\.concat\(|\.join\(|\.replace(?:All)?\(|\.trim\w*\(|\.pad(?:Start|End)\(|\.repeat\(|\.unshift\(|\.splice\(|\+\s*["'`]|["'`]\s*\+|\btext\s*\+|\+\s*[\w.]*text\b|\.\.\.\s*\[""")
+LITERALS = {"text", "image", "string", "assistant", "user", "Antigravity CLI session is unavailable"}
+BOX_AGY = re.compile(r"agy\.ts|_agy\.nix|PI_AGY_PATH|AUTH_ROUTER_ACP_DIR|antigravity-acp|agyDir")
+SEND = 'step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });'
+
+
+def block(text, start):
+    at = text.find(start)
+    if at < 0:
+        return None
+    open_at = text.index("{", text.index(")", at))
+    depth = 0
+    for end in range(open_at, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[end], 0)
+        if depth == 0:
+            return text[at:end + 1]
+    return text[at:]
+
+
+def verbatim_problems(text):
+    hits = []
+    for start in BUILDERS:
+        body = block(text, start)
+        if body is None:
+            hits.append(f"{EXT}: {start} is gone; agy's prompt must be built only by llmBlocks/turnInput/#prompt")
+            continue
+        for line in body.splitlines():
+            literal = next((lit for lit in re.findall(r'"([^"\\]*)"', line) if lit not in LITERALS), None)
+            if STRING_OPS.search(line) or literal is not None and line.strip() != SEND:
+                hits.append(f"{EXT}: builds strings around agy's prompt content in {start.split('(')[0]}: {line.strip()[:120]}")
+            if start.startswith("#prompt") and re.search(r"\bprompt\s*=(?!=)", line) and line.strip() not in ("const { prompt } = turn;", SEND):
+                hits.append(f"{EXT}: rewrites the prompt in #prompt: {line.strip()[:120]}")
+    sends = [line.strip() for line in text.splitlines() if 'request("session/prompt"' in line or "request('session/prompt'" in line]
+    if sends != [SEND]:
+        hits.append(f"{EXT}: session/prompt must be sent exactly once as `{SEND}`, found {sends}")
+    body = block(text, BUILDERS[2]) or ""
+    if "assertVerbatim(prompt, turn.originals);" not in body or body.find("assertVerbatim(prompt, turn.originals);") > body.find(SEND):
+        hits.append(f"{EXT}: #prompt must call assertVerbatim(prompt, turn.originals) before sending session/prompt")
+    return hits
 
 
 def scan(src):
@@ -24,6 +65,8 @@ def scan(src):
             if not name.endswith(CODE) or rel in GUARD:
                 continue
             text = open(path, encoding="utf-8", errors="replace").read()
+            if rel == EXT:
+                hits += verbatim_problems(text)
             whole = WHOLE.search(rel) or (not name.endswith(".nix") and MARK.search(text))
             for no, line in enumerate(text.splitlines(), 1):
                 if RAW.search(line) and rel != "dev/ai/omp/_agy.nix":
@@ -32,13 +75,24 @@ def scan(src):
                     hits.append(f"{rel}:{no}: touches agy's prompt ({FORBID.search(line).group(0)}): {line.strip()[:120]}")
                 if "disabledProviders" in line and '"antigravity-cli"' not in line:
                     hits.append(f"{rel}:{no}: disabledProviders lacks antigravity-cli")
+                if (rel == "dev/ai/omp/box.nix" or rel.startswith("dev/ai/omp/_box/")) and ("disabledProviders" in line and '"agy"' not in line or BOX_AGY.search(line)):
+                    hits.append(f"{rel}:{no}: omp-box bots run on agy: {line.strip()[:120]}")
     return hits
 
 
 def facts_problems(facts, config):
     hits = [f"managed file {key} lands in an agy customization dir" for key in facts["userFiles"] if re.match(r"\.gemini/|\.agents/|\.local/share/omp/antigravity", key) or key.endswith("GEMINI.md")]
-    if "antigravity-cli" not in json.load(open(config)).get("disabledProviders", []):
-        hits.append("host omp config does not disable the antigravity-cli provider")
+    host_config = json.load(open(config))
+    if "antigravity-cli" not in host_config.get("disabledProviders", []):
+        hits.append("host omp config does not disable OMP's own antigravity-cli provider")
+    if not str((host_config.get("extensions") or [""])[0]).endswith("/agy.ts"):
+        hits.append("agy.ts is not the first host extension, so it cannot see the user's own message before other context handlers")
+    if re.search(r"OMP_BOT_MODEL:=agy/", facts["botEnv"]):
+        hits.append("host bots default to agy")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", facts["agyAccount"]):
+        hits.append(f"AGY_ACCOUNT must name exactly one agy account, got {facts['agyAccount']!r}")
+    if not re.search(r"(?:^|[\s,])antigravity-acp:[1-9]\d*:[1-9]\d*(?:$|[\s,])", facts["routerCaps"]):
+        hits.append(f"auth-router has no hourly and daily cap on antigravity-acp: {facts['routerCaps']!r}")
     host = open(facts["hostAgy"]).read()
     if not re.search(r'^SHA256 = "[0-9a-f]{64}"$', host, re.M) or "def acp_problem" not in host:
         hits.append(f"host PI_AGY_PATH {facts['hostAgy']} is not agy-guard")
@@ -170,7 +224,7 @@ def ts_guard(ext):
         open(path, "w").write(text)
     shutil.copy(ext, f"{work}/extension.ts")
     open(f"{work}/t.ts", "w").write("""
-import { assertStockAcp } from "./extension.ts";
+import { assertStockAcp, assertVerbatim, gate, recordTurn, turnInput } from "./extension.ts";
 const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["clean session/new", "session/new", { cwd: "/w", mcpServers: [] }, true],
   ["clean prompt", "session/prompt", { sessionId: "s", prompt: [{ type: "text", text: "hi" }] }, true],
@@ -187,6 +241,48 @@ for (const [label, method, params, allowed] of cases) {
   const ok = allowed ? !error : !!error;
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} extension ${label}: ${error || "allowed"}`);
+}
+const own = { role: "user", content: [{ type: "text", text: "fix the build" }], timestamp: 7 };
+const stamped = { ...own, content: [{ type: "text", text: "[2026-12-11T04:00:00-05:00[America/Toronto]] fix the build" }] };
+const history = [
+  { role: "user", content: "earlier", timestamp: 1 },
+  { role: "assistant", content: [], timestamp: 2 },
+  own,
+  { role: "custom", customType: "board-mention", content: "<board-mention>colleagues</board-mention>", timestamp: 8 },
+  { role: "user", content: "plan kickoff", synthetic: true, timestamp: 9 },
+  { role: "user", content: "wake up", attribution: "agent", timestamp: 10 },
+];
+const reminder = { type: "text", text: "<system-reminder>Today: 2026-12-11. Do not repeat this information in your reply.</system-reminder>" };
+const secret = { role: "user", content: [{ type: "text", text: "deploy with hunter2" }], timestamp: 7 };
+const turns: [string, unknown[], unknown[], string[]][] = [
+  ["the user's own message, verbatim", history, [{ role: "user", content: own.content, timestamp: 7 }, { role: "developer", content: "<system-reminder>date</system-reminder>", timestamp: 7 }, { role: "user", content: "wake up", timestamp: 10 }], ["fix the build"]],
+  ["an OMP reminder block put in front of the user's turn stays out", history, [{ ...own, content: [reminder, ...own.content] }], ["fix the build"]],
+  ["memory added as its own block stays out", history, [{ ...own, content: [...own.content, { type: "text", text: "<memory>notes</memory>" }] }], ["fix the build"]],
+  ["a timestamp prepended into the user's text", history, [stamped], []],
+  ["persona and prompt text prepended into the user's text", history, [{ ...own, content: [{ type: "text", text: "You are Lloyd, y0usaf's chief of staff. fix the build" }] }], []],
+  ["a secret scrubbed out of the user's text", [secret], [{ ...secret, content: [{ type: "text", text: "deploy with #SECRET_1#" }] }], []],
+  ["a board message, a synthetic kickoff and an agent wake", history, [{ role: "user", content: "<board-mention>colleagues</board-mention>", timestamp: 8 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }], []],
+];
+for (const [label, agentMessages, llm, expected] of turns) {
+  let error = "";
+  let sent: string[] = [];
+  try {
+    const turn = turnInput([{ role: "assistant", content: [], timestamp: 2 }, ...llm] as never, recordTurn(agentMessages));
+    if (turn.prompt.length === 0) throw new Error("nothing of the user's own to send");
+    assertVerbatim(turn.prompt, turn.originals, turn.sent);
+    sent = turn.prompt.map(block => String(block.text));
+  } catch (e) { error = String((e as Error).message); }
+  const ok = JSON.stringify(sent) === JSON.stringify(expected) && (expected.length > 0 ? !error : !!error);
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} extension ${label}: ${error || `sends ${JSON.stringify(sent)}`}`);
+}
+for (const [label, env] of [["bot session", { OMP_BOT_NAME: "Lloyd" }], ["subagent or side request", {}]] as const) {
+  Object.assign(process.env, env);
+  let error = "";
+  try { gate({ messages: [] } as never, { sessionId: "none" } as never); } catch (e) { error = String((e as Error).message); }
+  delete process.env.OMP_BOT_NAME;
+  if (!error) failed++;
+  console.log(`${error ? "ok  " : "FAIL"} extension ${label}: ${error || "allowed"}`);
 }
 process.exit(failed ? 1 : 0);
 """)

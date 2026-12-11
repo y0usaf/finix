@@ -99,6 +99,7 @@ inputs: let
     crestStub = pkgs.writeShellScriptBin "crest-auth" ''
       printf '{"logins":[]}\n'
     '';
+    fakeAgy = (import ./dev/ai/omp/_agy.nix {inherit pkgs;}).guarded (pkgs.writeShellScript "fake-agy" ''exec ${pkgs.bun}/bin/bun ${./dev/ai/omp/agy/fake-agy.ts} "$@"'');
     stageExtCmds = lib.concatStringsSep "\n" (lib.mapAttrsToList (rel: entry: ''
         mkdir -p "$HOME/$(dirname ${lib.escapeShellArg rel})"
         ln -s ${lib.escapeShellArg "${entry.source}"} "$HOME/${rel}"
@@ -113,6 +114,7 @@ inputs: let
           + ''
             cp ${./dev/ai/omp/extensions-smoke.e2e.ts} packages/coding-agent/test/finix-extensions-smoke.e2e.test.ts
             cp ${./dev/ai/omp/tools-defer.e2e.ts} packages/coding-agent/test/finix-tools-defer.e2e.test.ts
+            cp ${./dev/ai/omp/agy/smoke.e2e.ts} packages/coding-agent/test/finix-agy-smoke.e2e.test.ts
             export HOME="$TMPDIR/home"
             mkdir -p "$HOME"
             export PATH="${crestStub}/bin:$PATH"
@@ -120,10 +122,14 @@ inputs: let
             export FINIX_OMP_CONFIG_YML=${configYml}
             export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
             export FINIX_OMP_TOOLS_EXT=${./dev/ai/omp/tools.ts}
+            export FINIX_OMP_AGY_GUARDED=${fakeAgy}/bin/agy
+            export FINIX_OMP_AGY_EXT=${./dev/ai/omp/agy/extension.ts}
+            export FINIX_OMP_MSG_TIMESTAMPS=${./dev/ai/omp/msg-timestamps.ts}
+            export FINIX_OMP_AGY_PROBE=${./dev/ai/omp/agy/probe-ext.ts}
             export OMP_BOT_NAME=SmokeTest
             export OMP_BOT_STATE="$TMPDIR/omp-bot-state"
             bun --cwd=packages/collab-web run gen:export-viewer
-            bun --cwd="$PWD/packages/coding-agent" test test/finix-extensions-smoke.e2e.test.ts test/finix-tools-defer.e2e.test.ts
+            bun --cwd="$PWD/packages/coding-agent" test test/finix-extensions-smoke.e2e.test.ts test/finix-tools-defer.e2e.test.ts test/finix-agy-smoke.e2e.test.ts
             runHook postBuild
           '';
         installPhase = ''
@@ -144,6 +150,9 @@ inputs: let
     facts = pkgs.writeText "agy-facts.json" (builtins.toJSON {
       userFiles = lib.concatMap (user: lib.attrNames (user.files or {})) (lib.attrValues desktop.manzil.users);
       hostAgy = desktop.environment.variables.PI_AGY_PATH;
+      botEnv = desktop.manzil.users.y0usaf.files.".config/omp-bot/env".text;
+      agyAccount = desktop.environment.variables.AGY_ACCOUNT or "";
+      routerCaps = desktop.finit.services.auth-router.environment.AUTH_ROUTER_CAPS or "";
     });
   in
     pkgs.runCommand "agy-system-prompt-guard" {
