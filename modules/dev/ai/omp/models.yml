@@ -30,6 +30,24 @@ providers:
         maxTokens: 131072
         name: Ox Alpha
         reasoning: true
+  openai-codex: 
+    baseUrl: https://chatgpt.com/backend-api
+    auth: oauth
+    models: 
+      - api: openai-codex-responses
+        contextWindow: 272000
+        cost: 
+          cacheRead: 0.4
+          cacheWrite: 0
+          input: 8
+          output: 40
+        id: gpt-6.3-astra
+        input: 
+          - text
+          - image
+        maxTokens: 128000
+        name: GPT-6.3 Astra
+        reasoning: true
   anthropic: 
     baseUrl: https://api.anthropic.com
     auth: oauth

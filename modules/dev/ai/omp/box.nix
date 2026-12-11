@@ -943,6 +943,20 @@
         openai-codex:
           baseUrl: ${gatewayUrl}/openai-codex
           apiKey: "!echo crest"
+          models:
+            - api: openai-codex-responses
+              baseUrl: ${gatewayUrl}/openai-codex
+              contextWindow: 272000
+              cost:
+                cacheRead: 0.4
+                cacheWrite: 0
+                input: 8
+                output: 40
+              id: gpt-6.3-astra
+              input: [text, image]
+              maxTokens: 128000
+              name: GPT-6.3 Astra
+              reasoning: true
         ablit:
           baseUrl: http://10.0.2.2:${toString ablit.port}/v1
           apiKey: "!echo unused"
