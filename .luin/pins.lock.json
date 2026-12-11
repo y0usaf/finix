@@ -251,12 +251,12 @@
       "follows": {
         "nixpkgs": ["nixpkgs"]
       },
-      "lastModified": 1796985626,
-      "narHash": "sha256-CG9iHVtitf7D4U2WUthvT4E+3e4/TnIHseV16ynutLc=",
+      "lastModified": 1796983634,
+      "narHash": "sha256-ONsQDuFQYCICsNvfBosaJTVgcxOqCiRE1NjGZ2Ragls=",
       "owner": "y0usaf",
       "pinType": "flake",
       "repo": "auth-router",
-      "rev": "e21eaea39e2ae817db6c0ac6876884a35ff09921",
+      "rev": "63843cbe2402b56f24c634ff5d950a925ddaaa84",
       "type": "github"
     },
     "autolith": {

@@ -99,12 +99,7 @@ inputs: let
     crestStub = pkgs.writeShellScriptBin "crest-auth" ''
       printf '{"logins":[]}\n'
     '';
-    smokeIdentity = pkgs.writeText "agy-identity-SmokeTest" "You are SmokeTest, the bot the agy smoke check runs as.\n";
-    smokeAgy = import ./dev/ai/omp/_agy.nix {
-      inherit pkgs;
-      identities.agy2 = smokeIdentity;
-    };
-    fakeAgy = smokeAgy.guarded (pkgs.writeShellScript "fake-agy" ''exec ${pkgs.bun}/bin/bun ${./dev/ai/omp/agy/fake-agy.ts} "$@"'');
+    fakeAgy = (import ./dev/ai/omp/_agy.nix {inherit pkgs;}).guarded (pkgs.writeShellScript "fake-agy" ''exec ${pkgs.bun}/bin/bun ${./dev/ai/omp/agy/fake-agy.ts} "$@"'');
     stageExtCmds = lib.concatStringsSep "\n" (lib.mapAttrsToList (rel: entry: ''
         mkdir -p "$HOME/$(dirname ${lib.escapeShellArg rel})"
         ln -s ${lib.escapeShellArg "${entry.source}"} "$HOME/${rel}"
@@ -126,8 +121,6 @@ inputs: let
             export FINIX_OMP_CONFIG_YML=${configYml}
             export FINIX_OMP_ASK_INBOX=${./dev/ai/omp/ask-inbox.ts}
             export FINIX_OMP_AGY_GUARDED=${fakeAgy}/bin/agy
-            export FINIX_OMP_AGY_RELAY=${smokeAgy.relay}
-            export FINIX_OMP_AGY_IDENTITY=${smokeIdentity}
             export FINIX_OMP_AGY_EXT=${./dev/ai/omp/agy/extension.ts}
             export FINIX_OMP_MSG_TIMESTAMPS=${./dev/ai/omp/msg-timestamps.ts}
             export FINIX_OMP_AGY_PROBE=${./dev/ai/omp/agy/probe-ext.ts}
@@ -145,11 +138,7 @@ inputs: let
         disallowedReferences = [];
       };
   agySystemPromptGuard = let
-    testIdentity = pkgs.writeText "agy-identity-GuardTest" "You are GuardTest, the bot the agy guard check runs as.\n";
-    agy = import ./dev/ai/omp/_agy.nix {
-      inherit pkgs;
-      identities.agyb = testIdentity;
-    };
+    agy = import ./dev/ai/omp/_agy.nix {inherit pkgs;};
     fake = pkgs.writeShellScript "fake-agy" ''exec ${pkgs.python3}/bin/python3 ${./dev/ai/omp/agy/guard.e2e.py} fake "$@"'';
     desktop = hosts.y0usaf-desktop.config;
     src = lib.fileset.toSource {
@@ -161,14 +150,7 @@ inputs: let
       hostAgy = desktop.environment.variables.PI_AGY_PATH;
       botEnv = desktop.manzil.users.y0usaf.files.".config/omp-bot/env".text;
       agyAccount = desktop.environment.variables.AGY_ACCOUNT or "";
-      agyBots =
-        lib.mapAttrs (name: bot: {
-          inherit (bot) account;
-          identity = "${import ./dev/ai/omp/_agy-identity.nix {inherit pkgs;} name bot}";
-        })
-        desktop.user.dev.omp.agyBots;
-      geminiFiles = lib.mapAttrs (_: entry: "${entry.source}") (lib.filterAttrs (key: _: lib.hasSuffix "GEMINI.md" key) desktop.manzil.users.y0usaf.files);
-      inherit (agy) mcpTools;
+      routerCaps = desktop.finit.services.auth-router.environment.AUTH_ROUTER_CAPS or "";
     });
   in
     pkgs.runCommand "agy-system-prompt-guard" {
@@ -179,8 +161,7 @@ inputs: let
       cd "$TMPDIR"
       python3 ${./dev/ai/omp/agy/guard.e2e.py} check --src ${src} --facts ${facts} \
         --config ${desktop.manzil.users.y0usaf.files.".omp/agent/config.yml".source} \
-        --agy ${agy.guarded fake}/bin/agy --ext ${./dev/ai/omp/agy/extension.ts} \
-        --relay ${agy.relay} --identity ${testIdentity}
+        --agy ${agy.guarded fake}/bin/agy --ext ${./dev/ai/omp/agy/extension.ts}
       touch $out
     '';
   omp = pkgs.symlinkJoin {

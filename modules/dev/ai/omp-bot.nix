@@ -398,9 +398,6 @@ in {
           : "''${OMP_BOT_SECRETS_EXTENSION:=${ext}/secrets/secrets.ts}"
           : "''${OMP_BOT_OPTCHAT:=${ext}/optchat}"
           : "''${OMP_BOT_PERSIST:=${persist}}"
-          case ''${name-} in
-          ${lib.concatStrings (lib.mapAttrsToList (bot: agy: "${bot}) OMP_BOT_MODEL=agy/gemini-4-neon; export AGY_BOT=${bot} AGY_ACCOUNT=${agy.account} PI_AGY_PATH=${config.user.dev.omp.agyPackage}/bin/agy AGY_MCP_RELAY=${config.user.dev.omp.agyPackage.relay} ;; ") config.user.dev.omp.agyBots)}
-          esac
           : "''${OMP_BOT_MODEL:=${config.user.dev.modelCatalog.defaultProvider}/${config.user.dev.modelCatalog.defaultModel}}"
         '';
       }

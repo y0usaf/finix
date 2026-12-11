@@ -569,27 +569,6 @@ in {
       default = null;
       description = "Host-only primary model override for y0usaf's interactive desktop OMP; host and boxed bots keep the shared catalog default.";
     };
-    agyBots = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.submodule {
-        options = {
-          account = lib.mkOption {
-            type = lib.types.str;
-            description = "The bot's own auth-router antigravity-acp account; no other bot or session uses it.";
-          };
-          identity = lib.mkOption {
-            type = lib.types.str;
-            description = "The bot's identity text, the only text in that account's GEMINI.md.";
-          };
-        };
-      });
-      default = {};
-      description = "Host bots that run natively on agy; every other bot stays on the catalog default.";
-    };
-    agyPackage = lib.mkOption {
-      type = lib.types.nullOr lib.types.package;
-      default = null;
-      description = "The guarded agy wrapper, when this host has agy.";
-    };
     primaryFallbacks = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [];
@@ -616,13 +595,12 @@ in {
 
     user.files =
       lib.mapAttrs' (name: source: lib.nameValuePair ".omp/agent/ext/${name}" {source = "${source}";}) extLinks
-      // lib.mapAttrs' (name: bot: lib.nameValuePair ".local/share/omp/antigravity-acp/${bot.account}/GEMINI.md" {source = import ./_agy-identity.nix {inherit pkgs;} name bot;}) config.user.dev.omp.agyBots
       // {
         ".omp/agent/config.yml" = {
           generator = lib.generators.toYAML {};
           value = {
             defaultThinkingLevel = catalog.ompThinkingLevel;
-            disabledProviders = lib.subtractLists (map (lib.flip lib.pipe [(lib.splitString "/") lib.head]) ([hostPrimary.model] ++ extraFallbacks ++ lib.optional (config.user.dev.omp.agyBots != {}) "agy/gemini-4-neon")) ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra" "agy"];
+            disabledProviders = lib.subtractLists (map (lib.flip lib.pipe [(lib.splitString "/") lib.head]) ([hostPrimary.model] ++ extraFallbacks)) ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra" "agy"];
             power.sleepPrevention = "off";
             advisor.enabled = true;
             advisor.reviewMode = "agent-end";
@@ -684,9 +662,6 @@ in {
               catalog.fallbackChains
               // {
                 default = extraFallbacks ++ hostPrimary.fallbacks;
-              }
-              // {
-                "agy/gemini-4-neon" = [catalogDefault] ++ lib.remove catalogDefault catalog.fallbackChains.default;
               };
             retry.fallbackOn = "usage-limit";
             compaction.modelThresholds = {

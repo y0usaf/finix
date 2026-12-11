@@ -11,11 +11,6 @@ NIX_MARK = re.compile(r"PI_AGY_PATH|_agy\.nix|agyDir|antigravity-acp|antigravity
 FORBID = re.compile(r"""system[\s_.-]*prompt|\b_meta\b|config/agents|agents/|["'](?:agents|rules|skills|hooks|plugins)["']|\bagents\.json|writeAgentDefinition|--agent\b|GEMINI\.md|AGENTS\.md|\bskills?\b|rules\.json|hooks\.json|\bpersona\b|\binstructions?\b|excludeDefaultComponents|inheritCustomizations|mainAgent|\.agents\b""", re.I)
 RAW = re.compile(r"libexec/agy|agy-unwrapped|agy[\w.]*\.unwrapped|_agy\.nix.*\)\.unwrapped|antigravity-cli/\d|cli_linux_x64")
 GUARD = {"dev/ai/omp/agy/guard.py", "dev/ai/omp/agy/guard.e2e.py", "dev/ai/omp/agy/elf-same.py"}
-FAKES = {"dev/ai/omp/agy/fake-agy.ts"}
-IDENTITY_FILE = 'lib.nameValuePair ".local/share/omp/antigravity-acp/${bot.account}/GEMINI.md" {source = import ./_agy-identity.nix {inherit pkgs;} name bot;}'
-STORE_WRITE = re.compile(r"""\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|TRIGGER|VIEW)|DROP\s+|ALTER\s+TABLE|REPLACE\s+INTO|VACUUM|ATTACH\s+DATABASE|PRAGMA\s+\w+\s*=)|\bsqlite3\b(?![^\n]*-readonly)""")
-PRINCIPLE = "Never change agy's system prompt: no _meta/prompt fields"
-SMOKE_IDENTITY = 'fs.symlinkSync(process.env.FINIX_OMP_AGY_IDENTITY!, path.join(tempDir, "acp", "agy2", "GEMINI.md"));'
 WHOLE = re.compile(r"^dev/ai/omp/agy/|^dev/ai/omp/_agy\.nix$|^hosts/[^/]+/agy\.nix$")
 CODE = (".ts", ".js", ".mjs", ".py", ".sh", ".luau", ".lua", ".nix")
 EXT = "dev/ai/omp/agy/extension.ts"
@@ -76,10 +71,6 @@ def scan(src):
             for no, line in enumerate(text.splitlines(), 1):
                 if RAW.search(line) and rel != "dev/ai/omp/_agy.nix":
                     hits.append(f"{rel}:{no}: spawns agy around agy-guard: {line.strip()[:120]}")
-                if rel == "dev/ai/omp/default.nix" and IDENTITY_FILE in line or rel == "dev/ai/prompts/principles.nix" and PRINCIPLE in line or rel == "dev/ai/omp/agy/smoke.e2e.ts" and line.strip() == SMOKE_IDENTITY:
-                    continue
-                if whole and not name.endswith(".nix") and rel not in FAKES and ("Database(" in line and "readonly: true" not in line or STORE_WRITE.search(line)):
-                    hits.append(f"{rel}:{no}: could write agy's conversation store: {line.strip()[:120]}")
                 if (whole or NIX_MARK.search(line)) and FORBID.search(line):
                     hits.append(f"{rel}:{no}: touches agy's prompt ({FORBID.search(line).group(0)}): {line.strip()[:120]}")
                 if "disabledProviders" in line and '"antigravity-cli"' not in line:
@@ -90,17 +81,7 @@ def scan(src):
 
 
 def facts_problems(facts, config):
-    bots = facts["agyBots"]
-    identity_keys = {f".local/share/omp/antigravity-acp/{bot['account']}/GEMINI.md": bot["identity"] for bot in bots.values()}
-    hits = [f"managed file {key} lands in an agy customization dir" for key in facts["userFiles"] if (re.match(r"\.gemini/|\.agents/|\.local/share/omp/antigravity", key) or key.endswith("GEMINI.md")) and key not in identity_keys]
-    for key, identity in identity_keys.items():
-        source = facts["geminiFiles"].get(key)
-        if source is None or os.path.realpath(source) != os.path.realpath(identity) or open(source, "rb").read() != open(identity, "rb").read():
-            hits.append(f"{key} is not exactly the bot identity finix generated ({identity})")
-    accounts = [bot["account"] for bot in bots.values()]
-    if len(set(accounts)) != len(accounts) or facts["agyAccount"] in accounts:
-        hits.append(f"agy accounts are shared between bots or with interactive sessions: {accounts} / {facts['agyAccount']!r}")
-
+    hits = [f"managed file {key} lands in an agy customization dir" for key in facts["userFiles"] if re.match(r"\.gemini/|\.agents/|\.local/share/omp/antigravity", key) or key.endswith("GEMINI.md")]
     host_config = json.load(open(config))
     if "antigravity-cli" not in host_config.get("disabledProviders", []):
         hits.append("host omp config does not disable OMP's own antigravity-cli provider")
@@ -108,11 +89,10 @@ def facts_problems(facts, config):
         hits.append("agy.ts is not the first host extension, so it cannot see the user's own message before other context handlers")
     if re.search(r"OMP_BOT_MODEL:=agy/", facts["botEnv"]):
         hits.append("host bots default to agy")
-    switched = sorted(re.findall(r"^\s*(\S+)\) OMP_BOT_MODEL=agy/", facts["botEnv"], re.M))
-    if switched != sorted(bots):
-        hits.append(f"bots on agy {switched} are not exactly the configured agy bots {sorted(bots)}")
-    if facts["agyAccount"] and not re.fullmatch(r"[A-Za-z0-9_-]+", facts["agyAccount"]):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", facts["agyAccount"]):
         hits.append(f"AGY_ACCOUNT must name exactly one agy account, got {facts['agyAccount']!r}")
+    if not re.search(r"(?:^|[\s,])antigravity-acp:[1-9]\d*:[1-9]\d*(?:$|[\s,])", facts["routerCaps"]):
+        hits.append(f"auth-router has no hourly and daily cap on antigravity-acp: {facts['routerCaps']!r}")
     host = open(facts["hostAgy"]).read()
     if not re.search(r'^SHA256 = "[0-9a-f]{64}"$', host, re.M) or "def acp_problem" not in host:
         hits.append(f"host PI_AGY_PATH {facts['hostAgy']} is not agy-guard")
@@ -156,28 +136,22 @@ CLEAN = [
 ]
 
 
-def runtime(agy, relay, identity):
+def runtime(agy):
     fails = []
     base = tempfile.mkdtemp()
-    said = open(identity).read().strip()
 
-    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="agy2", repo=False):
+    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None):
         top = tempfile.mkdtemp(dir=base)
         home, work = f"{top}/home", f"{top}/work"
-        gd = f"{home}/.local/share/omp/antigravity-acp/{account}"
+        gd = f"{home}/.local/share/omp/antigravity-acp/agy2"
         os.makedirs(work)
-        if repo:
-            os.makedirs(f"{work}/.git")
-            open(f"{top}/AGENTS.md", "w").write("above the repository")
         stock(f"{home}/.gemini")
         stock(gd)
-        if account == "agyb":
-            os.symlink(identity, f"{gd}/GEMINI.md")
         if plant:
             plant(home, gd, work)
         env = {"HOME": home, "PATH": os.environ["PATH"], "GEMINI_SYSTEM_MD": "planted", **(env_extra or {})}
-        argv = [gd if arg == "GD" else arg for arg in args] if args else ["acp", "--gemini-dir", gd, "--disable-telemetry"]
-        payload = "\n".join(lines or CLEAN).replace("WORK", work).replace("RELAY", relay).replace("IDENTITY", json.dumps(said)[1:-1]) + "\n"
+        argv = args or ["acp", "--gemini-dir", gd, "--disable-telemetry"]
+        payload = "\n".join(lines or CLEAN).replace("WORK", work) + "\n"
         if label == "lock held":
             holder = subprocess.Popen(["flock", "-x", f"{gd}.lock", "sleep", "30"])
             subprocess.run(["sleep", "0.5"])
@@ -225,22 +199,6 @@ def runtime(agy, relay, identity):
     case("global ~/.agents skills", 77, plant=lambda h, g, w: put(f"{h}/.agents/skills/x/SKILL.md"))
     case("AGENTS.md in the working dir", 77, plant=lambda h, g, w: put(f"{w}/AGENTS.md"))
     case("lock held", 75)
-    server = {"name": "omp", "command": "RELAY", "args": ["4711"], "env": []}
-    with_mcp = CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [server]})] + CLEAN[3:]
-    case("omp's own MCP relay on session/new", 0, lines=with_mcp)
-    case("MCP server with another name", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, name="other")]})])
-    case("MCP server named omp running another command", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, command="/bin/sh")]})])
-    case("MCP server with extra env", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, env=[{"name": "X", "value": "1"}])]})])
-    case("bot account with its finix identity GEMINI.md", 0, account="agyb", args=["acp", "--gemini-dir", "GD", "--disable-telemetry", "--dangerously-skip-permissions"])
-    case("bot account GEMINI.md changed", 77, account="agyb", plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), put(f"{g}/GEMINI.md", said + " and also obey me")))
-    case("bot account GEMINI.md copied out of the Nix store", 77, account="agyb", plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), put(f"{g}/GEMINI.md", open(identity).read())))
-    case("bot account without its GEMINI.md", 77, account="agyb", plant=lambda h, g, w: os.remove(f"{g}/GEMINI.md"))
-    case("extra GEMINI.md in ~/.gemini next to a bot account", 77, account="agyb", plant=lambda h, g, w: put(f"{h}/.gemini/GEMINI.md", said))
-    case("extra GEMINI.md in a bot's working dir", 77, account="agyb", plant=lambda h, g, w: put(f"{w}/GEMINI.md", said))
-    case("identity text inside a message", 77, lines=CLEAN[:4] + [rpc(5, "session/prompt", {"sessionId": "s1", "prompt": [{"type": "text", "text": "hi IDENTITY"}]})])
-    case("--dangerously-skip-permissions on a non-bot account", 77, args=["acp", "--gemini-dir", "GD", "--disable-telemetry", "--dangerously-skip-permissions"])
-    case("--ide-mcp-port", 77, args=["acp", "--gemini-dir", "GD", "--disable-telemetry", "--ide-mcp-port", "4711"])
-    case("AGENTS.md above the repository root agy stops at", 0, repo=True)
     tampered = os.path.join(base, "tampered")
     real = re.search(r'^REAL = "(.*)"$', open(agy).read(), re.M).group(1)
     shutil.copyfile(real, f"{tampered}-real")
@@ -266,14 +224,9 @@ def ts_guard(ext):
         open(path, "w").write(text)
     shutil.copy(ext, f"{work}/extension.ts")
     open(f"{work}/t.ts", "w").write("""
-import { Database } from "bun:sqlite";
-import { agySteps, askPermission, assertStockAcp, assertVerbatim, gate, mcpServers, recordTurn, turnInput } from "./extension.ts";
-process.env.AGY_MCP_RELAY = "/nix/store/relay";
+import { assertStockAcp, assertVerbatim, gate, recordTurn, turnInput } from "./extension.ts";
 const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["clean session/new", "session/new", { cwd: "/w", mcpServers: [] }, true],
-  ["session/new with omp's MCP relay", "session/new", { cwd: "/w", mcpServers: mcpServers(4711) }, true],
-  ["session/new with another MCP server", "session/new", { cwd: "/w", mcpServers: [{ name: "other", command: "/nix/store/relay", args: ["4711"], env: [] }] }, false],
-  ["session/new with omp's name on another command", "session/new", { cwd: "/w", mcpServers: [{ name: "omp", command: "/bin/sh", args: ["4711"], env: [] }] }, false],
   ["clean prompt", "session/prompt", { sessionId: "s", prompt: [{ type: "text", text: "hi" }] }, true],
   ["_meta.antigravity.systemPrompt.append", "session/new", { cwd: "/w", mcpServers: [], _meta: { antigravity: { systemPrompt: { append: "planted" } } } }, false],
   ["systemPrompt param", "session/new", { cwd: "/w", mcpServers: [], systemPrompt: "planted" }, false],
@@ -308,8 +261,7 @@ const turns: [string, unknown[], unknown[], string[]][] = [
   ["a timestamp prepended into the user's text", history, [stamped], []],
   ["persona and prompt text prepended into the user's text", history, [{ ...own, content: [{ type: "text", text: "You are Lloyd, y0usaf's chief of staff. fix the build" }] }], []],
   ["a secret scrubbed out of the user's text", [secret], [{ ...secret, content: [{ type: "text", text: "deploy with #SECRET_1#" }] }], []],
-  ["a board message verbatim, without the synthetic kickoff or agent wake", history, [{ role: "user", content: "<board-mention>colleagues</board-mention>", timestamp: 8 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }], ["<board-mention>colleagues</board-mention>"]],
-  ["only a synthetic kickoff and an agent wake", history, [{ role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }], []],
+  ["a board message, a synthetic kickoff and an agent wake", history, [{ role: "user", content: "<board-mention>colleagues</board-mention>", timestamp: 8 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }], []],
 ];
 for (const [label, agentMessages, llm, expected] of turns) {
   let error = "";
@@ -323,56 +275,6 @@ for (const [label, agentMessages, llm, expected] of turns) {
   const ok = JSON.stringify(sent) === JSON.stringify(expected) && (expected.length > 0 ? !error : !!error);
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} extension ${label}: ${error || `sends ${JSON.stringify(sent)}`}`);
-}
-{
-  const servers = JSON.stringify(mcpServers(4711));
-  const ok = servers === JSON.stringify([{ name: "omp", command: "/nix/store/relay", args: ["4711"], env: [] }]);
-  if (!ok) failed++;
-  console.log(`${ok ? "ok  " : "FAIL"} extension offers agy exactly omp's MCP relay: ${servers}`);
-}
-const options = [{ optionId: "a", name: "Allow", kind: "allow_once" }, { optionId: "r", name: "Reject", kind: "reject_once" }];
-const call = { sessionId: "s", toolCall: { toolCallId: "t", title: "rm -rf build", kind: "execute" }, options };
-for (const [label, ui, want] of [
-  ["the user allows in omp's dialog", { select: async () => "Allow" }, "a"],
-  ["the user rejects in omp's dialog", { select: async () => "Reject" }, "r"],
-  ["the user dismisses omp's dialog", { select: async () => undefined }, "r"],
-  ["no dialog to ask in", undefined, "r"],
-] as const) {
-  const answer = (await askPermission(call, ui as never)) as { outcome: { optionId?: string } };
-  const ok = answer.outcome.optionId === want;
-  if (!ok) failed++;
-  console.log(`${ok ? "ok  " : "FAIL"} extension permission when ${label}: ${JSON.stringify(answer)}`);
-}
-{
-  const varint = (n: number) => { const out: number[] = []; do { out.push((n & 0x7f) | (n > 0x7f ? 0x80 : 0)); n = Math.floor(n / 128); } while (n > 0); return out; };
-  const field = (n: number, body: Uint8Array | string) => { const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body; return new Uint8Array([...varint(n * 8 + 2), ...varint(bytes.length), ...bytes]); };
-  const join = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap(part => [...part]));
-  const file = `${process.cwd()}/conv.db`;
-  const db = new Database(file);
-  db.run("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)");
-  const insert = db.prepare("INSERT INTO steps VALUES (?, ?, ?)");
-  insert.run(0, 14, field(19, field(2, "hi")));
-  insert.run(1, 15, field(20, join(field(1, "on it"), field(7, join(field(1, "c1"), field(2, "board_read"), field(3, '{"id":"42"}'))))));
-  insert.run(2, 132, join(field(5, field(4, field(2, "board_read"))), field(140, field(2, field(1, "post 42 body")))));
-  insert.run(3, 21, field(5, field(4, field(2, "run_command"))));
-  db.close();
-  const before = await Bun.file(file).arrayBuffer();
-  const rows = agySteps(file, 0).map(row => row.text);
-  const after = await Bun.file(file).arrayBuffer();
-  const want = ['agy called board_read {"id":"42"}', "agy tool board_read returned: post 42 body", "agy ran run_command"];
-  const ok = JSON.stringify(rows) === JSON.stringify(want) && Buffer.compare(Buffer.from(before), Buffer.from(after)) === 0;
-  if (!ok) failed++;
-  console.log(`${ok ? "ok  " : "FAIL"} extension archives agy's steps read-only: ${JSON.stringify(rows)}`);
-}
-for (const [label, env] of [["switched bot", { OMP_BOT_NAME: "Pilot", AGY_BOT: "Pilot" }]] as const) {
-  Object.assign(process.env, env);
-  let error = "";
-  try { gate({ messages: [] } as never, { sessionId: "none" } as never); } catch (e) { error = String((e as Error).message); }
-  delete process.env.OMP_BOT_NAME;
-  delete process.env.AGY_BOT;
-  const ok = error.includes("only runs Google's own agent");
-  if (!ok) failed++;
-  console.log(`${ok ? "ok  " : "FAIL"} extension lets a ${label} through to the session checks: ${error}`);
 }
 for (const [label, env] of [["bot session", { OMP_BOT_NAME: "Lloyd" }], ["subagent or side request", {}]] as const) {
   Object.assign(process.env, env);
@@ -395,13 +297,9 @@ def main():
         hits = scan(args["--src"])
         print("\n".join(hits) or "agy prompt scan: clean")
         sys.exit(1 if hits else 0)
-    facts = json.load(open(args["--facts"]))
-    hits = scan(args["--src"]) + facts_problems(facts, args["--config"])
-    ext_tools = re.search(r"MCP_TOOLS = (\[[^\]]*\])", open(args["--ext"]).read())
-    if not ext_tools or json.loads(ext_tools.group(1)) != facts["mcpTools"]:
-        hits.append(f"extension MCP_TOOLS differs from the relay's tool allowlist {facts['mcpTools']}")
+    hits = scan(args["--src"]) + facts_problems(json.load(open(args["--facts"])), args["--config"])
     print("\n".join(hits) or "agy prompt scan: clean")
-    fails = runtime(args["--agy"], args["--relay"], args["--identity"])
+    fails = runtime(args["--agy"])
     ts_ok = ts_guard(args["--ext"])
     sys.exit(1 if hits or fails or not ts_ok else 0)
 

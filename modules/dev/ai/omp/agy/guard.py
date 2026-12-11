@@ -11,9 +11,7 @@ import threading
 
 REAL = "@real@"
 SHA256 = "@sha256@"
-FLAGS = {"--disable-telemetry": 0, "--dangerously-skip-permissions": 0, "--gemini-dir": 1}
-MCP = json.loads(r"""@mcp@""")
-IDENTITIES = json.loads(r"""@identities@""")
+FLAGS = {"--disable-telemetry": 0, "--dangerously-skip-permissions": 0, "--gemini-dir": 1, "--ide-mcp-port": 1}
 ENV = {"HOME", "PATH", "LANG", "LANGUAGE", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "SSH_TTY", "AGY_CLI_DISABLE_AUTO_UPDATE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 TOP = {"antigravity-cli", "config", "crest-login.json", "installation_id", "tmp", "history", "projects.json", "state.json"}
 APP = {"annotations", "antigravity-oauth-token", "brain", "builtin", "cache", "cli.log", "conversation_summaries.db", "conversations", "crashes", "history.jsonl", "implicit", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt", "log", "mcp", "plugin_data"}
@@ -33,7 +31,6 @@ SHAPES = {
 BLOCKS = {"text": {"type", "text"}, "image": {"type", "data", "mimeType"}}
 CHILD = []
 ALLOWED = set()
-IDENTITY_TEXTS = []
 HIDDEN = re.compile(r"^_|system.?prompt|instruction|persona|rules?$|agents?$|skills?$|hooks?$", re.I)
 
 
@@ -57,28 +54,10 @@ def read_json(path):
     return json.loads(text) if text else {}
 
 
-def sha256_file(path):
-    with open(path, "rb") as fh:
-        return hashlib.file_digest(fh, "sha256").hexdigest()
-
-
-def check_identity(d):
-    want = IDENTITIES.get(os.path.basename(d))
-    found = os.path.join(d, "GEMINI.md")
-    if not want:
-        return set()
-    if not os.path.lexists(found):
-        refuse(f"{found} is missing; this bot's agy account needs its identity file")
-    real = os.path.realpath(found)
-    if not real.startswith("/nix/store/") or sha256_file(real) != want["sha256"]:
-        refuse(f"{found} is not the identity file finix generated for this account")
-    return {"GEMINI.md"}
-
-
-def check_gemini_dir(d, identity=False):
+def check_gemini_dir(d):
     if not os.path.isdir(d):
         return
-    for name in sorted(set(os.listdir(d)) - TOP - (check_identity(d) if identity else set())):
+    for name in sorted(set(os.listdir(d)) - TOP):
         refuse(f"{d}/{name} is not a stock agy file")
     config = os.path.join(d, "config")
     if os.path.isdir(config):
@@ -115,25 +94,9 @@ def check_workspace(cwd, allowed):
             found = os.path.join(path, name)
             if os.path.lexists(found) and os.path.realpath(found) not in allowed:
                 refuse(f"{found} would feed agy's prompt from its workspace")
-        if path == "/" or os.path.lexists(os.path.join(path, ".git")):
+        if path == "/":
             return
         path = os.path.dirname(path)
-
-
-def mcp_problem(servers):
-    if not isinstance(servers, list):
-        return "session/new mcpServers"
-    for entry in servers:
-        if not isinstance(entry, dict) or set(entry) != {"name", "command", "args", "env"}:
-            return "session/new mcpServers entry"
-        want = MCP.get(entry.get("name"))
-        command = entry.get("command")
-        if not want or not isinstance(command, str) or not os.path.isfile(command) or sha256_file(os.path.realpath(command)) != want:
-            return f"MCP server {entry.get('name')!r}"
-        args = entry.get("args")
-        if not isinstance(args, list) or len(args) != 1 or not str(args[0]).isdigit() or entry.get("env") != []:
-            return f"MCP server {entry.get('name')!r} arguments"
-    return None
 
 
 def parse_args(argv):
@@ -196,8 +159,8 @@ def acp_problem(line):
             return "initialize clientCapabilities"
         if not isinstance(info, dict) or set(info) - {"name", "title", "version"}:
             return "initialize clientInfo"
-    if method == "session/new" and mcp_problem(params.get("mcpServers")):
-        return mcp_problem(params.get("mcpServers"))
+    if method == "session/new" and params.get("mcpServers") != []:
+        return "session/new mcpServers"
     if method == "session/new":
         check_workspace(str(params.get("cwd", "/")), ALLOWED)
     if method == "session/set_config_option" and params.get("configId") not in ("model", "thought_level"):
@@ -206,8 +169,6 @@ def acp_problem(line):
         blocks = params.get("prompt")
         if not isinstance(blocks, list) or not all(isinstance(b, dict) and b.get("type") in BLOCKS and not set(b) - BLOCKS[b["type"]] for b in blocks):
             return "session/prompt content"
-        if any(b.get("type") == "text" and any(text in str(b.get("text", "")) for text in IDENTITY_TEXTS) for b in blocks):
-            return "session/prompt carrying a bot's identity text"
     return None
 
 
@@ -219,16 +180,9 @@ def main():
         digest = hashlib.file_digest(fh, "sha256").hexdigest()
     if digest != SHA256:
         refuse(f"{REAL} sha256 {digest} is not the build-time {SHA256}")
-    if "--dangerously-skip-permissions" in argv and os.path.basename(gemini_dir or "") not in IDENTITIES:
-        refuse("--dangerously-skip-permissions is only for a bot's own agy account")
-    for entry in IDENTITIES.values():
-        with open(entry["path"], encoding="utf-8") as fh:
-            text = fh.read().strip()
-        if text:
-            IDENTITY_TEXTS.append(text)
     dirs = [os.path.join(home, ".gemini")] + ([gemini_dir] if gemini_dir else [])
     for d in dirs:
-        check_gemini_dir(d, identity=d == gemini_dir)
+        check_gemini_dir(d)
     if os.path.lexists(os.path.join(home, ".agents")):
         refuse(f"{home}/.agents holds global agy customizations")
     ALLOWED.update(os.path.realpath(d) for d in dirs)

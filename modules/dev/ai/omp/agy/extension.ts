@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import { Database } from "bun:sqlite";
 import type { AssistantMessage, Context, Message, Model, SimpleStreamOptions, Tool, ToolCall, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { finalize, ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
@@ -34,9 +33,6 @@ const QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bcode 429\b|\b[Qq]uota reached\
 const ACCOUNT_DISABLED =
 	/service has been disabled in this account|violation of Terms of Service|antigravity\.google\.com\/appeal/i;
 const DISABLED_COOL_MS = 24 * 3600 * 1000;
-export const MCP_NAME = "omp";
-export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release"];
-const ARCHIVE_TEXT = 1200;
 const VERBATIM = "ompVerbatimProviders";
 
 type Json = Record<string, unknown>;
@@ -78,7 +74,6 @@ type Options = SimpleStreamOptions & {
 interface SessionInfo {
 	kind: "main" | "sub";
 	cwd?: string;
-	ui?: ExtensionContext["ui"];
 }
 
 const sessions = new Map<string, SessionInfo>();
@@ -111,7 +106,7 @@ function rateLimited(detail: string): ProviderHttpError {
 }
 
 function held(retryAfterMs: number | undefined): ProviderHttpError {
-	return unavailable(`auth-router holds the ${ROUTER_PROVIDER} account: it is cooling down`, retryAfterMs && retryAfterMs > 0 ? retryAfterMs : COOL_MS);
+	return unavailable(`auth-router holds the ${ROUTER_PROVIDER} account: cooling down or at its hourly/daily cap`, retryAfterMs && retryAfterMs > 0 ? retryAfterMs : COOL_MS);
 }
 
 function noticeError(body: string, notice: RegExp): Error | undefined {
@@ -139,26 +134,6 @@ function routerSocket(): string | undefined {
 
 export function account(env: Record<string, string | undefined> = process.env): string {
 	return env.AGY_ACCOUNT?.trim() ?? "";
-}
-
-const bot = (): string => process.env.OMP_BOT_NAME?.trim() ?? "";
-
-export function mcpServers(port: number | undefined, relay = process.env.AGY_MCP_RELAY): Json[] {
-	return relay && port ? [{ name: MCP_NAME, command: relay, args: [String(port)], env: [] }] : [];
-}
-
-function ompServer(entry: unknown): boolean {
-	return (
-		isJson(entry) &&
-		Object.keys(entry).sort().join() === "args,command,env,name" &&
-		entry.name === MCP_NAME &&
-		entry.command === process.env.AGY_MCP_RELAY &&
-		Array.isArray(entry.args) &&
-		entry.args.length === 1 &&
-		/^\d+$/.test(String(entry.args[0])) &&
-		Array.isArray(entry.env) &&
-		entry.env.length === 0
-	);
 }
 
 function routerCall(socketPath: string, request: Json, signal?: AbortSignal): Promise<unknown> {
@@ -277,24 +252,10 @@ export function assertStockAcp(method: string, params: Json): void {
 		? "method"
 		: (Object.keys(params).find(key => !shape.includes(key)) ??
 			underscoreKey(params) ??
-			(method === "session/new" && !(Array.isArray(params.mcpServers) && params.mcpServers.length <= 1 && params.mcpServers.every(ompServer)) ? "mcpServers" : undefined) ??
+			(method === "session/new" && !(Array.isArray(params.mcpServers) && params.mcpServers.length === 0) ? "mcpServers" : undefined) ??
 			(method === "session/set_config_option" && !["model", "thought_level"].includes(String(params.configId)) ? "configId" : undefined) ??
 			(method === "session/prompt" && !(Array.isArray(params.prompt) && params.prompt.every(block => isJson(block) && (block.type === "text" || block.type === "image"))) ? "prompt" : undefined));
 	if (problem) throw new Error(`agy ACP request refused: ${method} carries a non-stock ${problem}`);
-}
-
-type Ask = Pick<ExtensionContext["ui"], "select">;
-
-export async function askPermission(params: Json, ui: Ask | undefined): Promise<Json> {
-	const options = Array.isArray(params.options) ? params.options.filter(isJson) : [];
-	const reject = options.find(option => option.kind === "reject_once" && typeof option.optionId === "string");
-	const refused = reject ? { outcome: { outcome: "selected", optionId: reject.optionId } } : { outcome: { outcome: "cancelled" } };
-	if (!ui) return refused;
-	const call = isJson(params.toolCall) ? params.toolCall : {};
-	const labels = options.flatMap(option => (typeof option.name === "string" && typeof option.optionId === "string" ? [option.name] : []));
-	const picked = await ui.select(`agy asks to run: ${text(call.title) || text(call.kind) || "a tool"}`, labels).catch(() => undefined);
-	const chosen = options.find(option => option.name === picked && typeof option.optionId === "string");
-	return chosen ? { outcome: { outcome: "selected", optionId: chosen.optionId } } : refused;
 }
 
 class Rpc {
@@ -309,7 +270,6 @@ class Rpc {
 		write: (line: string) => void,
 		lines: AsyncIterable<string>,
 		readonly onNotify: (method: string, params: Json) => void,
-		readonly onRequest: (method: string, params: Json) => Promise<Json | undefined> = async () => undefined,
 	) {
 		this.#write = write;
 		this.closed = new Promise(resolve => {
@@ -354,12 +314,9 @@ class Rpc {
 		const params = isJson(message.params) ? message.params : {};
 		if (typeof message.method === "string") {
 			if (message.id === undefined) this.onNotify(message.method, params);
-			else if (message.method === "session/request_permission") {
-				const id = message.id;
-				void this.onRequest(message.method, params)
-					.catch(() => undefined)
-					.then(result => !this.#done && this.#write(JSON.stringify({ jsonrpc: "2.0", id, result: result ?? { outcome: { outcome: "cancelled" } } })));
-			} else
+			else if (message.method === "session/request_permission")
+				this.#write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { outcome: { outcome: "cancelled" } } }));
+			else
 				this.#write(
 					JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }),
 				);
@@ -521,83 +478,6 @@ class McpBridge {
 	}
 }
 
-type Pb = Map<number, (number | Uint8Array)[]>;
-
-export function pb(buf: Uint8Array | undefined): Pb {
-	const out: Pb = new Map();
-	if (!buf) return out;
-	let at = 0;
-	const varint = (): number => {
-		let value = 0;
-		let scale = 1;
-		let byte = 0;
-		do {
-			if (at >= buf.length) throw new Error("truncated");
-			byte = buf[at++];
-			value += (byte & 0x7f) * scale;
-			scale *= 128;
-		} while (byte & 0x80);
-		return value;
-	};
-	try {
-		while (at < buf.length) {
-			const key = varint();
-			const wire = key % 8;
-			let value: number | Uint8Array;
-			if (wire === 0) value = varint();
-			else if (wire === 2) {
-				const size = varint();
-				if (at + size > buf.length) break;
-				value = buf.subarray(at, at + size);
-				at += size;
-			} else if (wire === 1 || wire === 5) {
-				value = buf.subarray(at, at + (wire === 1 ? 8 : 4));
-				at += wire === 1 ? 8 : 4;
-			} else break;
-			const field = Math.floor(key / 8);
-			out.set(field, [...(out.get(field) ?? []), value]);
-		}
-	} catch {}
-	return out;
-}
-
-const pbOne = (msg: Pb, field: number): Uint8Array | undefined => msg.get(field)?.find(value => value instanceof Uint8Array) as Uint8Array | undefined;
-const pbAll = (msg: Pb, field: number): Uint8Array[] => (msg.get(field) ?? []).filter((value): value is Uint8Array => value instanceof Uint8Array);
-const pbText = (value: Uint8Array | undefined): string => (value ? new TextDecoder().decode(value) : "");
-const clip = (value: string): string => (value.length > ARCHIVE_TEXT ? `${value.slice(0, ARCHIVE_TEXT)}…` : value);
-
-function stepText(type: number, payload: Uint8Array): string {
-	const step = pb(payload);
-	const called = pbText(pbOne(pb(pbOne(pb(pbOne(step, 5)), 4)), 2));
-	if (type === 15)
-		return pbAll(pb(pbOne(step, 20)), 7)
-			.map(call => {
-				const fields = pb(call);
-				return `agy called ${pbText(pbOne(fields, 2))} ${clip(pbText(pbOne(fields, 3)))}`;
-			})
-			.join("\n");
-	if (type === 132) return `agy tool ${called || pbText(pbOne(step, 133))} returned: ${clip(pbText(pbOne(pb(pbOne(pb(pbOne(step, 140)), 2)), 1)))}`;
-	if (type === 14 || type === 23 || type === 101) return "";
-	return type === 17 ? "agy step failed" : `agy ran ${called || `step type ${type}`}`;
-}
-
-export function agySteps(file: string, after: number): { idx: number; text: string }[] {
-	let db: Database | undefined;
-	try {
-		db = new Database(file, { readonly: true });
-		const rows = db.query("SELECT idx, step_type, step_payload FROM steps WHERE idx > ? ORDER BY idx").all(after) as {
-			idx: number;
-			step_type: number;
-			step_payload: Uint8Array | null;
-		}[];
-		return rows.map(row => ({ idx: row.idx, text: stepText(row.step_type, row.step_payload ?? new Uint8Array()) }));
-	} catch {
-		return [];
-	} finally {
-		db?.close();
-	}
-}
-
 class StepWriter {
 	readonly output: AssistantMessage;
 	#textIndex: number | undefined;
@@ -729,7 +609,6 @@ interface NativeProcess {
 	close(): void;
 	cwd: string;
 	toolsKey: string;
-	port: number;
 }
 
 interface NativeSession {
@@ -740,7 +619,6 @@ interface NativeSession {
 	agyModels?: string[];
 	effort?: string;
 	defaultEffort?: string;
-	archived?: number;
 }
 
 interface NativeStep {
@@ -806,9 +684,13 @@ function carries(sent: unknown, original: unknown): boolean {
 }
 
 export function ownTurn(message: unknown): message is Json & { timestamp: number } {
-	if (!isJson(message) || typeof message.timestamp !== "number") return false;
-	if (message.role === "custom") return message.customType === "board-mention";
-	return message.role === "user" && message.synthetic !== true && message.attribution !== "agent";
+	return (
+		isJson(message) &&
+		message.role === "user" &&
+		message.synthetic !== true &&
+		message.attribution !== "agent" &&
+		typeof message.timestamp === "number"
+	);
 }
 
 export function recordTurn(messages: readonly unknown[]): Map<number, unknown> {
@@ -853,7 +735,6 @@ function latestTurn(messages: readonly Message[]): AgyPayload | undefined {
 
 async function hostTools(model: Model, tools: readonly Tool[] | undefined, options: Options): Promise<McpTool[]> {
 	const listed = (tools ?? []).flatMap(tool => {
-		if (!MCP_TOOLS.includes(tool.name)) return [];
 		const schema = normalizeSchemaForMCP(toolWireSchema(tool));
 		return isJson(schema) ? [{ name: tool.name, description: tool.description, inputSchema: schema }] : [];
 	});
@@ -861,7 +742,7 @@ async function hostTools(model: Model, tools: readonly Tool[] | undefined, optio
 	const hooked = await options.onPayload?.(payload, model, options.signal);
 	if (!isJson(hooked) || !Array.isArray(hooked.tools)) return listed;
 	return hooked.tools.flatMap(entry =>
-		isJson(entry) && typeof entry.name === "string" && MCP_TOOLS.includes(entry.name) && isJson(entry.input_schema)
+		isJson(entry) && typeof entry.name === "string" && isJson(entry.input_schema)
 			? [{ name: entry.name, description: String(entry.description ?? ""), inputSchema: entry.input_schema }]
 			: [],
 	);
@@ -878,7 +759,6 @@ class NativeHost {
 	constructor(
 		readonly geminiDir: string,
 		readonly instance: string,
-		readonly ompSession = "",
 	) {}
 
 	async step(model: Model, context: Context, options: Options, writer: StepWriter): Promise<void> {
@@ -950,6 +830,7 @@ class NativeHost {
 	async #startProcess(cwd: string, tools: readonly McpTool[], toolsKey: string): Promise<void> {
 		const binary = findAgy();
 		if (!binary) throw noInstance("agy is not installed: set PI_AGY_PATH");
+		if (!Bun.which("nc", { PATH: process.env.PATH ?? "" })) throw new Error("Antigravity CLI needs nc (netcat) on PATH to reach omp's tools");
 		const bridge = new McpBridge(
 			tools,
 			(name, args) => this.#callTool(current, name, args),
@@ -965,7 +846,9 @@ class NativeHost {
 					"--gemini-dir",
 					this.geminiDir,
 					"--disable-telemetry",
-					...(bot() ? ["--dangerously-skip-permissions"] : []),
+					"--ide-mcp-port",
+					String(bridge.port),
+					"--dangerously-skip-permissions",
 				],
 				{ cwd, stdin: "pipe", stdout: "pipe", stderr: "ignore", env: await agyEnv() },
 			);
@@ -989,9 +872,8 @@ class NativeHost {
 			},
 			ndjson(child.stdout),
 			(method, params) => method === "session/update" && this.#process === current && this.#onUpdate(params),
-			async (_method, params) => askPermission(params, this.#process === current && !bot() ? sessions.get(this.ompSession)?.ui : undefined),
 		);
-		const current: NativeProcess = { rpc, close, cwd, toolsKey, port: bridge.port };
+		const current: NativeProcess = { rpc, close, cwd, toolsKey };
 		this.#process = current;
 		void child.exited.then(code => lost(new Error(`Antigravity CLI exited with code ${code}`)), lost);
 		void rpc.closed.then(() => lost(new Error("Antigravity CLI ACP connection closed")));
@@ -1061,7 +943,7 @@ class NativeHost {
 	async #openSession(cwd: string): Promise<void> {
 		const current = this.#process;
 		if (!current) throw new Error("Antigravity CLI process is unavailable");
-		const response = await current.rpc.request("session/new", { cwd, mcpServers: mcpServers(current.port) });
+		const response = await current.rpc.request("session/new", { cwd, mcpServers: [] });
 		if (typeof response.sessionId !== "string") throw new Error("Antigravity CLI opened no session");
 		const opened = { sessionId: response.sessionId, configOptions: response.configOptions, turn: 0 };
 		if (this.#process !== current) throw new Error("Antigravity CLI stopped while opening its session");
@@ -1073,20 +955,6 @@ class NativeHost {
 			defaultEffort: configValue(opened.configOptions, "thought_level") as string | undefined,
 		};
 		this.#contextTokens = 0;
-	}
-
-	#archive(session: NativeSession): void {
-		const dir = process.env.OPTCHAT_DIR;
-		const name = bot();
-		if (!dir || !name || !this.ompSession) return;
-		const rows = agySteps(path.join(this.geminiDir, "antigravity-cli", "conversations", `${session.id}.db`), session.archived ?? -1);
-		if (rows.length === 0) return;
-		session.archived = rows[rows.length - 1].idx;
-		const lines = rows.flatMap(row => (row.text ? [`${JSON.stringify({ kind: "work", text: row.text, time: Date.now(), name })}\n`] : [])).join("");
-		try {
-			fs.mkdirSync(path.join(dir, "log"), { recursive: true });
-			if (lines) fs.appendFileSync(path.join(dir, "log", `${this.ompSession}.agy.jsonl`), lines);
-		} catch {}
 	}
 
 	async #configure(model: Model, reasoning: unknown): Promise<void> {
@@ -1145,7 +1013,6 @@ class NativeHost {
 			turn: session.turn,
 			instance: this.instance,
 		});
-		this.#archive(session);
 		step.done.resolve();
 	}
 
@@ -1207,7 +1074,7 @@ class NativeHost {
 }
 
 export function gate(context: Context, options: Options): void {
-	if (bot() && process.env.AGY_BOT !== bot()) throw unavailable("this omp bot is not switched onto agy");
+	if (process.env.OMP_BOT_NAME) throw unavailable("omp bots run on other models; agy serves only y0usaf's own interactive sessions");
 	const info = options.sessionId ? sessions.get(options.sessionId) : undefined;
 	if (info?.kind !== "main") throw refused(NATIVE_ONLY);
 	if (options.prewarm || options.maxTokens === 1) throw refused("Antigravity's agent keeps its own context; omp does not warm it");
@@ -1242,7 +1109,7 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	if (instance.login !== name) throw noInstance(`auth-router offered ${instance.login}, not ${name}`);
 	const key = `${PROVIDER}:${instance.login}:${sessionId}`;
 	const kept = state?.get(key);
-	const host = kept instanceof NativeHost ? kept : new NativeHost(instance.acpDir, instance.login, sessionId);
+	const host = kept instanceof NativeHost ? kept : new NativeHost(instance.acpDir, instance.login);
 	for (const [other, entry] of state ?? []) {
 		if (other !== key && other.startsWith(`${PROVIDER}:`) && other.endsWith(`:${sessionId}`)) {
 			state?.delete(other);
@@ -1281,7 +1148,7 @@ export function streamAgy(model: Model, context: Context, options?: SimpleStream
 function remember(ctx: ExtensionContext): void {
 	const id = ctx.sessionManager.getSessionId?.();
 	if (!id) return;
-	sessions.set(String(id), { kind: ctx.agent?.kind === "main" ? "main" : "sub", cwd: ctx.sessionManager.getCwd?.(), ui: ctx.hasUI ? ctx.ui : undefined });
+	sessions.set(String(id), { kind: ctx.agent?.kind === "main" ? "main" : "sub", cwd: ctx.sessionManager.getCwd?.() });
 }
 
 export default function agy(pi: ExtensionAPI): void {

@@ -1,17 +1,6 @@
-{
-  pkgs,
-  identities ? {},
-}: let
+{pkgs}: let
   inherit (pkgs) lib;
   version = "1.5.27";
-  mcpTools = ["zoom" "board_read" "board_post" "board_claim" "board_release"];
-  relay = pkgs.runCommand "agy-omp-mcp" {} ''
-    substitute ${./agy/mcp-relay.py} $out \
-      --subst-var-by python ${pkgs.python3}/bin/python3 \
-      --subst-var-by tools "${lib.concatStringsSep " " mcpTools}"
-    chmod +x $out
-  '';
-  identityList = lib.mapAttrsToList (account: file: "${account}=${file}") identities;
   interpreter = pkgs.stdenv.cc.bintools.dynamicLinker;
   rpath = lib.makeLibraryPath [pkgs.stdenv.cc.libc];
   unwrapped = pkgs.stdenvNoCC.mkDerivation {
@@ -34,7 +23,7 @@
   };
   guarded = binary:
     pkgs.runCommand "agy-${version}" {
-      passthru = {inherit unwrapped guarded relay mcpTools;};
+      passthru = {inherit unwrapped guarded;};
       meta = {
         description = "Google Antigravity CLI behind agy-guard: unmodified binary, stock config dirs, stock ACP only";
         homepage = "https://antigravity.google";
@@ -45,14 +34,10 @@
       };
     } ''
       mkdir -p $out/bin
-      ids=$(${pkgs.python3}/bin/python3 -c 'import hashlib, json, sys; print(json.dumps({a: {"path": p, "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest()} for a, p in (x.split("=", 1) for x in sys.argv[1:])}))' ${lib.escapeShellArgs identityList})
-      mcp=$(${pkgs.python3}/bin/python3 -c 'import hashlib, json, sys; print(json.dumps({"omp": hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()}))' ${relay})
       substitute ${./agy/guard.py} $out/bin/agy \
         --subst-var-by python ${pkgs.python3}/bin/python3 \
         --subst-var-by real ${binary} \
-        --subst-var-by sha256 "$(sha256sum ${binary} | cut -d' ' -f1)" \
-        --subst-var-by identities "$ids" \
-        --subst-var-by mcp "$mcp"
+        --subst-var-by sha256 "$(sha256sum ${binary} | cut -d' ' -f1)"
       chmod +x $out/bin/agy
     '';
 in
