@@ -36,6 +36,8 @@ const ACCOUNT_DISABLED =
 	/service has been disabled in this account|violation of Terms of Service|antigravity\.google\.com\/appeal/i;
 const DISABLED_COOL_MS = 24 * 3600 * 1000;
 const ONE_TURN_MS = 1;
+const LOCKED = 75;
+const DIR_NAME = /^[A-Za-z0-9_-]+$/;
 export const MCP_NAME = "omp";
 export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release"];
 const ARCHIVE_TEXT = 1200;
@@ -68,6 +70,7 @@ interface Instance {
 type Selection =
 	| { status: "ready"; instance: Instance }
 	| { status: "held"; retryAfterMs?: number }
+	| { status: "disabled"; login: string; retryAfterMs?: number }
 	| { status: "none"; detail: string };
 interface ExecHandlers {
 	mcp(call: Json): Promise<ToolResultMessage>;
@@ -123,7 +126,8 @@ function rateLimited(detail: string): ProviderHttpError {
 }
 
 function held(retryAfterMs: number | undefined): ProviderHttpError {
-	return unavailable(`auth-router holds the ${ROUTER_PROVIDER} account: it is cooling down`, retryAfterMs && retryAfterMs > 0 ? retryAfterMs : COOL_MS);
+	const left = retryAfterMs && retryAfterMs > 0 ? ` for ${Math.ceil(retryAfterMs / 1000)}s` : "";
+	return unavailable(`auth-router holds every ${ROUTER_PROVIDER} account${left}; this turn goes to the next model and the next turn asks auth-router again`, ONE_TURN_MS);
 }
 
 export function noticeError(body: string, notice: RegExp): Error | undefined {
@@ -147,13 +151,75 @@ function routerSocket(): string | undefined {
 	return fallback && fs.existsSync(fallback) ? fallback : undefined;
 }
 
-export function account(env: Record<string, string | undefined> = process.env): string {
-	return env.AGY_ACCOUNT?.trim() ?? "";
+export function accounts(env: Record<string, string | undefined> = process.env): string[] {
+	return (env.PI_AGY_ACCOUNTS ?? "").split(",").map(name => name.trim()).filter(Boolean);
+}
+
+export function botDir(login: string, acpDir: string, env: Record<string, string | undefined> = process.env): string {
+	const listed = (env.PI_AGY_DIRS ?? "").split(",").map(entry => entry.trim()).filter(Boolean);
+	if (listed.length === 0) return acpDir;
+	const own = listed.find(entry => entry.startsWith(`${login}:`))?.slice(login.length + 1) ?? "";
+	if (!DIR_NAME.test(own)) throw noInstance(`PI_AGY_DIRS names no agy dir for ${login}`);
+	return path.join(env.HOME ? path.join(env.HOME, ".local", "share", "omp", "antigravity-acp") : path.dirname(acpDir), own);
+}
+
+const reported = new Set<string>();
+
+export function accountDisabled(login: string, detail: string, ui?: ExtensionContext["ui"], ompSession = ""): string {
+	const line = `agy: Google account ${login} is DISABLED (${detail}). auth-router holds it for 24h; bots do not move to another Google account, and every turn goes to the next model until the hold ends or is forgotten. Stop and report to y0usaf.`;
+	if (reported.has(login)) return line;
+	reported.add(login);
+	process.stderr.write(`${line}\n`);
+	try {
+		ui?.notify(line, "error");
+	} catch {}
+	const dir = process.env.OPTCHAT_DIR;
+	const name = bot();
+	if (dir && name && ompSession) {
+		try {
+			fs.mkdirSync(path.join(dir, "log"), { recursive: true });
+			fs.appendFileSync(path.join(dir, "log", `${ompSession}.agy.jsonl`), `${JSON.stringify({ kind: "work", text: line, time: Date.now(), name })}\n`);
+		} catch {}
+	}
+	return line;
+}
+
+export function workDir(env: Record<string, string | undefined> = process.env): string | undefined {
+	const name = bot();
+	return env.PI_AGY_WORK === "1" && name && env.HOME ? path.join(env.HOME, ".local", "share", "omp", "antigravity-acp", "work", name) : undefined;
+}
+
+async function workspaceProblem(cwd: string): Promise<string | undefined> {
+	const binary = findAgy();
+	if (!binary) return "agy is not installed";
+	const child = Bun.spawn([binary, "--check", "--cwd", cwd], { cwd, stdin: "ignore", stdout: "ignore", stderr: "pipe", env: await agyEnv() });
+	const [code, said] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+	return code === 0 ? undefined : said.trim() || `agy-guard --check exited with code ${code}`;
+}
+
+export async function agyCwd(cwd: string): Promise<string> {
+	if (!bot()) return cwd;
+	const problem = await workspaceProblem(cwd);
+	if (!problem) return cwd;
+	const work = workDir();
+	if (!work) throw unavailable(`${bot()}'s working dir cannot host agy (${problem}) and agy work dirs are off; this turn goes to the next model`, ONE_TURN_MS);
+	const again = await workspaceProblem(work);
+	if (again) throw unavailable(`${bot()}'s agy work dir ${work} cannot host agy either (${again}); this turn goes to the next model`, ONE_TURN_MS);
+	return work;
+}
+
+export class AccountBusyError extends ProviderHttpError {}
+
+function busy(geminiDir: string): AccountBusyError {
+	return new AccountBusyError(`Antigravity CLI usage limit reached: agy-guard's lock on ${geminiDir} is held by another agy; this turn goes to the next model retry-after-ms=${ONE_TURN_MS}`, 429, {
+		code: "RESOURCE_EXHAUSTED",
+		headers: new Headers({ "retry-after-ms": String(ONE_TURN_MS) }),
+	});
 }
 
 const bot = (): string => process.env.OMP_BOT_NAME?.trim() ?? "";
 
-export function mcpServers(socket: string | undefined, relay = process.env.AGY_MCP_RELAY): Json[] {
+export function mcpServers(socket: string | undefined, relay = process.env.PI_AGY_MCP_RELAY): Json[] {
 	return relay && socket ? [{ name: MCP_NAME, command: relay, args: [socket], env: [] }] : [];
 }
 
@@ -164,7 +230,7 @@ function ompServer(entry: unknown): boolean {
 		isJson(entry) &&
 		Object.keys(entry).sort().join() === "args,command,env,name" &&
 		entry.name === MCP_NAME &&
-		entry.command === process.env.AGY_MCP_RELAY &&
+		entry.command === process.env.PI_AGY_MCP_RELAY &&
 		Array.isArray(entry.args) &&
 		entry.args.length === 1 &&
 		BRIDGE_SOCKET.test(String(entry.args[0])) &&
@@ -219,6 +285,7 @@ export function parseSelection(reply: unknown): Selection {
 	const seconds = positive(reply.retry_s) ?? positive(reply.retry);
 	const retryAfterMs =
 		positive(reply.retry_after_ms) ?? positive(reply.wait_ms) ?? positive(reply.retry_ms) ?? (seconds && seconds * 1000);
+	if (reply.reason === "disabled") return { status: "disabled", login: text(reply.held_id).replace(`${ROUTER_PROVIDER}:`, ""), retryAfterMs };
 	if (retryAfterMs !== undefined || reply.http_status === 429 || reply.status === 429) return { status: "held", retryAfterMs };
 	return {
 		status: "none",
@@ -226,10 +293,10 @@ export function parseSelection(reply: unknown): Selection {
 	};
 }
 
-async function coolInstance(socket: string, instance: Instance, model: string, durationMs: number): Promise<void> {
+async function coolInstance(socket: string, instance: Instance, model: string, durationMs: number, disabled = false): Promise<void> {
 	const duration = String(Math.max(1, Math.ceil(durationMs)));
 	try {
-		const reply = await routerCall(socket, { v: 1, op: "cool", id: instance.id, model, status: 429, duration });
+		const reply = await routerCall(socket, { v: 1, op: "cool", id: instance.id, model, status: 429, duration, ...(disabled ? { reason: "disabled" } : {}) });
 		if (!isJson(reply) || reply.ok !== true) throw new Error(isJson(reply) ? text(reply.error) : "no reply");
 	} catch (error) {
 		process.stderr.write(`agy: auth-router could not cool ${instance.id}: ${errorText(error)}\n`);
@@ -1044,7 +1111,7 @@ class NativeHost {
 					"--disable-telemetry",
 					...(bot() ? ["--dangerously-skip-permissions"] : []),
 				],
-				{ cwd, stdin: "pipe", stdout: "pipe", stderr: "ignore", env: await agyEnv() },
+				{ cwd, stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...(await agyEnv()), AGY_LOGIN: this.instance } },
 			);
 		} catch (error) {
 			bridge.close();
@@ -1070,13 +1137,19 @@ class NativeHost {
 		);
 		const current: NativeProcess = { rpc, close, cwd, toolsKey, socket: bridge.socketPath, canLoad: false, loading: false };
 		this.#process = current;
-		void child.exited.then(code => lost(new Error(`Antigravity CLI exited with code ${code}`)), lost);
-		void rpc.closed.then(() => lost(new Error("Antigravity CLI ACP connection closed")));
-		const initialized = await rpc.request("initialize", {
-			protocolVersion: 1,
-			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-			clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
-		});
+		const exitError = (code: number | null) => (code === LOCKED ? busy(this.geminiDir) : new Error(`Antigravity CLI exited with code ${code}`));
+		const exitCode = () => withTimeout(child.exited, CANCEL_MS, "Antigravity CLI did not exit");
+		void child.exited.then(code => lost(exitError(code)), lost);
+		void rpc.closed.then(() => exitCode().then(code => lost(exitError(code)), () => lost(new Error("Antigravity CLI ACP connection closed"))));
+		const initialized = await rpc
+			.request("initialize", {
+				protocolVersion: 1,
+				clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+				clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
+			})
+			.catch(async (error: unknown) => {
+				throw (await exitCode().catch(() => undefined)) === LOCKED ? busy(this.geminiDir) : error;
+			});
 		const capabilities = isJson(initialized) ? initialized.agentCapabilities : undefined;
 		current.canLoad = isJson(capabilities) && capabilities.loadSession === true;
 		await rpc.request("authenticate", { methodId: "oauth-personal" }).catch((error: unknown) => {
@@ -1332,7 +1405,7 @@ class NativeHost {
 }
 
 export function gate(context: Context, options: Options): void {
-	if (bot() && process.env.AGY_BOT !== bot()) throw unavailable("this omp bot is not switched onto agy");
+	if (bot() && process.env.PI_AGY_BOT !== bot()) throw unavailable("this omp bot is not switched onto agy");
 	const info = options.sessionId ? sessions.get(options.sessionId) : undefined;
 	if (info?.kind !== "main") throw refused(NATIVE_ONLY);
 	if (options.prewarm || options.maxTokens === 1) throw refused("Antigravity's agent keeps its own context; omp does not warm it");
@@ -1348,11 +1421,12 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	gate(context, options);
 	const socket = routerSocket();
 	if (!socket) throw noInstance("auth-router's socket is not available");
-	const name = account();
-	if (!name) throw noInstance("AGY_ACCOUNT names no account");
-	const only = `${ROUTER_PROVIDER}:${name}`;
+	const names = accounts();
+	if (names.length === 0) throw noInstance("PI_AGY_ACCOUNTS names no account");
+	const only = names.map(name => `${ROUTER_PROVIDER}:${name}`).join(",");
 	const sessionId = options.sessionId as string;
-	const cwd = options.cwd ?? sessions.get(sessionId)?.cwd;
+	const ompCwd = options.cwd ?? sessions.get(sessionId)?.cwd;
+	const cwd = ompCwd ? await agyCwd(ompCwd) : ompCwd;
 	const stepOptions = cwd ? { ...options, cwd } : options;
 	const state = options.providerSessionState;
 	const selection = parseSelection(
@@ -1361,13 +1435,15 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 			throw noInstance(`auth-router did not answer: ${errorText(error)}`);
 		}),
 	);
+	if (selection.status === "disabled") throw unavailable(accountDisabled(selection.login, "auth-router holds it as disabled", sessions.get(sessionId)?.ui, sessionId), ONE_TURN_MS);
 	if (selection.status === "held") throw held(selection.retryAfterMs);
 	if (selection.status === "none") throw noInstance(selection.detail);
 	const { instance } = selection;
-	if (instance.login !== name) throw noInstance(`auth-router offered ${instance.login}, not ${name}`);
+	reported.delete(instance.login);
+	if (!names.includes(instance.login)) throw noInstance(`auth-router offered ${instance.login}, not one of ${names.join(", ")}`);
 	const key = `${PROVIDER}:${instance.login}:${sessionId}`;
 	const kept = state?.get(key);
-	const host = kept instanceof NativeHost ? kept : new NativeHost(instance.acpDir, instance.login, sessionId);
+	const host = kept instanceof NativeHost ? kept : new NativeHost(botDir(instance.login, instance.acpDir), instance.login, sessionId);
 	for (const [other, entry] of state ?? []) {
 		if (other !== key && other.startsWith(`${PROVIDER}:`) && other.endsWith(`:${sessionId}`)) {
 			state?.delete(other);
@@ -1378,11 +1454,12 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	try {
 		await host.step(model, context, stepOptions, writer);
 	} catch (error) {
-		if (error instanceof NotVerbatimError) throw error;
+		if (error instanceof NotVerbatimError || error instanceof AccountBusyError) throw error;
 		const ranTools = !writer.retractText();
 		const status = error instanceof ProviderHttpError ? error.status : undefined;
-		if (status === 403) await coolInstance(socket, instance, "", DISABLED_COOL_MS);
+		if (status === 403) await coolInstance(socket, instance, "", DISABLED_COOL_MS, true);
 		if (status === 429) await coolInstance(socket, instance, model.id, retryHint(error instanceof Error ? error.message : "") ?? COOL_MS);
+		const disabledLine = status === 403 ? accountDisabled(instance.login, errorText(error), sessions.get(sessionId)?.ui, sessionId) : "";
 		if (ranTools && !options.signal?.aborted) {
 			writer.endAfterTools(`\n\n[agy stopped after running tools in this turn: ${errorText(error)}. The turn ends here so nothing runs twice; the next turn may go to another model.]`);
 			return;
@@ -1391,7 +1468,8 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 			options.signal?.throwIfAborted();
 			throw unavailable(`agy failed (${errorText(error)}); this turn goes to the next model`, ONE_TURN_MS);
 		}
-		if (status === 403) throw unavailable(`${instance.login} is disabled by Google (${errorText(error)}); agy stops for this turn`, DISABLED_COOL_MS);
+		if (status === 403) throw unavailable(disabledLine, ONE_TURN_MS);
+		if (status === 429) throw unavailable(`${instance.login} hit Google's usage limit; auth-router holds it, this turn goes to the next model and the next turn picks the account again`, ONE_TURN_MS);
 		throw error;
 	} finally {
 		if (!state) host.close();

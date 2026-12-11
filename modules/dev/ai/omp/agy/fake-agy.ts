@@ -7,7 +7,7 @@ const flag = (name: string) => argv[argv.indexOf(name) + 1];
 const geminiDir = flag("--gemini-dir");
 const login = path.basename(geminiDir);
 const log = (entry: Record<string, unknown>) => fs.appendFileSync(path.join(process.env.HOME!, "fake-agy.log"), `${JSON.stringify({ login, ...entry })}\n`);
-log({ ev: "spawn", argv, env: Object.keys(process.env).sort(), pid: process.pid, guard: process.ppid });
+log({ ev: "spawn", argv, env: Object.keys(process.env).sort(), pid: process.pid, guard: process.ppid, token: fs.existsSync(path.join(geminiDir, "antigravity-cli", "antigravity-oauth-token")) ? fs.readFileSync(path.join(geminiDir, "antigravity-cli", "antigravity-oauth-token"), "utf8") : null });
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const update = (sessionId: string, body: Record<string, unknown>) => send({ method: "session/update", params: { sessionId, update: body } });
 const options = [
@@ -136,6 +136,23 @@ async function handle(message: any): Promise<void> {
 	}
 	if (method === "session/set_config_option") return send({ id, result: { configOptions: options } });
 	if (method === "session/prompt") {
+		const modeFile = path.join(process.env.HOME!, `fake-agy.mode.${login}`);
+		if (fs.existsSync(modeFile)) {
+			const [mode, reset] = fs.readFileSync(modeFile, "utf8").trim().split(":");
+			log({ ev: "prompt", mode, text: params.prompt[0]?.text });
+			if (mode === "hold") {
+				const release = path.join(process.env.HOME!, `fake-agy.release.${login}`);
+				while (!fs.existsSync(release)) await Bun.sleep(20);
+			}
+			const said =
+				mode === "quota"
+					? `⚠ Individual quota reached (RESOURCE_EXHAUSTED). Resets in ${reset ?? "1s"}.`
+					: mode === "disabled"
+						? "⚠ This service has been disabled in this account for violation of Terms of Service."
+						: `${login} answered`;
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: said } });
+			return send({ id, result: { stopReason: "end_turn" } });
+		}
 		if (fs.existsSync(path.join(process.env.HOME!, "fake-agy.refuse"))) {
 			log({ ev: "refused" });
 			process.exit(77);

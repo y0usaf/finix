@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 import re
 import signal
 import stat
@@ -18,6 +19,7 @@ MCP = json.loads(r"""@mcp@""")
 IDENTITIES = json.loads(r"""@identities@""")
 TOOLS = set("@tools@".split())
 ACCOUNTS_DIR = "@accounts@"
+TOKEN = os.path.join("antigravity-cli", "antigravity-oauth-token")
 ENV = {"HOME", "PATH", "LANG", "LANGUAGE", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "SSH_TTY", "AGY_CLI_DISABLE_AUTO_UPDATE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 TOP = {"antigravity-cli", "config", "crest-login.json", "installation_id", "tmp", "history", "projects.json", "state.json"}
 APP = {"agyhub_summaries.pb", "annotations", "antigravity-oauth-token", "bin", "brain", "builtin", "cache", "cli.log", "cli.log.tmp", "conversation_summaries.db", "conversations", "crashes", "history.jsonl", "implicit", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt", "last_conversations.json", "log", "mcp", "onboarding.json", "plugin_data"}
@@ -84,22 +86,113 @@ def sha256_file(path):
         return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
+def accounts_dir():
+    return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ACCOUNTS_DIR[2:]) if ACCOUNTS_DIR.startswith("~/") else ACCOUNTS_DIR
+
+
+ACCOUNTS_DIR = accounts_dir()
+
+
 def account_dirs():
-    return {os.path.realpath(os.path.join(ACCOUNTS_DIR, account)): account for account in IDENTITIES} if ACCOUNTS_DIR else {}
+    return {os.path.realpath(os.path.join(ACCOUNTS_DIR, name)): name for name in IDENTITIES} if ACCOUNTS_DIR else {}
+
+
+def bot_of(d):
+    name = ACCOUNTS.get(os.path.realpath(d)) if d else None
+    return IDENTITIES[name] if name else None
 
 
 def check_identity(d):
-    account = ACCOUNTS.get(os.path.realpath(d))
-    want = IDENTITIES.get(account) if account else None
+    want = bot_of(d)
     found = os.path.join(d, "GEMINI.md")
-    if not want:
+    if not want or not want["bot"]:
         return set()
     if not os.path.lexists(found):
-        refuse(f"{found} is missing; this bot's agy account needs its identity file")
+        refuse(f"{found} is missing; {want['bot']}'s agy dir needs its identity file")
     real = os.path.realpath(found)
-    if not real.startswith("/nix/store/") or sha256_file(real) != want["sha256"]:
-        refuse(f"{found} is not the identity file finix generated for this account")
+    digest = sha256_file(real) if os.path.isfile(real) else ""
+    other = next((entry["bot"] for entry in IDENTITIES.values() if entry["sha256"] and entry["sha256"] == digest and entry["bot"] != want["bot"]), None)
+    if other:
+        refuse(f"{found} holds {other}'s identity, not {want['bot']}'s")
+    if not real.startswith("/nix/store/") or digest != want["sha256"]:
+        refuse(f"{found} is not the identity file finix generated for {want['bot']}")
     return {"GEMINI.md"}
+
+
+def login_dir(d):
+    real = os.path.realpath(d) if d and ACCOUNTS_DIR else None
+    accounts = {entry["account"] for entry in IDENTITIES.values()}
+    return next((a for a in sorted(accounts) if real == os.path.realpath(os.path.join(ACCOUNTS_DIR, a))), None) if real and not bot_of(d) else None
+
+
+def refresh_of(path):
+    try:
+        with open(path, "rb") as fh:
+            value = json.loads(fh.read())
+    except (OSError, ValueError):
+        return None
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if isinstance(item.get("refresh_token"), str) and item["refresh_token"]:
+                return item["refresh_token"]
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return None
+
+
+def token_source(d):
+    want = bot_of(d)
+    home = os.path.join(ACCOUNTS_DIR, want["account"]) if want else None
+    if not want or os.path.realpath(home) == os.path.realpath(d):
+        return None
+    return os.path.join(home, TOKEN)
+
+
+def check_token(d):
+    src = token_source(d)
+    dst = os.path.join(d, TOKEN)
+    if not src or not os.path.isfile(src) or not os.path.isfile(dst):
+        return "not compared"
+    mine, theirs = refresh_of(dst), refresh_of(src)
+    if mine and theirs and mine != theirs:
+        refuse(f"{dst} holds another Google login than {bot_of(d)['account']}'s")
+    return "same refresh token as the account's login" if mine and theirs else "not comparable: no refresh_token in one of the files"
+
+
+def pull_token(d):
+    src = token_source(d)
+    if not src:
+        return
+    want = bot_of(d)
+    dst = os.path.join(d, TOKEN)
+    try:
+        info = os.lstat(src)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        refuse(f"{src} is not {want['account']}'s login token")
+    try:
+        have = os.lstat(dst)
+    except FileNotFoundError:
+        have = None
+    check_token(d)
+    if have and stat.S_ISREG(have.st_mode) and have.st_mtime_ns >= info.st_mtime_ns:
+        return
+    with open(src, "rb") as fh:
+        data = fh.read()
+    os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+    tmp = f"{dst}.tmp-guard{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.utime(tmp, ns=(info.st_atime_ns, info.st_mtime_ns))
+    os.replace(tmp, dst)
 
 
 def check_bin(path):
@@ -119,8 +212,8 @@ def check_bin(path):
 
 
 def check_gemini_dir(d, identity=False):
-    if identity and ACCOUNTS.get(os.path.realpath(d)) and not os.path.isdir(d):
-        refuse(f"{d} is a bot's agy account but does not exist")
+    if identity and bot_of(d) and bot_of(d)["bot"] and not os.path.isdir(d):
+        refuse(f"{d} is a bot's agy dir but does not exist")
     if not os.path.isdir(d):
         return
     for name in sorted(set(os.listdir(d)) - TOP - (check_identity(d) if identity else set())):
@@ -459,8 +552,13 @@ def preflight(argv):
     for cwd in sorted(CWDS):
         check_workspace(cwd, ALLOWED)
     read_ledger(ledger_path(gemini_dir or dirs[0]), os.path.realpath(gemini_dir or dirs[0]))
-    account = ACCOUNTS.get(os.path.realpath(gemini_dir)) if gemini_dir else None
-    print(f"agy-guard: check passed: {', '.join(dirs)}{' (bot account ' + account + ')' if account else ''}; ~/.agents absent; workspaces {', '.join(sorted(CWDS)) or 'none'}")
+    want = bot_of(gemini_dir)
+    if login_dir(gemini_dir):
+        refuse(f"{gemini_dir} holds Google account {login_dir(gemini_dir)}'s login for the bots' dirs; agy never runs in it", 77)
+    compared = check_token(gemini_dir) if want else ""
+    token = (f"present, {compared}" if os.path.isfile(os.path.join(gemini_dir, TOKEN)) else "absent; agy-guard copies it from " + (token_source(gemini_dir) or "nowhere") + " at spawn") if want else ""
+    bot = f" ({want['bot'] + chr(39) + 's' if want['bot'] else 'the interactive sessions' + chr(39)} dir on Google account {want['account']}, lock {os.path.realpath(gemini_dir)}.lock, login token {token})" if want else ""
+    print(f"agy-guard: check passed: {', '.join(dirs)}{bot}; ~/.agents absent; workspaces {', '.join(sorted(CWDS)) or 'none'}")
     sys.exit(0)
 
 
@@ -475,9 +573,18 @@ def main():
     if digest != SHA256:
         refuse(f"{REAL} sha256 {digest} is not the build-time {SHA256}")
     ACCOUNTS.update(account_dirs())
-    if "--dangerously-skip-permissions" in argv and os.path.realpath(gemini_dir or "/") not in ACCOUNTS:
-        refuse("--dangerously-skip-permissions is only for a bot's own agy account")
+    want = bot_of(gemini_dir)
+    if "--dangerously-skip-permissions" in argv and not (want and want["bot"]):
+        refuse("--dangerously-skip-permissions is only for a bot's own agy dir")
+    if want and (os.environ.get("PI_AGY_BOT") or not want["bot"]) and os.environ.get("PI_AGY_BOT", "") != want["bot"]:
+        refuse(f"{gemini_dir} is {want['bot'] + chr(39) + 's' if want['bot'] else 'the interactive sessions' + chr(39)} agy dir, not {os.environ.get('PI_AGY_BOT') or 'an interactive session'}'s")
+    if want and os.environ.get("AGY_LOGIN") and os.environ["AGY_LOGIN"] != want["account"]:
+        refuse(f"{gemini_dir} is {want['bot'] + chr(39) + 's' if want['bot'] else 'the interactive sessions' + chr(39)} dir on Google account {want['account']}, not {os.environ['AGY_LOGIN']}")
+    if login_dir(gemini_dir):
+        refuse(f"{gemini_dir} holds Google account {login_dir(gemini_dir)}'s login for the bots' dirs; agy never runs in it")
     for entry in IDENTITIES.values():
+        if not entry["path"]:
+            continue
         with open(entry["path"], encoding="utf-8") as fh:
             text = fh.read().strip()
         if text:
@@ -497,6 +604,7 @@ def main():
         refuse(f"{lock.name} is held by another agy", 75)
     LEDGER.extend([ledger_path(gemini_dir or dirs[0]), os.path.realpath(gemini_dir or dirs[0])])
     read_ledger(*LEDGER)
+    pull_token(gemini_dir)
     env = {k: v for k, v in os.environ.items() if k in ENV or k.startswith("LC_") or k == "XDG_RUNTIME_DIR"}
     libc = ctypes.CDLL(None, use_errno=True)
     guard = os.getpid()
