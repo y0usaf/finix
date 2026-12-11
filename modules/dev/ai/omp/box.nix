@@ -865,7 +865,6 @@
     "${inBox "secrets"}/secrets.ts"
     "${inBox "board"}/${builtins.baseNameOf config.user.dev.ompBoard.extension}"
     "${inBox "tools.ts"}"
-    "${inBox "agy.ts"}"
     optchatExtension
   ];
   files = {
@@ -1013,7 +1012,7 @@
     });
     config = pkgs.writeText "config.yml" ''
       setupVersion: 2
-      disabledProviders: ${builtins.toJSON (lib.subtractLists [(lib.head (lib.splitString "/" primaryModel))] ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra"])}
+      disabledProviders: ${builtins.toJSON (lib.subtractLists [(lib.head (lib.splitString "/" primaryModel))] ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra" "agy"])}
       startup:
         setupWizard: false
         checkUpdate: false

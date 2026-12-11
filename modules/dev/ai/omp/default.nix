@@ -600,7 +600,7 @@ in {
           generator = lib.generators.toYAML {};
           value = {
             defaultThinkingLevel = catalog.ompThinkingLevel;
-            disabledProviders = lib.subtractLists (map (lib.flip lib.pipe [(lib.splitString "/") lib.head]) ([hostPrimary.model] ++ extraFallbacks)) ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra"];
+            disabledProviders = lib.subtractLists (map (lib.flip lib.pipe [(lib.splitString "/") lib.head]) ([hostPrimary.model] ++ extraFallbacks)) ["ollama" "lm-studio" "llama.cpp" "cursor" "antigravity-cli" "google-ai-ultra" "agy"];
             power.sleepPrevention = "off";
             advisor.enabled = true;
             advisor.reviewMode = "agent-end";
@@ -691,7 +691,6 @@ in {
               "board.ts"
               "ablit-system.ts"
               "tools.ts"
-              "agy.ts"
             ];
           };
         };

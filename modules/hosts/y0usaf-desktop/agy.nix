@@ -3,5 +3,4 @@
 in {
   environment.systemPackages = [agy];
   environment.variables.PI_AGY_PATH = "${agy}/bin/agy";
-  user.dev.omp.primaryModel = "agy/gemini-4-neon";
 }
