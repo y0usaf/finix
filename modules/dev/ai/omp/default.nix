@@ -597,15 +597,10 @@ in {
             default = config.user.dev.ompBot.context.${name} or [];
             description = "The bot's operating rules, after its identity in its dirs' GEMINI.md: by default exactly the text omp gives the bot today outside its tool prompts (user.dev.ompBot.context).";
           };
-          primary = lib.mkOption {
-            type = lib.types.bool;
-            default = true;
-            description = "Whether agy/gemini-4-neon is the bot's default model; off keeps the catalog default while its dirs and GEMINI.md stay in place.";
-          };
         };
       }));
       default = {};
-      description = "Bots with agy dirs, one per agyAccounts entry, each holding the bot's GEMINI.md (identity and rules); primary ones default to agy/gemini-4-neon.";
+      description = "Bots with agy dirs, one per agyAccounts entry, each holding the bot's GEMINI.md (identity and rules); each defaults to agy/gemini-4-neon.";
     };
     agyPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;

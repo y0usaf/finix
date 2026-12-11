@@ -32,6 +32,10 @@
       "type": "flake",
       "url": "github:y0usaf/cleanker"
     },
+    "cu-workbench": {
+      "type": "fetch",
+      "url": "git+file:///home/y0usaf/cu-workbench?ref=main"
+    },
     "cudaterm": {
       "type": "flake",
       "url": "github:y0usaf/cudaterm"
@@ -317,6 +321,16 @@
       "repo": "cleanker",
       "rev": "8c1f17f521b0c901e0db6891f1a0266290286d29",
       "type": "github"
+    },
+    "cu-workbench": {
+      "lastModified": 1792616404,
+      "narHash": "sha256-ctlbYIFgPmXyD1xYArMYXlgHDEGnDYaiWT2N3ZHw2ZY=",
+      "pinType": "fetch",
+      "ref": "main",
+      "rev": "997ae45ac9c32e0baa53662ed25c2245ac0e74a1",
+      "revCount": 246,
+      "type": "git",
+      "url": "file:///home/y0usaf/cu-workbench"
     },
     "cudaterm": {
       "lastModified": 1793416174,
