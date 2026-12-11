@@ -665,6 +665,7 @@ const history = [
   { role: "assistant", content: [], timestamp: 2 },
   own,
   { role: "custom", customType: "board-mention", content: "<board-mention from=\\"board\\">colleagues</board-mention>", display: true, attribution: "agent", details: { mentions: [{ id: "01M9JBNNZXPPQ7P1QC5P6EH9MZ", author: "Robert", topic: "wren/pilot" }] }, timestamp: 8 },
+  { role: "custom", customType: "advisor", content: "<advisory severity=\\"concern\\">check the log</advisory>", display: true, attribution: "agent", timestamp: 13 },
   { role: "custom", customType: "irc:incoming", content: "peer says hi", attribution: "agent", timestamp: 11 },
   { role: "custom", customType: "async-result", content: "Helper h1 reported", attribution: "agent", timestamp: 12 },
   { role: "user", content: "plan kickoff", synthetic: true, timestamp: 9 },
@@ -680,6 +681,7 @@ const turns: [string, unknown[], unknown[], string[]][] = [
   ["persona and prompt text prepended into the user's text", history, [{ ...own, content: [{ type: "text", text: "You are Lloyd, y0usaf's chief of staff. fix the build" }] }], []],
   ["a secret scrubbed out of the user's text", [secret], [{ ...secret, content: [{ type: "text", text: "deploy with #SECRET_1#" }] }], []],
   ["a board mention (custom board-mention, sent by OMP as a developer turn) verbatim, without the kickoff, wake, irc or helper report", history, [{ role: "developer", content: [{ type: "text", text: "<board-mention from=\\"board\\">colleagues</board-mention>" }], attribution: "agent", timestamp: 8 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }, { role: "user", content: "peer says hi", attribution: "agent", timestamp: 11 }, { role: "developer", content: "Helper h1 reported", timestamp: 12 }], ["<board-mention from=\\"board\\">colleagues</board-mention>"]],
+  ["an advisor note (custom advisor, sent by OMP as a developer turn) verbatim, without the kickoff or helper report", history, [{ role: "developer", content: [{ type: "text", text: "<advisory severity=\\"concern\\">check the log</advisory>" }], attribution: "agent", timestamp: 13 }, { role: "user", content: "plan kickoff", timestamp: 9 }, { role: "developer", content: "Helper h1 reported", timestamp: 12 }], ["<advisory severity=\\"concern\\">check the log</advisory>"]],
   ["a system reminder developer turn alone", history, [{ role: "developer", content: "<system-reminder>date</system-reminder>", timestamp: 7 }], []],
   ["only a synthetic kickoff and an agent wake", history, [{ role: "user", content: "plan kickoff", timestamp: 9 }, { role: "user", content: "wake up", timestamp: 10 }], []],
 ];

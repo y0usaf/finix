@@ -167,29 +167,34 @@ async function handle(message: any): Promise<void> {
 		const counter = path.join(process.env.HOME!, "fake-agy.count");
 		prompts = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
 		fs.writeFileSync(counter, String(prompts));
-		if (prompts === 3) {
+		if (prompts === 4) {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "partial answer before agy dies" } });
 			setTimeout(() => process.exit(9), 50);
 			return;
 		}
-		if (prompts === 4) {
+		if (prompts === 5) {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reading the board before I die" } });
 			const { result } = await mcp();
 			log({ ev: "mcp-then-crash", result });
 			process.exit(9);
 		}
-		if (prompts === 5) {
+		if (prompts === 6) {
 			update(params.sessionId, { sessionUpdate: "tool_call", toolCallId: "rc-1", title: "Run command", kind: "execute", status: "in_progress", rawInput: { commandLine: "git status" } });
 			agentapiShim();
 			update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "rc-1", status: "completed" });
 			log({ ev: "builtin-then-crash" });
 			process.exit(9);
 		}
-		if (prompts > 2) {
+		if (prompts > 3) {
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "⚠ Individual quota reached (RESOURCE_EXHAUSTED). Resets in 1s." } });
 			return send({ id, result: { stopReason: "end_turn" } });
 		}
 		if (prompts === 2) {
+			remember(params.sessionId, params.prompt[0].text, "advisor answered");
+			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "advisor answered" } });
+			return send({ id, result: { stopReason: "end_turn" } });
+		}
+		if (prompts === 3) {
 			remember(params.sessionId, params.prompt[0].text, "board answered");
 			update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "board answered" } });
 			return send({ id, result: { stopReason: "end_turn" } });

@@ -939,7 +939,7 @@ function carries(sent: unknown, original: unknown): boolean {
 
 export function ownTurn(message: unknown): message is Json & { timestamp: number } {
 	if (!isJson(message) || typeof message.timestamp !== "number") return false;
-	if (message.role === "custom") return message.customType === "board-mention";
+	if (message.role === "custom") return message.customType === "board-mention" || message.customType === "advisor";
 	return message.role === "user" && message.synthetic !== true && message.attribution !== "agent";
 }
 

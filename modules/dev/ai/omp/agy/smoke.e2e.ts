@@ -258,12 +258,20 @@ describe("finix agy extension behind agy-guard", () => {
 				}
 				throw new Error(`no answer to the ${customType} message`);
 			};
-			(probe as unknown as { wake: (customType: string, text: string) => void }).wake("advisor", "Advisor: check the facts rule before the next beat.");
+			const advisory = '<advisory severity="concern" guidance="weigh, don\'t blindly obey">\nAdvisor: check the facts rule before the next beat.\n</advisory>';
+			(probe as unknown as { wake: (customType: string, text: string) => void }).wake("advisor", advisory);
 			await settle("advisor");
 			await session.waitForIdle();
 			const advised = session.agent.state.messages.findLast(message => message.role === "assistant");
-			expect(advised?.role === "assistant" && `${advised.provider}/${advised.model}`).toBe("anthropic/claude-opus-5-5");
-			expect(sent(A, "session/prompt")).toHaveLength(1);
+			expect(advised?.role === "assistant" && `${advised.provider}/${advised.model}`).toBe("agy/gemini-4-neon");
+			expect(JSON.stringify(advised)).toContain("advisor answered");
+			expect(sent(A, "session/prompt")).toHaveLength(2);
+			(probe as unknown as { wake: (customType: string, text: string) => void }).wake("async-result", "Helper finished.");
+			await settle("async-result");
+			await session.waitForIdle();
+			const helperTurn = session.agent.state.messages.findLast(message => message.role === "assistant");
+			expect(helperTurn?.role === "assistant" && `${helperTurn.provider}/${helperTurn.model}`).toBe("anthropic/claude-opus-5-5");
+			expect(sent(A, "session/prompt")).toHaveLength(2);
 			(probe as unknown as { mention: (text: string) => void }).mention(stub);
 			await settle("board-mention");
 			await session.waitForIdle();
@@ -271,6 +279,7 @@ describe("finix agy extension behind agy-guard", () => {
 			console.log("agy smoke: after the board mention,", session.model?.provider, JSON.stringify(session.agent.state.messages.slice(-4).map(m => [m.role, (m as { provider?: string }).provider, (m as { stopReason?: string }).stopReason, (m as { errorMessage?: string }).errorMessage])));
 			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
+				[{ type: "text", text: advisory }],
 				[{ type: "text", text: stub }],
 			]);
 			expect(mentioned?.role === "assistant" && `${mentioned.provider}/${mentioned.model}`).toBe("agy/gemini-4-neon");
@@ -302,6 +311,7 @@ describe("finix agy extension behind agy-guard", () => {
 			const last = session.agent.state.messages.findLast(message => message.role === "assistant");
 			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params.prompt)).toEqual([
 				[{ type: "text", text: "hello agy" }],
+				[{ type: "text", text: advisory }],
 				[{ type: "text", text: stub }],
 				[{ type: "text", text: "third turn" }],
 				[{ type: "text", text: "fourth turn" }],
@@ -310,7 +320,7 @@ describe("finix agy extension behind agy-guard", () => {
 			]);
 			expect(sent(A, "session/new")).toHaveLength(1);
 			expect(sent(A, "session/load").map(entry => JSON.parse(entry.line).params.sessionId)).toEqual(["fake-agy2-smoketest", "fake-agy2-smoketest", "fake-agy2-smoketest"]);
-			expect(entries().filter(entry => entry.ev === "loaded").map(entry => entry.replayed)).toEqual([2, 2, 2]);
+			expect(entries().filter(entry => entry.ev === "loaded").map(entry => entry.replayed)).toEqual([3, 3, 3]);
 			for (const message of [stopped, builtin]) expect(JSON.stringify(message)).not.toContain("board answered");
 			console.log("agy smoke: each agy restart after a crash resumed fake-agy2-smoketest with session/load; its replayed history stayed out of the new turns");
 			const sidecars = entries().find(entry => entry.ev === "sidecars");
@@ -325,7 +335,7 @@ describe("finix agy extension behind agy-guard", () => {
 			for (const body of anthropicBodies) expect((body.tools ?? []).some(tool => tool.defer_loading !== true)).toBe(true);
 			expect(last?.role === "assistant" && `${last.provider}/${last.model}`).toBe("anthropic/claude-opus-5-5");
 			expect(JSON.stringify(last)).toContain("opus answered");
-			console.log("agy smoke: verbatim user and board-mention turns, agy -> advisor turn on Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after an omp tool call or agy's own run_command -> turn ends on agy, agentapi shim accepted, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
+			console.log("agy smoke: verbatim user, advisor, and board-mention turns stay on agy, non-own custom turn -> Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after an omp tool call or agy's own run_command -> turn ends on agy, agentapi shim accepted, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
 		} finally {
 			router.stop(true);
 			anthropic.stop(true);
