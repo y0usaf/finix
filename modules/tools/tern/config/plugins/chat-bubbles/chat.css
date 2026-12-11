@@ -9,9 +9,11 @@
 	--rd-measure: var(--carly-col);
 	--rd-composer: var(--carly-col);
 	--carly-bubble: min(82%, 580px);
+	--bubble-h: var(--cc-dock-h, 44px);
+	--bubble-r: calc(var(--bubble-h) / 2);
 	--av-size: 28px;
 	--av-gap: 10px;
-	--bot-md-pad-left: 15px;
+	--bot-md-pad-left: 18px;
 	--bot-bubble: light-dark(#f2f3f6, #22252c);
 	--bot-bubble-ring: light-dark(rgb(24 26 30 / 7%), rgb(255 255 255 / 8%));
 	--bot-bubble-ink: light-dark(#181a1e, #f2f3f5);
@@ -27,8 +29,11 @@
 :root.tn-phone:not(#carly) .sf-chat-reader,
 :root.tn-phone:not(#carly) .sf-chat-reader.sf-width-wide,
 :root.tn-phone:not(#carly) .sf-chat-reader.sf-width-full {
+	--bubble-h: 38px;
+	--bubble-r: calc(var(--bubble-h) / 2);
 	--av-size: 24px;
 	--av-gap: 8px;
+	--bot-md-pad-left: 15px;
 }
 :root:not(#carly) .tv-block > .sf-chat-reader.sf-main:not([data-surface='omp.rewind']) {
 	--rd-gap: 0px;
@@ -121,7 +126,7 @@
 	content: '';
 	position: absolute;
 	right: 0;
-	top: 4px;
+	top: calc((var(--bubble-h) - var(--av-size)) / 2);
 	width: var(--av-size);
 	height: var(--av-size);
 	border-radius: 999px;
@@ -132,13 +137,18 @@
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.user'] > .sf-card-body > .sf-md {
 	position: relative;
 	z-index: 0;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
 	flex: 0 1 auto;
 	min-width: 0;
+	min-height: var(--bubble-h);
 	max-width: 100%;
 	margin: 0;
-	padding: 8px 14px;
+	padding: 11px 18px;
 	border: 1px solid var(--user-pill-ring);
-	border-radius: 18px;
+	border-radius: var(--bubble-r);
 	background: var(--user-pill);
 	box-shadow: none;
 	overflow: visible;
@@ -147,6 +157,9 @@
 	--t1: var(--user-pill-ink);
 	--t2: rgb(from var(--user-pill-ink) r g b / 82%);
 	--t3: rgb(from var(--user-pill-ink) r g b / 64%);
+}
+:root.tn-phone:not(#carly) .sf-chat-reader .sf-card[data-role='omp.user'] > .sf-card-body > .sf-md {
+	padding: 9px 15px;
 }
 :root:not(#carly) .sf-chat-reader .sf-card[data-role='omp.user'] > .sf-card-body > .sf-md .md a {
 	color: inherit;
@@ -169,15 +182,20 @@
 :root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md {
 	position: relative;
 	z-index: 0;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
 	flex: 0 1 auto;
 	align-self: flex-start;
 	width: auto;
 	min-width: 0;
+	min-height: var(--bubble-h);
 	max-width: min(100%, var(--carly-bubble));
 	margin: 0;
-	padding: 10px 15px;
+	padding: 11px 18px;
 	border: 1px solid var(--bot-bubble-ring);
-	border-radius: 18px;
+	border-radius: var(--bubble-r);
 	background: var(--bot-bubble);
 	box-shadow: none;
 	overflow: visible;
@@ -187,7 +205,7 @@
 }
 :root.tn-phone:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md {
 	max-width: 100%;
-	padding: 9px 13px;
+	padding: 9px 15px;
 }
 :root:not(#carly) .sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a {
 	color: var(--bot-bubble-link, var(--sf-c-link));
@@ -446,13 +464,14 @@
 	align-items: center;
 	width: auto;
 	height: auto;
-	min-height: 0;
+	box-sizing: border-box;
+	min-height: var(--bubble-h);
 	max-width: var(--carly-bubble);
 	margin: 0 0 20px;
-	padding: 8px 14px;
+	padding: 11px 18px;
 	gap: 0;
 	border: 1px solid var(--user-pill-ring);
-	border-radius: 18px;
+	border-radius: var(--bubble-r);
 	background: var(--user-pill);
 	box-shadow: none;
 	overflow: visible;
