@@ -25,7 +25,7 @@ in {
         work = "${config.user.homeDirectory}/.local/share/omp/antigravity-acp/work/${bot}";
       in ''
         if [ ! -e ${lib.escapeShellArg "${work}/.git"} ]; then
-          ${pkgs.util-linux}/bin/runuser -u ${config.user.name} -- ${pkgs.git}/bin/git init -q ${lib.escapeShellArg work} ||
+          { ${pkgs.git}/bin/git init -q ${lib.escapeShellArg work} && chown -R ${config.user.name}: ${lib.escapeShellArg (dirOf work)}; } ||
             echo "agy: cannot create the agy work dir ${work}" >&2
         fi
       '')
