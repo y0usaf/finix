@@ -92,7 +92,15 @@ html.lay-dock.tabs-v:not(.tabs-auto) main#panel.ph-chat ~ nav#tabbar:not(.tn-joi
 	width: var(--cc-omp-w);
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar.tn-joined .tb-in {
-	width: var(--cc-shell-w);
+	width: fit-content;
+	min-width: var(--cc-shell-w);
+	max-width: calc(100vw - 48px);
+	padding: 0 6px;
+	gap: 4px;
+}
+html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar.tn-joined .tb-cmd {
+	flex: 0 1 260px;
+	min-width: 120px;
 }
 html.lay-dock.tabs-v:not(.tabs-auto) nav#tabbar:not(.tn-joined) .tn-peers {
 	display: none;

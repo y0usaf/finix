@@ -1,6 +1,7 @@
 const GATEWAY = "vercel-ai-gateway";
 
 function crest(name) {
+	if (name === "google/gemini-4-neon") return "agy/gemini-4-neon";
 	if (name.startsWith("anthropic/")) return `anthropic/${name.slice("anthropic/".length).replaceAll(".", "-")}`;
 	if (name.startsWith("openai/")) return `openai-codex/${name.slice("openai/".length)}`;
 	return undefined;
