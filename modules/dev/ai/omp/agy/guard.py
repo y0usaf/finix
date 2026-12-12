@@ -14,8 +14,12 @@ import threading
 
 REAL = "@real@"
 SHA256 = "@sha256@"
-FLAGS = {"--disable-telemetry": 0, "--dangerously-skip-permissions": 0, "--gemini-dir": 1}
+FLAGS = {"--disable-telemetry": 0, "--dangerously-skip-permissions": 0, "--gemini-dir": 1, "--agent": 1}
 MCP = json.loads(r"""@mcp@""")
+MCP_NAME = "@mcpName@"
+AGENT_NAME = "@agentName@"
+AGENT_FILE = "@agentFile@"
+AGENT_SHA256 = "@agentSha256@"
 IDENTITIES = json.loads(r"""@identities@""")
 TOOLS = set("@tools@".split())
 ACCOUNTS_DIR = "@accounts@"
@@ -26,10 +30,10 @@ APP = {"agyhub_summaries.pb", "annotations", "antigravity-oauth-token", "bin", "
 APP_TRANSIENT = re.compile(r"^antigravity-oauth-token\.tmp-[A-Za-z0-9]+$")
 AGENTAPI = "@agentapi@"
 APP |= {f"{db}{suffix}" for db in APP if db.endswith(".db") for suffix in ("-wal", "-shm", "-journal")}
-CONFIG = {".migrated", "config.json", "default_project_id.txt", "mcp_config.json", "projects", "plugins"}
+CONFIG = {".migrated", "agents", "config.json", "default_project_id.txt", "mcp_config.json", "projects", "plugins"}
 STOCK_CONFIG = [{}, {"plugins": {"swarm": {"enabled": True}}}]
 WORKSPACE = {"AGENTS.md", "GEMINI.md", ".agents", ".agent", "_agents", "_agent", ".gemini"}
-BRIDGE = re.compile(r"^/[^\0\n]*/agy-omp-[A-Za-z0-9_-]+/mcp\.sock$")
+BRIDGE = re.compile(r"^/[^\0\n]*/agy-agent-[A-Za-z0-9_-]+/mcp\.sock$")
 SHAPES = {
     "initialize": {"protocolVersion", "clientCapabilities", "clientInfo"},
     "authenticate": {"methodId"},
@@ -195,6 +199,39 @@ def pull_token(d):
     os.replace(tmp, dst)
 
 
+def ensure_agent(d):
+    if not d:
+        return
+    if os.path.islink(d):
+        refuse(f"{d} is a symlink")
+    config = os.path.join(d, "config")
+    agents = os.path.join(config, "agents")
+    dst = os.path.join(agents, f"{AGENT_NAME}.md")
+    for path in (d, config, agents):
+        if os.path.lexists(path):
+            info = os.lstat(path)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                refuse(f"{path} is not a stock agy directory")
+        else:
+            os.mkdir(path, 0o700)
+    if os.path.lexists(dst):
+        info = os.lstat(dst)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or sha256_file(dst) != AGENT_SHA256:
+            refuse(f"{dst} is not the pinned {AGENT_NAME} agent file")
+        return
+    with open(AGENT_FILE, "rb") as fh:
+        data = fh.read()
+    if hashlib.sha256(data).hexdigest() != AGENT_SHA256:
+        refuse(f"{AGENT_FILE} differs from build-time {AGENT_SHA256}")
+    tmp = f"{dst}.tmp-guard{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, dst)
+
 def check_bin(path):
     if not os.path.lexists(path):
         return
@@ -231,6 +268,14 @@ def check_gemini_dir(d, identity=False):
     if os.path.isdir(config):
         for name in sorted(set(os.listdir(config)) - CONFIG):
             refuse(f"{config}/{name} is not a stock agy file")
+        agents_dir = os.path.join(config, "agents")
+        if os.path.lexists(agents_dir):
+            if os.path.islink(agents_dir) or not os.path.isdir(agents_dir):
+                refuse(f"{agents_dir} is not a stock agents directory")
+            for rel in files_under(agents_dir):
+                full = os.path.join(agents_dir, rel)
+                if rel != f"{AGENT_NAME}.md" or os.path.islink(full) or not os.path.isfile(full) or sha256_file(full) != AGENT_SHA256:
+                    refuse(f"{full} is not the pinned {AGENT_NAME} agent file")
         for rel in files_under(os.path.join(config, "plugins")):
             refuse(f"{config}/plugins/{rel} is a plugin agy would load")
         for rel in files_under(os.path.join(config, "projects")):
@@ -258,11 +303,11 @@ def check_gemini_dir(d, identity=False):
             refuse(f"{app}/plugin_data/{rel} is plugin data agy would load")
         mcp = os.path.join(app, "mcp")
         if os.path.isdir(mcp):
-            for name in sorted(set(os.listdir(mcp)) - {"omp"}):
-                refuse(f"{mcp}/{name} holds tool schemas of an MCP server other than omp")
-            for rel in files_under(os.path.join(mcp, "omp")):
+            for name in sorted(set(os.listdir(mcp)) - {MCP_NAME}):
+                refuse(f"{mcp}/{name} holds tool schemas of an MCP server other than {MCP_NAME}")
+            for rel in files_under(os.path.join(mcp, MCP_NAME)):
                 if "/" in rel or not rel.endswith(".json") or rel[:-5] not in TOOLS:
-                    refuse(f"{mcp}/omp/{rel} is not one of omp's agy tools")
+                    refuse(f"{mcp}/{MCP_NAME}/{rel} is not one of {MCP_NAME}'s agy tools")
         builtin = os.path.join(app, "builtin")
         if os.path.isdir(builtin):
             manifest = os.path.join(builtin, ".manifest")
@@ -399,6 +444,8 @@ def parse_args(argv):
             refuse(f"flag {flag} takes no value")
         if flag == "--gemini-dir":
             gemini_dir = os.path.abspath(inline)
+        if flag == "--agent" and inline != AGENT_NAME:
+            refuse(f"agent {inline!r} is not allowed")
         i += 1
     return gemini_dir
 
@@ -626,6 +673,8 @@ def main():
     LEDGER.extend([ledger_path(gemini_dir or dirs[0]), os.path.realpath(gemini_dir or dirs[0])])
     read_ledger(*LEDGER)
     pull_token(gemini_dir)
+    if "--agent" in argv or any(arg.startswith("--agent=") for arg in argv):
+        ensure_agent(gemini_dir)
     env = {k: v for k, v in os.environ.items() if k in ENV or k.startswith("LC_") or k == "XDG_RUNTIME_DIR"}
     libc = ctypes.CDLL(None, use_errno=True)
     guard = os.getpid()

@@ -212,11 +212,11 @@ describe("finix agy extension behind agy-guard", () => {
 			const opened = sent(A, "session/new").map(entry => JSON.parse(entry.line).params);
 			expect(opened).toHaveLength(1);
 			expect(opened[0].cwd).toBe(tempDir);
-			expect(opened[0].mcpServers).toEqual([{ name: "omp", command: process.env.FINIX_OMP_AGY_RELAY, args: [expect.stringMatching(/\/agy-omp-[\w-]+\/mcp\.sock$/)], env: [] }]);
+			expect(opened[0].mcpServers).toEqual([{ name: "agent", command: process.env.FINIX_OMP_AGY_RELAY, args: [expect.stringMatching(/\/agy-agent-[\w-]+\/mcp\.sock$/)], env: [] }]);
 			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params)).toEqual([{ sessionId: "fake-agy1-smoketest", prompt: [{ type: "text", text: "hello agy" }] }]);
 			expect(entries().some(entry => entry.ev === "line" && entry.line.includes(identity.slice(0, 40)))).toBe(false);
 			const mcp = entries().filter(entry => entry.ev === "mcp");
-			expect(mcp).toEqual([{ login: A, ev: "mcp", tools: ["board_read"], result: "post 42: Lloyd asks Wren for the next story beat", refused: "Unknown tool" }]);
+			expect(mcp).toEqual([{ login: A, ev: "mcp", tools: ["read", "eval", "board_read"], result: "post 42: Lloyd asks Wren for the next story beat", refused: "Unknown tool" }]);
 			expect(probe.board).toBe(1);
 			expect(probe.runs).toBe(0);
 			expect(JSON.stringify(assistant)).toContain("done: post 42");
@@ -741,7 +741,8 @@ describe("finix agy extension behind agy-guard", () => {
 		for (let tries = 0; tries < 400; tries++) {
 			const running = fs.readdirSync("/proc").some(pid => {
 				try {
-					return /^\d+$/.test(pid) && fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("\0acp\0--gemini-dir\0");
+					const cmd = /^\d+$/.test(pid) ? fs.readFileSync(`/proc/${pid}/cmdline`, "utf8") : "";
+					return cmd.includes("\0acp\0") && cmd.includes("\0--gemini-dir\0");
 				} catch {
 					return false;
 				}

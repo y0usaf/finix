@@ -127,5 +127,5 @@ export default function tools(pi: ExtensionAPI): void {
 	pi.on("session_start", () => disableFastMode(pi));
 	pi.on("session_switch", () => disableFastMode(pi));
 	pi.on("before_agent_start", () => disableFastMode(pi));
-	pi.on("before_provider_request", event => hideTools(event.payload));
+	pi.on("before_provider_request", (event, ctx) => (ctx?.model?.provider === "agy" ? undefined : hideTools(event.payload)));
 }

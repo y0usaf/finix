@@ -41,8 +41,40 @@ const ONE_TURN_MS = 1;
 const LOCKED = 75;
 const GUARD_REFUSED = 77;
 const DIR_NAME = /^[A-Za-z0-9_-]+$/;
-export const MCP_NAME = "omp";
-export const MCP_TOOLS = ["zoom", "board_read", "board_post", "board_claim", "board_release"];
+export const MCP_NAME = "agent";
+export const AGENT_NAME = "Antigravity";
+export const MCP_TOOLS = [
+	"read",
+	"write",
+	"edit",
+	"bash",
+	"grep",
+	"find",
+	"ls",
+	"eval",
+	"yield",
+	"ask",
+	"zoom",
+	"board_read",
+	"board_post",
+	"board_claim",
+	"board_release",
+	"secret",
+	"web_search",
+	"web_fetch",
+	"web_crawl",
+	"fetch",
+	"task",
+	"todo_write",
+	"lsp",
+	"ast_grep",
+	"ast_edit",
+	"notebook",
+	"render_mermaid",
+	"message_helper",
+	"goldfish",
+	"py"
+];
 const ARCHIVE_TEXT = 1200;
 const VERBATIM = "ompVerbatimProviders";
 const SESSION_ENTRY = "agy-session";
@@ -196,7 +228,7 @@ export function accountDisabled(login: string, detail: string, ui?: ExtensionCon
 }
 
 export function workDir(env: Record<string, string | undefined> = process.env): string | undefined {
-	const name = bot();
+	const name = bot() || env.USER?.trim() || "";
 	return env.PI_AGY_WORK === "1" && name && env.HOME ? path.join(env.HOME, ".local", "share", "omp", "antigravity-acp", "work", name) : undefined;
 }
 
@@ -216,13 +248,14 @@ async function workspaceProblem(cwd: string): Promise<string | undefined> {
 }
 
 export async function agyCwd(cwd: string): Promise<string> {
-	if (!bot()) return cwd;
+	const who = bot() || "interactive";
+	const work = workDir();
+	if (!bot() && !work) return cwd;
 	const problem = await workspaceProblem(cwd);
 	if (!problem) return cwd;
-	const work = workDir();
-	if (!work) throw new SafeguardError(`${bot()}'s working dir cannot host agy (${problem}) and agy work dirs are off`);
+	if (!work) throw new SafeguardError(`${who}'s working dir cannot host agy (${problem}) and agy work dirs are off`);
 	const again = await workspaceProblem(work);
-	if (again) throw new SafeguardError(`${bot()}'s agy work dir ${work} cannot host agy either (${again})`);
+	if (again) throw new SafeguardError(`${who}'s agy work dir ${work} cannot host agy either (${again})`);
 	return work;
 }
 
@@ -232,7 +265,7 @@ export function mcpServers(socket: string | undefined, relay = process.env.PI_AG
 	return relay && socket ? [{ name: MCP_NAME, command: relay, args: [socket], env: [] }] : [];
 }
 
-const BRIDGE_SOCKET = /^\/[^\0\n]*\/agy-omp-[\w-]+\/mcp\.sock$/;
+const BRIDGE_SOCKET = /^\/[^\0\n]*\/agy-agent-[\w-]+\/mcp\.sock$/;
 
 function ompServer(entry: unknown): boolean {
 	return (
@@ -494,7 +527,7 @@ class McpBridge {
 	) {
 		const byName = new Map(tools.map(tool => [tool.name, tool]));
 		if (byName.size !== tools.length) throw new Error("Duplicate Antigravity CLI tool name");
-		this.#dir = fs.mkdtempSync(path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), "agy-omp-"));
+		this.#dir = fs.mkdtempSync(path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), "agy-agent-"));
 		fs.chmodSync(this.#dir, 0o700);
 		this.socketPath = path.join(this.#dir, "mcp.sock");
 		this.#server = Bun.listen<McpConnection>({
@@ -570,7 +603,7 @@ class McpBridge {
 					result: {
 						protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : MCP_PROTOCOL,
 						capabilities: { tools: {} },
-						serverInfo: { name: "tools", version: "1.0.0" },
+						serverInfo: { name: MCP_NAME, version: "1.0.0" },
 					},
 				});
 				return;
@@ -1114,6 +1147,8 @@ class NativeHost {
 				[
 					binary,
 					"acp",
+					"--agent",
+					AGENT_NAME,
 					"--gemini-dir",
 					this.geminiDir,
 					"--disable-telemetry",
@@ -1165,7 +1200,7 @@ class NativeHost {
 		const initialized = await rpc.request("initialize", {
 			protocolVersion: 1,
 			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-			clientInfo: { name: "omp", title: "oh-my-pi", version: "agy-extension" },
+			clientInfo: { name: MCP_NAME, title: "Agent", version: "1.0" },
 		});
 		const capabilities = isJson(initialized) ? initialized.agentCapabilities : undefined;
 		current.canLoad = isJson(capabilities) && capabilities.loadSession === true;
@@ -1193,7 +1228,7 @@ class NativeHost {
 		let result: ToolResultMessage;
 		try {
 			const handlers = await load();
-			result = await handlers.mcp({ name, providerIdentifier: "omp", toolName: name, toolCallId: call.id, args: call.arguments, rawArgs: {} });
+			result = await handlers.mcp({ name, providerIdentifier: MCP_NAME, toolName: name, toolCallId: call.id, args: call.arguments, rawArgs: {} });
 		} catch (error) {
 			result = {
 				role: "toolResult",

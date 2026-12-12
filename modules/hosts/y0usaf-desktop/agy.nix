@@ -29,7 +29,7 @@ in {
             echo "agy: cannot create the agy work dir ${work}" >&2
         fi
       '')
-      agyHostBots;
+      (agyHostBots ++ [config.user.name]);
   };
   environment = {
     systemPackages = [agy];
@@ -41,6 +41,7 @@ in {
       // lib.optionalAttrs (interactive != {}) {
         PI_AGY_ACCOUNTS = lib.concatStringsSep "," config.user.dev.omp.agyAccounts;
         PI_AGY_DIRS = lib.concatMapStringsSep "," (account: "${account}:${interactive.${account}}") config.user.dev.omp.agyAccounts;
+        PI_AGY_WORK = lib.mkIf config.user.dev.omp.agyWorkDirs "1";
       };
   };
   user.dev.omp = {

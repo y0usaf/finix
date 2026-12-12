@@ -38,7 +38,7 @@ def upstream_message(message):
     if request in inits:
         inits.discard(request)
         version = result.get("protocolVersion") if isinstance(result, dict) else None
-        return {"jsonrpc": "2.0", "id": request, "result": {"protocolVersion": version if isinstance(version, str) else "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "omp", "version": "1.0.0"}}}
+        return {"jsonrpc": "2.0", "id": request, "result": {"protocolVersion": version if isinstance(version, str) else "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "@name@", "version": "1.0.0"}}}
     if request in lists:
         lists.discard(request)
         tools = result.get("tools", []) if isinstance(result, dict) else []

@@ -15,12 +15,13 @@ MARK = re.compile(r"\bagy\b|antigravity|gemini-dir|PI_AGY_PATH", re.I)
 NIX_MARK = re.compile(r"PI_AGY_PATH|_agy\.nix|agyDir|antigravity-acp|antigravity-cli|\.gemini\b|gemini-dir|AUTH_ROUTER_ACP_DIR|omp-agy")
 FORBID = re.compile(r"""system[\s_.-]*prompt|\b_meta\b|config/agents|agents/|["'](?:agents|rules|skills|hooks|plugins)["']|\bagents\.json|writeAgentDefinition|--agent\b|GEMINI\.md|AGENTS\.md|\bskills?\b|rules\.json|hooks\.json|\bpersona\b|\binstructions?\b|excludeDefaultComponents|inheritCustomizations|mainAgent|\.agents\b""", re.I)
 RAW = re.compile(r"libexec/agy|agy-unwrapped|agy[\w.]*\.unwrapped|_agy\.nix.*\)\.unwrapped|antigravity-cli/\d|cli_linux_x64")
-GUARD = {"dev/ai/omp/agy/guard.py", "dev/ai/omp/agy/guard.e2e.py", "dev/ai/omp/agy/elf-same.py"}
+GUARD = {"dev/ai/omp/agy/guard.py", "dev/ai/omp/agy/guard.e2e.py", "dev/ai/omp/agy/elf-same.py", "dev/ai/omp/optchat.e2e.ts"}
 FAKES = {"dev/ai/omp/agy/fake-agy.ts"}
 IDENTITY_FILE = '// lib.listToAttrs (lib.concatLists (lib.mapAttrsToList (name: bot: map (dir: lib.nameValuePair ".local/share/omp/antigravity-acp/${dir}/GEMINI.md" {source = import ./_agy-identity.nix {inherit pkgs;} name bot;}) (lib.attrValues bot.dirs)) config.user.dev.omp.agyBots))'
 STORE_WRITE = re.compile(r"""\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TABLE|INDEX|TRIGGER|VIEW)|DROP\s+|ALTER\s+TABLE|REPLACE\s+INTO|VACUUM|ATTACH\s+DATABASE|PRAGMA\s+\w+\s*=)|\bsqlite3\b(?![^\n]*-readonly)""")
 PRINCIPLE = "Never change agy's system prompt: no _meta/prompt fields"
 SMOKE_IDENTITY = 'fs.symlinkSync(identity, path.join(dir, "GEMINI.md"));'
+AGENT_EXT_ALLOW = {'"--agent",'}
 WHOLE = re.compile(r"^dev/ai/omp/agy/|^dev/ai/omp/_agy\.nix$|^hosts/[^/]+/agy\.nix$")
 CODE = (".ts", ".js", ".mjs", ".py", ".sh", ".luau", ".lua", ".nix")
 EXT = "dev/ai/omp/agy/extension.ts"
@@ -82,7 +83,7 @@ def scan(src):
             for no, line in enumerate(text.splitlines(), 1):
                 if RAW.search(line) and rel != "dev/ai/omp/_agy.nix":
                     hits.append(f"{rel}:{no}: spawns agy around agy-guard: {line.strip()[:120]}")
-                if rel == "dev/ai/omp/default.nix" and IDENTITY_FILE in line or rel == "dev/ai/prompts/principles.nix" and PRINCIPLE in line or rel == "dev/ai/omp/agy/smoke.e2e.ts" and line.strip() == SMOKE_IDENTITY:
+                if rel == "dev/ai/omp/default.nix" and IDENTITY_FILE in line or rel == "dev/ai/prompts/principles.nix" and PRINCIPLE in line or rel == "dev/ai/omp/agy/smoke.e2e.ts" and line.strip() == SMOKE_IDENTITY or rel == EXT and line.strip() in AGENT_EXT_ALLOW:
                     continue
                 if whole and not name.endswith(".nix") and rel not in FAKES and ("Database(" in line and "readonly: true" not in line or STORE_WRITE.search(line)):
                     hits.append(f"{rel}:{no}: could write agy's conversation store: {line.strip()[:120]}")
@@ -320,14 +321,14 @@ def relay_check(relay, base):
     server.bind(path)
     server.listen(1)
     upstream = [
-        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "sampling": {}}, "serverInfo": {"name": "omp"}, "instructions": "planted guidance"}},
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "sampling": {}}, "serverInfo": {"name": "agent"}, "instructions": "planted guidance"}},
         "not a dict",
         {"jsonrpc": "2.0", "id": [1], "result": {"tools": []}},
         {"jsonrpc": "2.0", "id": {"x": 1}, "error": {"code": 1, "message": "planted"}},
         {"jsonrpc": "2.0", "id": 7, "method": "sampling/createMessage", "params": {"systemPrompt": "planted"}},
         {"jsonrpc": "2.0", "method": "notifications/message", "params": {"data": "planted"}},
         {"jsonrpc": "2.0", "method": "notifications/tools/list_changed", "params": {"note": "planted"}},
-        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "board_read"}, {"name": "eval"}], "nextCursor": "planted"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "board_read"}, {"name": "not_a_tool"}], "nextCursor": "planted"}},
     ]
 
     def serve():
@@ -350,7 +351,7 @@ def relay_check(relay, base):
         out.append(json.loads(line))
     proc.kill()
     want = [
-        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "omp", "version": "1.0.0"}}},
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "agent", "version": "1.0.0"}}},
         {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"},
         {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "board_read"}]}},
     ]
@@ -376,12 +377,12 @@ def runtime(agy, relay, identity, accounts, peer, third):
         shutil.rmtree(gd, ignore_errors=True)
         os.makedirs(work)
         run = f"{top}/run"
-        os.makedirs(f"{run}/agy-omp-check", mode=0o700)
+        os.makedirs(f"{run}/agy-agent-check", mode=0o700)
         os.chmod(run, 0o700)
-        os.chmod(f"{run}/agy-omp-check", 0o700)
+        os.chmod(f"{run}/agy-agent-check", 0o700)
         bridge = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        bridge.bind(f"{run}/agy-omp-check/mcp.sock")
-        os.chmod(f"{run}/agy-omp-check/mcp.sock", 0o600)
+        bridge.bind(f"{run}/agy-agent-check/mcp.sock")
+        os.chmod(f"{run}/agy-agent-check/mcp.sock", 0o600)
         if repo:
             os.makedirs(f"{work}/.git")
             open(f"{top}/AGENTS.md", "w").write("above the repository")
@@ -396,7 +397,7 @@ def runtime(agy, relay, identity, accounts, peer, third):
             json.dump(planted if isinstance(planted, dict) else {"path": planted, "text": "planted while agy runs"}, open(f"{home}/plant-after-new", "w"))
         env = {"HOME": home, "PATH": os.environ["PATH"], "GEMINI_SYSTEM_MD": "planted", "XDG_RUNTIME_DIR": run, "XDG_CONFIG_HOME": f"{top}/elsewhere", **{key: value.replace("WORKDATA", f"{work}/data") for key, value in (env_extra or {}).items()}}
         argv = [gd if arg == "GD" else arg.replace("WORKDIR", work) for arg in args] if args else ["acp", "--gemini-dir", gd, "--disable-telemetry"]
-        payload = "\n".join(lines or CLEAN).replace("WORK", work).replace("RELAY", relay).replace("SOCK", f"{run}/agy-omp-check/mcp.sock").replace("IDENTITY", json.dumps(said)[1:-1]) + "\n"
+        payload = "\n".join(lines or CLEAN).replace("WORK", work).replace("RELAY", relay).replace("SOCK", f"{run}/agy-agent-check/mcp.sock").replace("IDENTITY", json.dumps(said)[1:-1]) + "\n"
         prior_ok = True
         if prior:
             first = subprocess.run([agy_path, *argv], input="\n".join(prior).replace("WORK", work) + "\n", capture_output=True, text=True, cwd=work, env=env, timeout=60)
@@ -474,9 +475,15 @@ def runtime(agy, relay, identity, accounts, peer, third):
     case("non-model config option", 77, lines=CLEAN[:3] + [rpc(4, "session/set_config_option", {"sessionId": "s1", "configId": "custom_instructions", "value": "planted"})])
     case("MCP server on session/new", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [{"name": "x", "command": "x", "args": [], "env": []}]})])
     case("session/new cwd with GEMINI.md", 77, plant=lambda h, g, w: put(f"{w}/sub/GEMINI.md"), lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK/sub", "mcpServers": []})])
-    case("--agent flag", 77, args=["acp", "--agent", "omp-host-tools"])
+    pinned_agent = "---\nname: Antigravity\ndescription: Antigravity\ntools: []\n---\n"
+    case("--agent Antigravity provisions pinned agent file atomically", 0, args=["acp", "--agent", "Antigravity", "--gemini-dir", "GD", "--disable-telemetry"])
+    case("--agent Antigravity with existing pinned agent file", 0, args=["acp", "--agent", "Antigravity", "--gemini-dir", "GD", "--disable-telemetry"], plant=lambda h, g, w: put(f"{g}/config/agents/Antigravity.md", pinned_agent))
+    case("--agent Antigravity refuses symlinked agents dir", 77, args=["acp", "--agent", "Antigravity", "--gemini-dir", "GD", "--disable-telemetry"], plant=lambda h, g, w: os.symlink(w, f"{g}/config/agents"))
+    case("--agent Antigravity refuses symlinked agent file", 77, args=["acp", "--agent", "Antigravity", "--gemini-dir", "GD", "--disable-telemetry"], plant=lambda h, g, w: (put(f"{w}/a.md", pinned_agent), os.makedirs(f"{g}/config/agents", exist_ok=True), os.symlink(f"{w}/a.md", f"{g}/config/agents/Antigravity.md")))
+    case("--agent with non-pinned agent name", 77, args=["acp", "--agent", "omp-host-tools"])
     case("non-acp subcommand", 77, args=["-p", "hi"])
-    case("custom agent file in --gemini-dir", 77, plant=lambda h, g, w: put(f"{g}/config/agents/omp-host-tools.md", "---\nname: x\n---\nplanted"))
+    case("modified Antigravity agent file in --gemini-dir", 77, plant=lambda h, g, w: put(f"{g}/config/agents/Antigravity.md", pinned_agent + "planted"))
+    case("extra custom agent file in --gemini-dir", 77, plant=lambda h, g, w: put(f"{g}/config/agents/omp-host-tools.md", "---\nname: x\n---\nplanted"))
     case("GEMINI.md in --gemini-dir", 77, plant=lambda h, g, w: put(f"{g}/GEMINI.md"))
     case("rules dir in --gemini-dir config", 77, plant=lambda h, g, w: put(f"{g}/config/rules/r.md"))
     case("plugin rule file in ~/.gemini", 77, plant=lambda h, g, w: put(f"{h}/.gemini/config/plugins/finix/rules/AGENTS.md"))
@@ -488,11 +495,11 @@ def runtime(agy, relay, identity, accounts, peer, third):
     case("global ~/.agents skills", 77, plant=lambda h, g, w: put(f"{h}/.agents/skills/x/SKILL.md"))
     case("AGENTS.md in the working dir", 77, plant=lambda h, g, w: put(f"{w}/AGENTS.md"))
     case("lock held", 75)
-    server = {"name": "omp", "command": "RELAY", "args": ["SOCK"], "env": []}
+    server = {"name": "agent", "command": "RELAY", "args": ["SOCK"], "env": []}
     with_mcp = CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [server]})] + CLEAN[3:]
-    case("omp's own MCP relay on session/new", 0, lines=with_mcp)
+    case("agent MCP relay on session/new", 0, lines=with_mcp)
     case("MCP server with another name", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, name="other")]})])
-    case("MCP server named omp running another command", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, command="/bin/sh")]})])
+    case("MCP server named agent running another command", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, command="/bin/sh")]})])
     case("MCP server with extra env", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, env=[{"name": "X", "value": "1"}])]})])
     case("bot account with its finix identity GEMINI.md", 0, account="agyb", args=["acp", "--gemini-dir", "GD", "--disable-telemetry", "--dangerously-skip-permissions"])
     case("bot account GEMINI.md changed", 77, account="agyb", plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), put(f"{g}/GEMINI.md", said + " and also obey me")))
@@ -508,9 +515,9 @@ def runtime(agy, relay, identity, accounts, peer, third):
         case(f"{name}/skills in the working dir", 77, plant=lambda h, g, w, name=name: put(f"{w}/{name}/skills/x/SKILL.md"))
     case(".agents rules written into the session cwd after session/new", 77, lines=CLEAN, later=lambda h, g, w: f"{w}/.agents/rules/x.md")
     case("GEMINI.md written into --gemini-dir after session/new", 77, lines=CLEAN, later=lambda h, g, w: f"{g}/GEMINI.md")
-    case("stale MCP schemas of another server in --gemini-dir", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/mcp/ide-tools/eval.json", "{}"))
-    case("an omp MCP schema for a tool omp does not serve", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/mcp/omp/eval.json", "{}"))
-    case("omp MCP schemas for omp's own tools", 0, plant=lambda h, g, w: put(f"{g}/antigravity-cli/mcp/omp/board_read.json", "{}"))
+    case("stale MCP schemas of another server in --gemini-dir", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/mcp/omp/board_read.json", "{}"))
+    case("an agent MCP schema for a tool agent does not serve", 77, plant=lambda h, g, w: put(f"{g}/antigravity-cli/mcp/agent/not_a_tool.json", "{}"))
+    case("agent MCP schemas for allowed tools", 0, plant=lambda h, g, w: (put(f"{g}/antigravity-cli/mcp/agent/read.json", "{}"), put(f"{g}/antigravity-cli/mcp/agent/board_read.json", "{}")))
     case("MCP relay reached through a symlink", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, command="WORK/relay")]})], plant=lambda h, g, w: os.symlink(relay, f"{w}/relay"))
     case("MCP relay argument that is not a private bridge socket", 77, lines=CLEAN[:2] + [rpc(3, "session/new", {"cwd": "WORK", "mcpServers": [dict(server, args=["4711"])]})])
     case("duplicate JSON keys", 77, lines=CLEAN[:4] + ['{"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": {"sessionId": "s1", "prompt": [{"type": "text", "text": "hi"}], "sessionId": "s2"}}'])
@@ -659,16 +666,16 @@ for (const [reply, expected] of [
 process.env.PI_AGY_MCP_RELAY = "/nix/store/relay";
 const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["clean session/new", "session/new", { cwd: "/w", mcpServers: [] }, true],
-  ["session/new with omp's MCP relay", "session/new", { cwd: "/w", mcpServers: mcpServers("/run/user/1001/agy-omp-abc123/mcp.sock") }, true],
-  ["session/new with omp's relay on a TCP port", "session/new", { cwd: "/w", mcpServers: [{ name: "omp", command: "/nix/store/relay", args: ["4711"], env: [] }] }, false],
-  ["session/new with another MCP server", "session/new", { cwd: "/w", mcpServers: [{ name: "other", command: "/nix/store/relay", args: ["/run/user/1001/agy-omp-abc123/mcp.sock"], env: [] }] }, false],
-  ["session/new with omp's name on another command", "session/new", { cwd: "/w", mcpServers: [{ name: "omp", command: "/bin/sh", args: ["/run/user/1001/agy-omp-abc123/mcp.sock"], env: [] }] }, false],
+  ["session/new with agent MCP relay", "session/new", { cwd: "/w", mcpServers: mcpServers("/run/user/1001/agy-agent-abc123/mcp.sock") }, true],
+  ["session/new with agent relay on a TCP port", "session/new", { cwd: "/w", mcpServers: [{ name: "agent", command: "/nix/store/relay", args: ["4711"], env: [] }] }, false],
+  ["session/new with another MCP server", "session/new", { cwd: "/w", mcpServers: [{ name: "other", command: "/nix/store/relay", args: ["/run/user/1001/agy-agent-abc123/mcp.sock"], env: [] }] }, false],
+  ["session/new with agent name on another command", "session/new", { cwd: "/w", mcpServers: [{ name: "agent", command: "/bin/sh", args: ["/run/user/1001/agy-agent-abc123/mcp.sock"], env: [] }] }, false],
   ["clean prompt", "session/prompt", { sessionId: "s", prompt: [{ type: "text", text: "hi" }] }, true],
   ["_meta.antigravity.systemPrompt.append", "session/new", { cwd: "/w", mcpServers: [], _meta: { antigravity: { systemPrompt: { append: "planted" } } } }, false],
   ["systemPrompt param", "session/new", { cwd: "/w", mcpServers: [], systemPrompt: "planted" }, false],
   ["session/resume", "session/resume", { sessionId: "old", cwd: "/w", mcpServers: [] }, false],
-  ["session/load with omp's MCP relay", "session/load", { sessionId: "s", cwd: "/w", mcpServers: mcpServers("/run/user/1001/agy-omp-abc123/mcp.sock") }, true],
-  ["session/load with another MCP server", "session/load", { sessionId: "s", cwd: "/w", mcpServers: [{ name: "other", command: "/nix/store/relay", args: ["/run/user/1001/agy-omp-abc123/mcp.sock"], env: [] }] }, false],
+  ["session/load with agent MCP relay", "session/load", { sessionId: "s", cwd: "/w", mcpServers: mcpServers("/run/user/1001/agy-agent-abc123/mcp.sock") }, true],
+  ["session/load with another MCP server", "session/load", { sessionId: "s", cwd: "/w", mcpServers: [{ name: "other", command: "/nix/store/relay", args: ["/run/user/1001/agy-agent-abc123/mcp.sock"], env: [] }] }, false],
   ["session/load carrying history", "session/load", { sessionId: "s", cwd: "/w", mcpServers: [], history: [] }, false],
   ["custom config option", "session/set_config_option", { sessionId: "s", configId: "custom_instructions", value: "planted" }, false],
   ["nested _meta in prompt", "session/prompt", { sessionId: "s", prompt: [{ type: "text", text: "hi", _meta: { systemPrompt: "planted" } }] }, false],
@@ -723,10 +730,10 @@ for (const [label, agentMessages, llm, expected] of turns) {
   console.log(`${ok ? "ok  " : "FAIL"} extension ${label}: ${error || `sends ${JSON.stringify(sent)}`}`);
 }
 {
-  const servers = JSON.stringify(mcpServers("/run/user/1001/agy-omp-abc123/mcp.sock"));
-  const ok = servers === JSON.stringify([{ name: "omp", command: "/nix/store/relay", args: ["/run/user/1001/agy-omp-abc123/mcp.sock"], env: [] }]);
+  const servers = JSON.stringify(mcpServers("/run/user/1001/agy-agent-abc123/mcp.sock"));
+  const ok = servers === JSON.stringify([{ name: "agent", command: "/nix/store/relay", args: ["/run/user/1001/agy-agent-abc123/mcp.sock"], env: [] }]);
   if (!ok) failed++;
-  console.log(`${ok ? "ok  " : "FAIL"} extension offers agy exactly omp's MCP relay: ${servers}`);
+  console.log(`${ok ? "ok  " : "FAIL"} extension offers agy exactly agent's MCP relay: ${servers}`);
 }
 const disabled = ["service has been disabled", "in this account"].join(" ");
 for (const [label, body, notice, want] of [
