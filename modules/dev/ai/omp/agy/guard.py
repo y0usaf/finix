@@ -22,7 +22,7 @@ ACCOUNTS_DIR = "@accounts@"
 TOKEN = os.path.join("antigravity-cli", "antigravity-oauth-token")
 ENV = {"HOME", "PATH", "LANG", "LANGUAGE", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "SSH_TTY", "AGY_CLI_DISABLE_AUTO_UPDATE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 TOP = {"antigravity-cli", "config", "crest-login.json", "installation_id", "tmp", "history", "projects.json", "state.json"}
-APP = {"agyhub_summaries.pb", "annotations", "antigravity-oauth-token", "bin", "brain", "builtin", "cache", "cli.log", "cli.log.tmp", "conversation_summaries.db", "conversations", "crashes", "history.jsonl", "implicit", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt", "last_conversations.json", "log", "mcp", "onboarding.json", "plugin_data"}
+APP = {"agyhub_summaries.pb", "annotations", "antigravity-oauth-token", "bin", "brain", "builtin", "cache", "cli.log", "cli.log.tmp", "conversation_summaries.db", "conversations", "crashes", "daemon", "history.jsonl", "implicit", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt", "last_conversations.json", "log", "mcp", "onboarding.json", "persistent_terminals", "plugin_data"}
 APP_TRANSIENT = re.compile(r"^antigravity-oauth-token\.tmp-[A-Za-z0-9]+$")
 AGENTAPI = "@agentapi@"
 APP |= {f"{db}{suffix}" for db in APP if db.endswith(".db") for suffix in ("-wal", "-shm", "-journal")}
@@ -211,6 +211,15 @@ def check_bin(path):
                 refuse(f"{shim} differs from agy's agentapi shim for the pinned binary")
 
 
+def check_empty_dir(path, reason):
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or os.listdir(path):
+            refuse(reason)
+    except FileNotFoundError:
+        return
+
+
 def check_gemini_dir(d, identity=False):
     if identity and bot_of(d) and bot_of(d)["bot"] and not os.path.isdir(d):
         refuse(f"{d} is a bot's agy dir but does not exist")
@@ -237,6 +246,14 @@ def check_gemini_dir(d, identity=False):
             if not APP_TRANSIENT.match(name):
                 refuse(f"{app}/{name} is not a stock agy file")
         check_bin(os.path.join(app, "bin"))
+        check_empty_dir(os.path.join(app, "daemon"), f"{app}/daemon holds agy shared-server daemon state outside agy-guard")
+        pt = os.path.join(app, "persistent_terminals")
+        try:
+            info = os.lstat(pt)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                refuse(f"{pt} is not agy's persistent_terminals directory")
+        except FileNotFoundError:
+            pass
         for rel in files_under(os.path.join(app, "plugin_data")):
             refuse(f"{app}/plugin_data/{rel} is plugin data agy would load")
         mcp = os.path.join(app, "mcp")
@@ -574,6 +591,10 @@ def main():
         refuse(f"{REAL} sha256 {digest} is not the build-time {SHA256}")
     ACCOUNTS.update(account_dirs())
     want = bot_of(gemini_dir)
+    if not want and (os.environ.get("AGY_LOGIN") or os.environ.get("PI_AGY_BOT")):
+        refuse("routed sessions require a configured agy dir")
+    if want and os.environ.get("PI_AGY_ACCOUNTS", want["account"]) != want["account"]:
+        refuse(f"PI_AGY_ACCOUNTS must name only {want['account']}")
     if "--dangerously-skip-permissions" in argv and not want:
         refuse("--dangerously-skip-permissions is only for a configured agy dir")
     if want and (os.environ.get("PI_AGY_BOT") or not want["bot"]) and os.environ.get("PI_AGY_BOT", "") != want["bot"]:

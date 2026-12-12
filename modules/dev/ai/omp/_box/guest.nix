@@ -82,8 +82,6 @@
     esac
     manifest=/etc/omp-box/manifest
     run=/run/omp-box
-    # The host user's uid, which is what a grant's files belong to on the host; only the host knows it, so it writes
-    # it beside the grants. Without it a grant still applies, unwrapped, and the bot cannot write what the host wrote.
     hostUid=
     if [ -r /etc/omp-box/host-uid ]; then read -r hostUid </etc/omp-box/host-uid; fi
     case "$hostUid" in ''' | *[!0-9]*) hostUid= ;; esac
@@ -140,6 +138,7 @@
       fi
       if [ ! -d "/run/omp-shares/$name" ]; then
         echo "omp-shares: $name is not in the box's share tree yet" >&2
+        status=1
         return
       fi
       case "$flags" in
@@ -166,7 +165,9 @@
         if mapped=$(view "$name"); then
           source=$mapped
         else
-          echo "omp-shares: $name reaches $wanted unwrapped, so $wanted cannot write what the host wrote" >&2
+          echo "omp-shares: refusing unmapped grant $name for $wanted" >&2
+          status=1
+          return
         fi
       fi
       # The helper resolves every component without following a symlink and mounts on the fd it opened, so a bot

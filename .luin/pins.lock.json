@@ -518,12 +518,12 @@
           "nixpkgs"
         ]
       },
-      "lastModified": 1797009868,
-      "narHash": "sha256-/uEUCLLJc2nZ8H+GZV5+p6CC/oVrTg6LY0bMiJg3YMA=",
+      "lastModified": 1797058913,
+      "narHash": "sha256-0aXQsouWdcX9xlZhUiEKWSPmV9ORoTF3gYTB5ROdL0c=",
       "pinType": "flake",
       "ref": "refs/heads/main",
-      "rev": "90925dcc36fbc02d90bd4c3c03960e622a96b94c",
-      "revCount": 168,
+      "rev": "a67a58e9c438399db63d88ce80ef46a7a406a1a3",
+      "revCount": 171,
       "type": "git",
       "url": "ssh://git@github.com/y0usaf/luin.git"
     },
@@ -733,12 +733,12 @@
       "type": "github"
     },
     "omp-bot": {
-      "lastModified": 1797029376,
-      "narHash": "sha256-OWwnNNMejL+jcZuX4qTRpCCN/abnqmbSrpKa+Szq5Ao=",
+      "lastModified": 1797059121,
+      "narHash": "sha256-QqqgTLhSYpDaWb2nqyqj2tV4np5+5XreJjBsFn3hkqQ=",
       "owner": "y0usaf",
       "pinType": "fetch",
       "repo": "omp-bot",
-      "rev": "1991da0a5b668103c1a41a8590e2bb2fb4c3334e",
+      "rev": "82d4b7f913997f23ea60cec60d80a4634f78c00f",
       "type": "github"
     },
     "paseo": {

@@ -28,15 +28,15 @@ describe("finix agy extension behind agy-guard", () => {
 		tempDir = path.join(os.tmpdir(), `finix-agy-smoke-${Snowflake.next()}`);
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		fs.rmSync(root, { recursive: true, force: true });
-		for (const login of ["agy2", "agy1"]) {
+		for (const login of ["agy1", "agy2"]) {
 			fs.mkdirSync(path.join(root, login, "antigravity-cli"), { recursive: true });
 			fs.writeFileSync(path.join(root, login, "antigravity-cli", "antigravity-oauth-token"), JSON.stringify({ token: { access_token: `acc-${login}`, refresh_token: `ref-${login}` } }), { mode: 0o600 });
 		}
 		for (const [name, identity] of [
-			["agy2-smoketest", process.env.FINIX_OMP_AGY_IDENTITY!],
 			["agy1-smoketest", process.env.FINIX_OMP_AGY_IDENTITY!],
-			["agy2-smokepeer", process.env.FINIX_OMP_AGY_PEER_IDENTITY!],
+			["agy2-smoketest", process.env.FINIX_OMP_AGY_IDENTITY!],
 			["agy1-smokepeer", process.env.FINIX_OMP_AGY_PEER_IDENTITY!],
+			["agy2-smokepeer", process.env.FINIX_OMP_AGY_PEER_IDENTITY!],
 		]) {
 			const dir = path.join(root, name);
 			fs.mkdirSync(dir, { recursive: true });
@@ -80,7 +80,7 @@ describe("finix agy extension behind agy-guard", () => {
 					if (request.op === "cool") cooled.set(String(request.id), String(request.duration));
 					else {
 						asked.push(request);
-						const ready = ["agy1", "agy2"].filter(name => !cooled.has(`antigravity-acp:${name}`) && (!request.only || request.only === `antigravity-acp:${name}`));
+						const ready = ["agy2", "agy1"].filter(name => !cooled.has(`antigravity-acp:${name}`) && (!request.only || request.only === `antigravity-acp:${name}`));
 						const login = ready[0];
 						reply = login ? { ok: true, login, acp_dir: path.join(process.env.HOME!, ".local/share/omp/antigravity-acp", login) } : { ok: true, http_status: 429, retry_ms: 3_600_000, login_id: "" };
 					}
@@ -194,7 +194,7 @@ describe("finix agy extension behind agy-guard", () => {
 			const entries = () => fs.readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line));
 			const sent = (login: string, method: string) =>
 				entries().filter(entry => entry.ev === "line" && entry.login === login && JSON.parse(entry.line).method === method);
-			const A = "agy2-smoketest";
+			const A = "agy1-smoketest";
 			const spawns = entries().filter(entry => entry.ev === "spawn");
 			const probe = (globalThis as unknown as { agyProbe: { runs: number; board: number; fallback: string[] } }).agyProbe;
 			const messages = session.agent.state.messages;
@@ -204,16 +204,16 @@ describe("finix agy extension behind agy-guard", () => {
 			console.log(`agy smoke: session/new as sent through agy-guard: ${sent(A, "session/new")[0]?.line}`);
 			console.log(`agy smoke: first session/prompt as sent through agy-guard: ${sent(A, "session/prompt")[0]?.line}`);
 			expect(spawns.map(entry => entry.login)).toEqual([A]);
-			expect(spawns[0].token).toBe(fs.readFileSync(path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2/antigravity-cli/antigravity-oauth-token"), "utf8"));
+			expect(spawns[0].token).toBe(fs.readFileSync(path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy1/antigravity-cli/antigravity-oauth-token"), "utf8"));
 			expect(spawns[0].argv).toContain("--dangerously-skip-permissions");
 			expect(spawns[0].argv.some((arg: string) => arg.includes("ide-mcp"))).toBe(false);
 			expect(spawns[0].env).not.toContain("GEMINI_API_KEY");
-			expect(asked.map(request => request.only)).toEqual(["antigravity-acp:agy2"]);
+			expect(asked.map(request => request.only)).toEqual(["antigravity-acp:agy1"]);
 			const opened = sent(A, "session/new").map(entry => JSON.parse(entry.line).params);
 			expect(opened).toHaveLength(1);
 			expect(opened[0].cwd).toBe(tempDir);
 			expect(opened[0].mcpServers).toEqual([{ name: "omp", command: process.env.FINIX_OMP_AGY_RELAY, args: [expect.stringMatching(/\/agy-omp-[\w-]+\/mcp\.sock$/)], env: [] }]);
-			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params)).toEqual([{ sessionId: "fake-agy2-smoketest", prompt: [{ type: "text", text: "hello agy" }] }]);
+			expect(sent(A, "session/prompt").map(entry => JSON.parse(entry.line).params)).toEqual([{ sessionId: "fake-agy1-smoketest", prompt: [{ type: "text", text: "hello agy" }] }]);
 			expect(entries().some(entry => entry.ev === "line" && entry.line.includes(identity.slice(0, 40)))).toBe(false);
 			const mcp = entries().filter(entry => entry.ev === "mcp");
 			expect(mcp).toEqual([{ login: A, ev: "mcp", tools: ["board_read"], result: "post 42: Lloyd asks Wren for the next story beat", refused: "Unknown tool" }]);
@@ -290,7 +290,7 @@ describe("finix agy extension behind agy-guard", () => {
 			await session.sendUserMessage("third turn");
 			const crashed = session.agent.state.messages.findLast(message => message.role === "assistant");
 			expect(crashed?.role === "assistant" && `${crashed.provider}/${crashed.model}`).toBe("anthropic/claude-opus-5-5");
-			expect(cooled.has("antigravity-acp:agy2")).toBe(false);
+			expect(cooled.has("antigravity-acp:agy1")).toBe(false);
 			const boardReadsBefore = probe.board;
 			await session.sendUserMessage("fourth turn");
 			const stopped = session.agent.state.messages.findLast(message => message.role === "assistant");
@@ -307,7 +307,7 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(builtin?.role === "assistant" && builtin.stopReason).toBe("stop");
 			expect(JSON.stringify(builtin)).toContain("agy stopped after running tools in this turn");
 			expect(anthropicBodies.filter(body => JSON.stringify(body).includes("fifth turn"))).toEqual([]);
-			const shim = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2-smoketest/antigravity-cli/bin/agentapi");
+			const shim = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy1-smoketest/antigravity-cli/bin/agentapi");
 			console.log(`agy smoke: agy ran its own run_command, wrote ${JSON.stringify(fs.readFileSync(shim, "utf8"))}, then crashed; the turn ended on agy`);
 			await session.sendUserMessage("sixth turn");
 			const last = session.agent.state.messages.findLast(message => message.role === "assistant");
@@ -321,23 +321,23 @@ describe("finix agy extension behind agy-guard", () => {
 				[{ type: "text", text: "sixth turn" }],
 			]);
 			expect(sent(A, "session/new")).toHaveLength(1);
-			expect(sent(A, "session/load").map(entry => JSON.parse(entry.line).params.sessionId)).toEqual(["fake-agy2-smoketest", "fake-agy2-smoketest", "fake-agy2-smoketest"]);
+			expect(sent(A, "session/load").map(entry => JSON.parse(entry.line).params.sessionId)).toEqual(["fake-agy1-smoketest", "fake-agy1-smoketest", "fake-agy1-smoketest"]);
 			expect(entries().filter(entry => entry.ev === "loaded").map(entry => entry.replayed)).toEqual([3, 3, 3]);
 			for (const message of [stopped, builtin]) expect(JSON.stringify(message)).not.toContain("board answered");
-			console.log("agy smoke: each agy restart after a crash resumed fake-agy2-smoketest with session/load; its replayed history stayed out of the new turns");
+			console.log("agy smoke: each agy restart after a crash resumed fake-agy1-smoketest with session/load; its replayed history stayed out of the new turns");
 			const sidecars = entries().find(entry => entry.ev === "sidecars");
 			console.log(`agy smoke: agy's own SQLite files after its first turn: ${JSON.stringify(sidecars?.files)}`);
 			expect(sidecars?.files).toEqual(["conversation_summaries.db", "conversation_summaries.db-shm", "conversation_summaries.db-wal"]);
-			expect(cooled.has("antigravity-acp:agy2")).toBe(true);
-			expect(entries().some(entry => String(entry.login).startsWith("agy1"))).toBe(false);
-			expect(asked.every(request => request.only === "antigravity-acp:agy2")).toBe(true);
+			expect(cooled.has("antigravity-acp:agy1")).toBe(true);
+			expect(entries().some(entry => String(entry.login).startsWith("agy2"))).toBe(false);
+			expect(asked.every(request => request.only === "antigravity-acp:agy1")).toBe(true);
 			console.log(`agy smoke: Opus fallback request tools ${JSON.stringify(anthropicBodies.map(body => (body.tools ?? []).map(tool => [tool.name, tool.defer_loading === true])))}`);
 			expect(anthropicProblems).toEqual([]);
 			expect(anthropicBodies.length).toBeGreaterThan(1);
 			for (const body of anthropicBodies) expect((body.tools ?? []).some(tool => tool.defer_loading !== true)).toBe(true);
 			expect(last?.role === "assistant" && `${last.provider}/${last.model}`).toBe("anthropic/claude-opus-5-5");
 			expect(JSON.stringify(last)).toContain("opus answered");
-			console.log("agy smoke: verbatim user and board-mention turns stay on agy, advisor wake skipped, non-own custom turn -> Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after an omp tool call or agy's own run_command -> turn ends on agy, agentapi shim accepted, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy2 only, Google 429 -> a valid Anthropic Opus request passed");
+			console.log("agy smoke: verbatim user and board-mention turns stay on agy, advisor wake skipped, non-own custom turn -> Opus -> board mention back on agy (after agy wrote its WAL sidecars), crash after text -> Opus, crash after an omp tool call or agy's own run_command -> turn ends on agy, agentapi shim accepted, then a valid Opus turn, identity only in its Nix-placed file, omp MCP relay with board_read only, OptChat tail, agy1 only, Google 429 -> a valid Anthropic Opus request passed");
 		} finally {
 			router.stop(true);
 			anthropic.stop(true);
@@ -405,7 +405,7 @@ describe("finix agy extension behind agy-guard", () => {
 				data: (socket, chunk) => {
 					socket.data.buffer += new TextDecoder().decode(chunk);
 					if (!socket.data.buffer.includes("\n")) return;
-					socket.write(`${JSON.stringify({ ok: true, login: "agy2", acp_dir: path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2") })}\n`);
+					socket.write(`${JSON.stringify({ ok: true, login: "agy1", acp_dir: path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy1") })}\n`);
 				},
 			},
 		});
@@ -477,8 +477,8 @@ describe("finix agy extension behind agy-guard", () => {
 	
 	it("keeps agy's conversation across an agy restart with session/load, and says so when agy's context restarts", async () => {
 		const log = path.join(process.env.HOME!, "fake-agy.log");
-		const account = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2-smoketest");
-		const login = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy2");
+		const account = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy1-smoketest");
+		const login = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp/agy1");
 		fs.rmSync(log, { force: true });
 		fs.writeFileSync(path.join(process.env.HOME!, "fake-agy.recall"), "");
 		const anthropic = Bun.serve({
@@ -511,7 +511,7 @@ describe("finix agy extension behind agy-guard", () => {
 					socket.data.buffer += new TextDecoder().decode(chunk);
 					if (!socket.data.buffer.includes("\n")) return;
 					socket.data.buffer = "";
-					socket.write(`${JSON.stringify({ ok: true, login: "agy2", acp_dir: login })}\n`);
+					socket.write(`${JSON.stringify({ ok: true, login: "agy1", acp_dir: login })}\n`);
 				},
 			},
 		});
@@ -572,16 +572,16 @@ describe("finix agy extension behind agy-guard", () => {
 
 			await session.sendUserMessage("the cat is called Rudo");
 			expect(answer()).toBe("recall: the cat is called Rudo");
-			expect(sent("session/prompt").map(params => params.sessionId)).toEqual(["fake-agy2-smoketest"]);
-			expect(fs.readFileSync(`${account}.sessions`, "utf8").trim().split("\n").map(line => JSON.parse(line))).toEqual([{ sessionId: "fake-agy2-smoketest", geminiDir: fs.realpathSync(account) }]);
+			expect(sent("session/prompt").map(params => params.sessionId)).toEqual(["fake-agy1-smoketest"]);
+			expect(fs.readFileSync(`${account}.sessions`, "utf8").trim().split("\n").map(line => JSON.parse(line))).toEqual([{ sessionId: "fake-agy1-smoketest", geminiDir: fs.realpathSync(account) }]);
 			expect((fs.statSync(`${account}.sessions`).mode & 0o777).toString(8)).toBe("600");
 
 			await killAgy();
 			await session.sendUserMessage("what is the cat called?");
 			expect(spawns()).toHaveLength(2);
 			expect(sent("session/new")).toHaveLength(1);
-			expect(sent("session/load").map(params => params.sessionId)).toEqual(["fake-agy2-smoketest"]);
-			expect(entries().filter(entry => entry.ev === "loaded")).toEqual([{ login: "agy2-smoketest", ev: "loaded", sessionId: "fake-agy2-smoketest", replayed: 1 }]);
+			expect(sent("session/load").map(params => params.sessionId)).toEqual(["fake-agy1-smoketest"]);
+			expect(entries().filter(entry => entry.ev === "loaded")).toEqual([{ login: "agy1-smoketest", ev: "loaded", sessionId: "fake-agy1-smoketest", replayed: 1 }]);
 			const kept = answer();
 			console.log(`agy smoke: after agy was killed, session/load kept the conversation: ${JSON.stringify(kept)}`);
 			expect(kept).toBe("recall: the cat is called Rudo | what is the cat called?");
@@ -589,8 +589,8 @@ describe("finix agy extension behind agy-guard", () => {
 				JSON.stringify(["recall: the cat is called Rudo", "recall: the cat is called Rudo | what is the cat called?"]),
 			);
 			expect(sent("session/prompt").map(params => [params.sessionId, params.prompt])).toEqual([
-				["fake-agy2-smoketest", [{ type: "text", text: "the cat is called Rudo" }]],
-				["fake-agy2-smoketest", [{ type: "text", text: "what is the cat called?" }]],
+				["fake-agy1-smoketest", [{ type: "text", text: "the cat is called Rudo" }]],
+				["fake-agy1-smoketest", [{ type: "text", text: "what is the cat called?" }]],
 			]);
 
 			fs.rmSync(`${account}.sessions`);
@@ -599,20 +599,20 @@ describe("finix agy extension behind agy-guard", () => {
 			const restarted = answer();
 			console.log(`agy smoke: a session agy-guard never recorded was refused and restarted: ${JSON.stringify(restarted)}`);
 			expect(spawns()).toHaveLength(4);
-			expect(sent("session/load").map(params => params.sessionId)).toEqual(["fake-agy2-smoketest"]);
+			expect(sent("session/load").map(params => params.sessionId)).toEqual(["fake-agy1-smoketest"]);
 			expect(sent("session/new")).toHaveLength(2);
 			expect(restarted).toBe("[agy's context restarted: Antigravity could not resume its earlier conversation, so this turn starts a fresh one.]\n\nrecall: and the dog?");
-			expect(sent("session/prompt").at(-1)).toEqual({ sessionId: "fake-agy2-smoketest-2", prompt: [{ type: "text", text: "and the dog?" }] });
+			expect(sent("session/prompt").at(-1)).toEqual({ sessionId: "fake-agy1-smoketest-2", prompt: [{ type: "text", text: "and the dog?" }] });
 			const marks = session.sessionManager
 				.getEntries()
 				.filter(entry => entry.type === "custom" && entry.customType === "agy-session")
 				.map(entry => (entry as { data: unknown }).data);
 			expect(marks).toEqual([
-				{ instance: "agy2", sessionId: "fake-agy2-smoketest", turn: 0 },
-				{ instance: "agy2", sessionId: "fake-agy2-smoketest", turn: 1 },
-				{ instance: "agy2", sessionId: "fake-agy2-smoketest", turn: 2 },
-				{ instance: "agy2", sessionId: "fake-agy2-smoketest-2", turn: 0 },
-				{ instance: "agy2", sessionId: "fake-agy2-smoketest-2", turn: 1 },
+				{ instance: "agy1", sessionId: "fake-agy1-smoketest", turn: 0 },
+				{ instance: "agy1", sessionId: "fake-agy1-smoketest", turn: 1 },
+				{ instance: "agy1", sessionId: "fake-agy1-smoketest", turn: 2 },
+				{ instance: "agy1", sessionId: "fake-agy1-smoketest-2", turn: 0 },
+				{ instance: "agy1", sessionId: "fake-agy1-smoketest-2", turn: 1 },
 			]);
 			expect(JSON.stringify(session.agent.state.messages.filter(message => message.role !== "assistant"))).not.toContain("agy-session");
 		} finally {
@@ -754,7 +754,7 @@ describe("finix agy extension behind agy-guard", () => {
 	const setMode = (dir: string, mode: string) => fs.writeFileSync(path.join(process.env.HOME!, `fake-agy.mode.${dir}`), mode);
 	const loginToken = (login: string) => fs.readFileSync(path.join(process.env.HOME!, ".local/share/omp/antigravity-acp", login, "antigravity-cli", "antigravity-oauth-token"), "utf8");
 
-	it("runs only agy2: a usage limit on it -> Opus, never agy1 though its login is on disk, back to agy2 once it clears; a disabled agy2 -> Opus", async () => {
+	it("runs only agy1: a usage limit on it -> Opus, never agy2 though its login is on disk, back to agy1 once it clears; a disabled agy1 -> Opus", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
@@ -770,64 +770,64 @@ describe("finix agy extension behind agy-guard", () => {
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
 			OPTCHAT_DIR: optchat,
 		});
-		const agy1 = () => fakeLog().filter(entry => String(entry.login).startsWith("agy1"));
+		const agy2 = () => fakeLog().filter(entry => String(entry.login).startsWith("agy2"));
 		try {
-			expect(fs.existsSync(path.join(root, "agy1", "antigravity-cli", "antigravity-oauth-token"))).toBe(true);
+			expect(fs.existsSync(path.join(root, "agy2", "antigravity-cli", "antigravity-oauth-token"))).toBe(true);
 			const first = await botSession(anthropic.port);
-			setMode("agy2-smoketest", "quota:1s");
-			setMode("agy1-smoketest", "ok");
+			setMode("agy1-smoketest", "quota:1s");
+			setMode("agy2-smoketest", "ok");
 			expect((await first.turn("one")).by).toBe("anthropic/claude-opus-5-5");
-			expect(router.cools.map(cool => [cool.id, cool.model, cool.status, cool.duration, cool.reason])).toEqual([["antigravity-acp:agy2", "gemini-4-neon", 429, "1000", undefined]]);
-			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 15 * 60_000, disabled: false });
+			expect(router.cools.map(cool => [cool.id, cool.model, cool.status, cool.duration, cool.reason])).toEqual([["antigravity-acp:agy1", "gemini-4-neon", 429, "1000", undefined]]);
+			router.holds.set("antigravity-acp:agy1", { until: Date.now() + 15 * 60_000, disabled: false });
 			const before = fakeLog().filter(entry => entry.ev === "spawn").length;
 			expect((await first.turn("two")).by).toBe("anthropic/claude-opus-5-5");
 			expect(fakeLog().filter(entry => entry.ev === "spawn").length).toBe(before);
-			expect(router.replies.at(-1)).toMatchObject({ only: "antigravity-acp:agy2", http_status: 429, login_id: "" });
+			expect(router.replies.at(-1)).toMatchObject({ only: "antigravity-acp:agy1", http_status: 429, login_id: "" });
 			router.holds.clear();
-			setMode("agy2-smoketest", "ok");
+			setMode("agy1-smoketest", "ok");
 			const third = await first.turn("three");
 			expect(third.by).toBe("agy/gemini-4-neon");
-			expect(third.said).toContain("agy2-smoketest answered");
+			expect(third.said).toContain("agy1-smoketest answered");
 			const spawned = fakeLog().filter(entry => entry.ev === "spawn");
 			expect(spawned.length).toBeGreaterThan(0);
 			for (const spawn of spawned) {
-				expect(spawn.login).toBe("agy2-smoketest");
-				expect(spawn.token).toBe(loginToken("agy2"));
+				expect(spawn.login).toBe("agy1-smoketest");
+				expect(spawn.token).toBe(loginToken("agy1"));
 			}
-			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
-			expect(agy1()).toEqual([]);
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy1")).toBe(true);
+			expect(agy2()).toEqual([]);
 			console.log(`agy smoke: accounts ${JSON.stringify(router.replies.map(reply => reply.login ?? `held ${reply.reason ?? "usage-limit"}`))}`);
 
 			router.holds.clear();
 			router.cools.length = 0;
 			await closeSession(first);
 			const second = await botSession(anthropic.port);
-			setMode("agy2-smoketest", "disabled");
+			setMode("agy1-smoketest", "disabled");
 			expect((await second.turn("banned?")).by).toBe("anthropic/claude-opus-5-5");
-			expect(router.cools.map(cool => [cool.id, cool.model, cool.duration, cool.reason])).toEqual([["antigravity-acp:agy2", "", String(24 * 3600 * 1000), "disabled"]]);
+			expect(router.cools.map(cool => [cool.id, cool.model, cool.duration, cool.reason])).toEqual([["antigravity-acp:agy1", "", String(24 * 3600 * 1000), "disabled"]]);
 			expect((await second.turn("still?")).by).toBe("anthropic/claude-opus-5-5");
 			const loud = fs.readFileSync(path.join(optchat, "log", `${second.session.sessionManager.getSessionId()}.agy.jsonl`), "utf8");
-			expect(loud).toContain("Google account agy2 is DISABLED");
+			expect(loud).toContain("Google account agy1 is DISABLED");
 			router.holds.clear();
-			setMode("agy2-smoketest", "ok");
-			expect((await second.turn("forgiven")).said).toContain("agy2-smoketest answered");
-			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 24 * 3600 * 1000, disabled: true });
+			setMode("agy1-smoketest", "ok");
+			expect((await second.turn("forgiven")).said).toContain("agy1-smoketest answered");
+			router.holds.set("antigravity-acp:agy1", { until: Date.now() + 24 * 3600 * 1000, disabled: true });
 			expect((await second.turn("banned again")).by).toBe("anthropic/claude-opus-5-5");
 
 			await closeSession(second);
 			const third3 = await botSession(anthropic.port);
 			expect((await third3.turn("after the ban")).by).toBe("anthropic/claude-opus-5-5");
-			expect(router.replies.at(-1)).toMatchObject({ reason: "disabled", held_id: "antigravity-acp:agy2" });
-			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
-			expect(agy1()).toEqual([]);
-			console.log(`agy smoke: agy2 limited or disabled kept turns on Opus, agy1 never asked for or spawned; cool sent ${JSON.stringify(router.cools)}`);
+			expect(router.replies.at(-1)).toMatchObject({ reason: "disabled", held_id: "antigravity-acp:agy1" });
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy1")).toBe(true);
+			expect(agy2()).toEqual([]);
+			console.log(`agy smoke: agy1 limited or disabled kept turns on Opus, agy2 never asked for or spawned; cool sent ${JSON.stringify(router.cools)}`);
 		} finally {
 			router.stop();
 			anthropic.stop(true);
 		}
 	}, 120000);
 
-	it("runs two bots on agy2 at once, each in its own dir with agy2's login, and refuses a second agy in one dir", async () => {
+	it("runs two bots on agy1 at once, each in its own dir with agy1's login, and refuses a second agy in one dir", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
@@ -842,12 +842,12 @@ describe("finix agy extension behind agy-guard", () => {
 			PI_AGY_MCP_RELAY: process.env.FINIX_OMP_AGY_RELAY,
 		});
 		const peerRun = () => {
-			const child = Bun.spawn([process.env.FINIX_OMP_AGY_GUARDED!, "acp", "--gemini-dir", path.join(root, "agy2-smokepeer"), "--disable-telemetry", "--dangerously-skip-permissions"], {
+			const child = Bun.spawn([process.env.FINIX_OMP_AGY_GUARDED!, "acp", "--gemini-dir", path.join(root, "agy1-smokepeer"), "--disable-telemetry", "--dangerously-skip-permissions"], {
 				cwd: tempDir,
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "pipe",
-				env: { ...process.env, PI_AGY_BOT: "SmokePeer", OMP_BOT_NAME: "SmokePeer", AGY_LOGIN: "agy2" },
+				env: { ...process.env, PI_AGY_BOT: "SmokePeer", OMP_BOT_NAME: "SmokePeer", AGY_LOGIN: "agy1" },
 			});
 			const send = (id: number, method: string, params: Record<string, unknown>) => {
 				child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
@@ -857,10 +857,10 @@ describe("finix agy extension behind agy-guard", () => {
 		};
 		try {
 			const bot = await botSession(anthropic.port);
-			setMode("agy2-smoketest", "hold");
-			setMode("agy2-smokepeer", "ok");
+			setMode("agy1-smoketest", "hold");
+			setMode("agy1-smokepeer", "ok");
 			const running = bot.turn("long job");
-			for (let tries = 0; tries < 400 && !fakeLog().some(entry => entry.ev === "prompt" && entry.login === "agy2-smoketest"); tries++) await Bun.sleep(25);
+			for (let tries = 0; tries < 400 && !fakeLog().some(entry => entry.ev === "prompt" && entry.login === "agy1-smoketest"); tries++) await Bun.sleep(25);
 			const peer = peerRun();
 			peer.send(1, "initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "omp" } });
 			peer.send(2, "authenticate", { methodId: "oauth-personal" });
@@ -868,26 +868,26 @@ describe("finix agy extension behind agy-guard", () => {
 			const reader = peer.child.stdout.getReader();
 			let out = "";
 			for (let tries = 0; tries < 200 && !out.includes('"id":3'); tries++) out += new TextDecoder().decode((await reader.read()).value ?? new Uint8Array());
-			const peerSession = /"sessionId":"(fake-agy2-smokepeer[^"]*)"/.exec(out)?.[1];
+			const peerSession = /"sessionId":"(fake-agy1-smokepeer[^"]*)"/.exec(out)?.[1];
 			peer.send(4, "session/prompt", { sessionId: peerSession, prompt: [{ type: "text", text: "peer job" }] });
 			for (let tries = 0; tries < 200 && !out.includes('"id":4'); tries++) out += new TextDecoder().decode((await reader.read()).value ?? new Uint8Array());
-			expect(out).toContain("agy2-smokepeer answered");
-			const second = Bun.spawnSync([process.env.FINIX_OMP_AGY_GUARDED!, "acp", "--gemini-dir", path.join(root, "agy2-smokepeer"), "--disable-telemetry", "--dangerously-skip-permissions"], {
+			expect(out).toContain("agy1-smokepeer answered");
+			const second = Bun.spawnSync([process.env.FINIX_OMP_AGY_GUARDED!, "acp", "--gemini-dir", path.join(root, "agy1-smokepeer"), "--disable-telemetry", "--dangerously-skip-permissions"], {
 				cwd: tempDir,
 				stdin: new TextEncoder().encode(""),
-				env: { ...process.env, PI_AGY_BOT: "SmokePeer", OMP_BOT_NAME: "SmokePeer", AGY_LOGIN: "agy2" },
+				env: { ...process.env, PI_AGY_BOT: "SmokePeer", OMP_BOT_NAME: "SmokePeer", AGY_LOGIN: "agy1" },
 			});
 			expect(second.exitCode).toBe(75);
-			fs.writeFileSync(path.join(process.env.HOME!, "fake-agy.release.agy2-smoketest"), "");
+			fs.writeFileSync(path.join(process.env.HOME!, "fake-agy.release.agy1-smoketest"), "");
 			const done = await running;
 			peer.child.stdin.end();
 			await peer.child.exited;
-			expect(done.said).toContain("agy2-smoketest answered");
+			expect(done.said).toContain("agy1-smoketest answered");
 			const spawns = fakeLog().filter(entry => entry.ev === "spawn");
-			expect(spawns.map(entry => entry.login).sort()).toEqual(["agy2-smokepeer", "agy2-smoketest"]);
-			for (const spawn of spawns) expect(spawn.token).toBe(loginToken("agy2"));
-			expect(fs.existsSync(path.join(root, "agy2-smoketest.lock")) && fs.existsSync(path.join(root, "agy2-smokepeer.lock"))).toBe(true);
-			console.log("agy smoke: SmokeTest and SmokePeer ran agy on agy2 at the same time, each in its own dir with agy2's login; a second agy in SmokePeer's dir exited 75");
+			expect(spawns.map(entry => entry.login).sort()).toEqual(["agy1-smokepeer", "agy1-smoketest"]);
+			for (const spawn of spawns) expect(spawn.token).toBe(loginToken("agy1"));
+			expect(fs.existsSync(path.join(root, "agy1-smoketest.lock")) && fs.existsSync(path.join(root, "agy1-smokepeer.lock"))).toBe(true);
+			console.log("agy smoke: SmokeTest and SmokePeer ran agy on agy1 at the same time, each in its own dir with agy1's login; a second agy in SmokePeer's dir exited 75");
 		} finally {
 			router.stop();
 			anthropic.stop(true);
@@ -898,7 +898,7 @@ describe("finix agy extension behind agy-guard", () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
-		const login = "agy2-smoketest";
+		const login = "agy1-smoketest";
 		const release = path.join(process.env.HOME!, `fake-agy.release.${login}`);
 		Object.assign(process.env, {
 			XDG_RUNTIME_DIR: path.join(tempDir, "run"),
@@ -961,14 +961,14 @@ describe("finix agy extension behind agy-guard", () => {
 				...["ordinary caption", ""].map(text => ["agy", [[{ type: "text", text }, expectedImage]], null]),
 			]);
 			expect(router.cools).toEqual([]);
-			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy1")).toBe(true);
 		} finally {
 			router.stop();
 			anthropic.stop(true);
 		}
 	}, 90000);
 
-	it("falls straight back on safeguards, without consulting quota state; Google quota still cools agy2", async () => {
+	it("falls straight back on safeguards, without consulting quota state; Google quota still cools agy1", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
@@ -1001,7 +1001,7 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(router.replies).toEqual([]);
 			expect(fakeLog()).toEqual([]);
 			expect(fallbacks.at(-1)).toMatchObject({ from: expect.stringMatching(/^agy\/gemini-4-neon(?::|$)/), to: "anthropic/claude-opus-5-5", reason: expect.stringContaining("Antigravity safeguard: session/prompt text is not the user's own message text, verbatim") });
-			const planted = path.join(root, "agy2-smoketest", "unexpected-fixture");
+			const planted = path.join(root, "agy1-smoketest", "unexpected-fixture");
 			fs.writeFileSync(planted, "fixture rejected at process startup");
 			expect((await bot.turn("test actual guard startup refusal")).by).toBe("anthropic/claude-opus-5-5");
 			expect(fallbacks.at(-1)?.reason).toMatch(/Antigravity safeguard: .*unexpected-fixture is not a stock agy file/);
@@ -1016,18 +1016,18 @@ describe("finix agy extension behind agy-guard", () => {
 				expect(retry.errorMessage).not.toMatch(/usage limit reached|retry-after/i);
 			}
 			fs.rmSync(planted);
-			setMode("agy2-smoketest", "ok");
+			setMode("agy1-smoketest", "ok");
 			expect((await bot.turn("healthy after refusal")).by).toBe("agy/gemini-4-neon");
-			setMode("agy2-smoketest", "quota:1s");
+			setMode("agy1-smoketest", "quota:1s");
 			expect((await bot.turn("genuine quota")).by).toBe("anthropic/claude-opus-5-5");
 			expect(fallbacks.at(-1)?.reason).toContain("Antigravity CLI usage limit reached");
 			expect(AIError.is(retries.at(-1)?.errorId, AIError.Flag.UsageLimit)).toBe(true);
 			expect(AIError.is(retries.at(-1)?.errorId, AIError.Flag.Safeguard)).toBe(false);
 			expect(router.cools).toHaveLength(1);
-			expect(router.cools[0]).toMatchObject({ id: "antigravity-acp:agy2", model: "gemini-4-neon", status: 429 });
-			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
-			expect(fakeLog().some(entry => String(entry.login).startsWith("agy1"))).toBe(false);
-			console.log("agy smoke: missing configuration and verbatim mismatch -> Opus before router access, real guard startup refusal -> Opus without a cooldown, Google quota -> agy2 cooldown and Opus; no agy1");
+			expect(router.cools[0]).toMatchObject({ id: "antigravity-acp:agy1", model: "gemini-4-neon", status: 429 });
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy1")).toBe(true);
+			expect(fakeLog().some(entry => String(entry.login).startsWith("agy2"))).toBe(false);
+			console.log("agy smoke: missing configuration and verbatim mismatch -> Opus before router access, real guard startup refusal -> Opus without a cooldown, Google quota -> agy1 cooldown and Opus; no agy2");
 		} finally {
 			router.stop();
 			anthropic.stop(true);
@@ -1056,7 +1056,7 @@ describe("finix agy extension behind agy-guard", () => {
 		delete process.env.PI_AGY_WORK;
 		const opened = () => fakeLog().filter(entry => entry.ev === "line" && JSON.parse(entry.line).method === "session/new").map(entry => JSON.parse(entry.line).params.cwd);
 		try {
-			setMode("agy2-smoketest", "ok");
+			setMode("agy1-smoketest", "ok");
 			const off = await botSession(anthropic.port, ruled);
 			expect((await off.turn("ruled, work dirs off")).by).toBe("anthropic/claude-opus-5-5");
 			const reason = off.session.sessionManager.getEntries().findLast(entry => entry.type === "model_change" && entry.fallback)?.fallback?.reason;
@@ -1066,11 +1066,11 @@ describe("finix agy extension behind agy-guard", () => {
 			expect(fakeLog().filter(entry => entry.ev === "spawn")).toEqual([]);
 			process.env.PI_AGY_WORK = "1";
 			const on = await botSession(anthropic.port, ruled);
-			expect((await on.turn("ruled, work dirs on")).said).toContain("agy2-smoketest answered");
+			expect((await on.turn("ruled, work dirs on")).said).toContain("agy1-smoketest answered");
 			expect(opened()).toEqual([work]);
 			await closeSession(on);
 			const clean = await botSession(anthropic.port, tempDir);
-			expect((await clean.turn("clean cwd")).said).toContain("agy2-smoketest answered");
+			expect((await clean.turn("clean cwd")).said).toContain("agy1-smoketest answered");
 			expect(opened()).toEqual([work, tempDir]);
 			console.log(`agy smoke: a working dir agy-guard refuses stays off agy with work dirs off, runs agy in ${work} with them on, and a working dir it accepts is kept`);
 		} finally {
@@ -1079,7 +1079,7 @@ describe("finix agy extension behind agy-guard", () => {
 		}
 	}, 90000);
 
-	it("keeps y0usaf's own interactive sessions on agy2 in their own dir matching OMP permissions (skip-permissions normally, prompted in plan mode), on Opus while agy2 is usage-limited, never agy1", async () => {
+	it("keeps y0usaf's own interactive sessions on agy1 in their own dir matching OMP permissions (skip-permissions normally, prompted in plan mode), on Opus while agy1 is usage-limited, never agy2", async () => {
 		const root = path.join(process.env.HOME!, ".local/share/omp/antigravity-acp");
 		const router = accountRouter(root);
 		const anthropic = opusServer();
@@ -1094,26 +1094,26 @@ describe("finix agy extension behind agy-guard", () => {
 		delete process.env.OMP_BOT_NAME;
 		delete process.env.PI_AGY_BOT;
 		try {
-			setMode("agy2-y0usaf", "ok");
 			setMode("agy1-y0usaf", "ok");
+			setMode("agy2-y0usaf", "ok");
 			const own = await botSession(anthropic.port);
-			expect((await own.turn("mine")).said).toContain("agy2-y0usaf answered");
-			router.holds.set("antigravity-acp:agy2", { until: Date.now() + 15 * 60_000, disabled: false });
-			expect((await own.turn("agy2 limited")).by).toBe("anthropic/claude-opus-5-5");
+			expect((await own.turn("mine")).said).toContain("agy1-y0usaf answered");
+			router.holds.set("antigravity-acp:agy1", { until: Date.now() + 15 * 60_000, disabled: false });
+			expect((await own.turn("agy1 limited")).by).toBe("anthropic/claude-opus-5-5");
 			router.holds.clear();
-			expect((await own.turn("cleared")).said).toContain("agy2-y0usaf answered");
+			expect((await own.turn("cleared")).said).toContain("agy1-y0usaf answered");
 			own.session.sessionManager.appendModeChange("plan");
-			expect((await own.turn("in plan mode")).said).toContain("agy2-y0usaf answered");
+			expect((await own.turn("in plan mode")).said).toContain("agy1-y0usaf answered");
 			own.session.sessionManager.appendModeChange("none");
-			expect((await own.turn("out of plan mode")).said).toContain("agy2-y0usaf answered");
+			expect((await own.turn("out of plan mode")).said).toContain("agy1-y0usaf answered");
 			const spawns = fakeLog().filter(entry => entry.ev === "spawn");
-			expect(spawns.map(entry => entry.login)).toEqual(["agy2-y0usaf", "agy2-y0usaf", "agy2-y0usaf"]);
+			expect(spawns.map(entry => entry.login)).toEqual(["agy1-y0usaf", "agy1-y0usaf", "agy1-y0usaf"]);
 			expect(spawns[0].argv).toContain("--dangerously-skip-permissions");
 			expect(spawns[1].argv).not.toContain("--dangerously-skip-permissions");
 			expect(spawns[2].argv).toContain("--dangerously-skip-permissions");
-			expect(spawns[0].token).toBe(loginToken("agy2"));
-			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy2")).toBe(true);
-			console.log("agy smoke: y0usaf's interactive session went agy2 -> Opus -> agy2 in agy2-y0usaf with --dangerously-skip-permissions matching OMP normal/plan mode, never agy1");
+			expect(spawns[0].token).toBe(loginToken("agy1"));
+			expect(router.replies.every(reply => reply.only === "antigravity-acp:agy1")).toBe(true);
+			console.log("agy smoke: y0usaf's interactive session went agy1 -> Opus -> agy1 in agy1-y0usaf with --dangerously-skip-permissions matching OMP normal/plan mode, never agy2");
 		} finally {
 			router.stop();
 			anthropic.stop(true);

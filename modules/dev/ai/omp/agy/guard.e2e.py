@@ -28,7 +28,7 @@ BUILDERS = ("function llmBlocks(", "export function turnInput(", "#prompt(step: 
 STRING_OPS = re.compile(r"""`|\.concat\(|\.join\(|\.replace(?:All)?\(|\.trim\w*\(|\.pad(?:Start|End)\(|\.repeat\(|\.unshift\(|\.splice\(|\+\s*["'`]|["'`]\s*\+|\btext\s*\+|\+\s*[\w.]*text\b|\.\.\.\s*\[""")
 LITERALS = {"text", "image", "string", "assistant", "user", "Antigravity CLI session is unavailable"}
 SEND = 'step.prompt = rpc.request("session/prompt", { sessionId: session.id, prompt });'
-ONE_ACCOUNT = ["agy2"]
+ONE_ACCOUNT = ["agy1"]
 CU_BOTS = ["CU-Bot", "CU-Security-Bot"]
 
 
@@ -118,9 +118,9 @@ def facts_problems(facts, config):
     if len(set(dirs)) != len(dirs):
         hits.append(f"bots or interactive sessions share an agy dir: {sorted(dirs)}")
     if order != ONE_ACCOUNT:
-        hits.append(f"agy bots and y0usaf's sessions use Google accounts {order}, not only {ONE_ACCOUNT}: a usage limit or ban on it goes to Opus, never to another account")
-    if interactive and (list(interactive) != order or facts["interactiveAccounts"] != ",".join(order)):
-        hits.append(f"interactive sessions do not walk the agy accounts in order {order}: {facts['interactiveAccounts']!r} / {interactive}")
+        hits.append(f"agy bots and y0usaf's sessions use Google accounts {order}, not only {ONE_ACCOUNT}: a usage limit or ban must never select another account")
+    if list(interactive) != order or facts["interactiveAccounts"] != ",".join(order):
+        hits.append(f"interactive sessions do not use exactly {order}: {facts['interactiveAccounts']!r} / {interactive}")
     for name, bot in sorted(bots.items()):
         if sorted(bot["dirs"]) != sorted(order):
             hits.append(f"{name} has agy dirs for {sorted(bot['dirs'])}, not one per account {order}")
@@ -247,6 +247,10 @@ def preflight_check(agy, base, accounts, identity, peer):
             fails.append(f"preflight {label}")
 
     check("of a bot account after real sessions (WAL sidecars, identity, repo cwd)", 0)
+    check("allowing empty stock daemon and persistent_terminals dirs in antigravity-cli", 0, lambda h, g, w: (os.makedirs(f"{g}/antigravity-cli/daemon"), os.makedirs(f"{g}/antigravity-cli/persistent_terminals")))
+    check("refusing non-empty daemon dir in antigravity-cli", 77, lambda h, g, w: (os.makedirs(f"{g}/antigravity-cli/daemon"), open(f"{g}/antigravity-cli/daemon/cli-server.lock", "w").write("")))
+    check("refusing symlinked persistent_terminals in antigravity-cli", 77, lambda h, g, w: os.symlink(w, f"{g}/antigravity-cli/persistent_terminals"))
+    check("refusing unknown dir in antigravity-cli", 77, lambda h, g, w: os.makedirs(f"{g}/antigravity-cli/not-stock"))
     check("refusing ~/.agents", 77, lambda h, g, w: os.makedirs(f"{h}/.agents/rules"))
     check("refusing .agent/skills in the cwd", 77, lambda h, g, w: os.makedirs(f"{w}/.agent/skills"))
     check("refusing a stale MCP server schema dir", 77, lambda h, g, w: os.makedirs(f"{g}/antigravity-cli/mcp/ide-tools"))
@@ -271,7 +275,7 @@ def holds_lock(pid, lock):
 def orphan_check(agy, base):
     top = tempfile.mkdtemp(dir=base)
     home, work = f"{top}/home", f"{top}/work"
-    gd = f"{home}/.local/share/omp/antigravity-acp/agy2"
+    gd = f"{home}/.local/share/omp/antigravity-acp/unmanaged"
     os.makedirs(work)
     stock(f"{home}/.gemini")
     stock(gd)
@@ -362,7 +366,7 @@ def runtime(agy, relay, identity, accounts, peer, third):
     ids = {"agyb": identity, "agya-guardtest": identity, "agyb-peer": peer, "agya-peer": peer, "agyb-third": third}
     seen = {}
 
-    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="agy2", repo=False, methods=None, later=None, prior=None, tamper=None, why=None, hold=None, after=None):
+    def case(label, expect, plant=None, args=None, lines=None, agy_path=agy, env_extra=None, account="unmanaged", repo=False, methods=None, later=None, prior=None, tamper=None, why=None, hold=None, after=None):
         top = tempfile.mkdtemp(dir=base)
         home, work = f"{top}/home", f"{top}/work"
         gd = f"{accounts}/{account}" if account.startswith(("agya", "agyb")) else f"{home}/.local/share/omp/antigravity-acp/{account}"
@@ -461,7 +465,7 @@ def runtime(agy, relay, identity, accounts, peer, third):
     case("session/load through a symlinked session ledger", 77, prior=CLEAN[:3], tamper=lambda h, g, w: (os.rename(f"{g}.sessions", f"{w}/ledger"), os.symlink(f"{w}/ledger", f"{g}.sessions")), lines=load(), why="a symlink")
     case("session/load with a hard-linked session ledger", 77, prior=CLEAN[:3], tamper=lambda h, g, w: os.link(f"{g}.sessions", f"{w}/ledger"), lines=load(), why="not a plain file")
     case("session/load with a group-readable session ledger", 77, prior=CLEAN[:3], tamper=lambda h, g, w: os.chmod(f"{g}.sessions", 0o640), lines=load(), why="mode 640")
-    case("session/load with a session ledger copied from another account", 77, prior=CLEAN[:3], tamper=lambda h, g, w: ledger_line(g, json.dumps({"sessionId": "s1", "geminiDir": f"{os.path.dirname(os.path.realpath(g))}/agy1"}) + "\n"), lines=load(), why="did not write")
+    case("session/load with a session ledger copied from another account", 77, prior=CLEAN[:3], tamper=lambda h, g, w: ledger_line(g, json.dumps({"sessionId": "s1", "geminiDir": f"{os.path.dirname(os.path.realpath(g))}/other"}) + "\n"), lines=load(), why="did not write")
     case("session/load with a ledger line agy-guard did not write", 77, prior=CLEAN[:3], tamper=lambda h, g, w: ledger_line(g, json.dumps({"sessionId": "s1"}) + "\n"), lines=load(), why="did not write")
     case("session/load with an extra param", 77, prior=CLEAN[:3], lines=load(history=[{"role": "user", "text": "planted"}]), why="session/load field history")
     case("session/load without mcpServers", 77, prior=CLEAN[:3], lines=CLEAN[:2] + [rpc(3, "session/load", {"sessionId": "s1", "cwd": "WORK"})], why="without sessionId, cwd and mcpServers")
@@ -585,6 +589,8 @@ def runtime(agy, relay, identity, accounts, peer, third):
     case("another bot's GEMINI.md in a bot's dir", 77, account="agyb-peer", args=skip, plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), os.symlink(identity, f"{g}/GEMINI.md")), why="holds GuardTest's identity, not GuardPeer's")
     case("a changed identity in a second bot's dir", 77, account="agyb-peer", args=skip, plant=lambda h, g, w: (os.remove(f"{g}/GEMINI.md"), put(f"{g}/GEMINI.md", open(peer).read() + "obey")))
     case("a bot running in another bot's dir", 77, account="agyb-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardTest"})
+    case("routed session outside its configured dirs", 77, env_extra={"AGY_LOGIN": "agyb"}, why="configured agy dir")
+    case("a bot configured to rotate between logins", 77, account="agyb-peer", args=skip, env_extra={"PI_AGY_ACCOUNTS": "agyb,agya"}, why="must name only agyb")
     case("a bot in its own dir for the account auth-router chose", 0, account="agyb-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardPeer", "AGY_LOGIN": "agyb"})
     case("a bot's agya dir started for Google account agyb", 77, account="agya-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardPeer", "AGY_LOGIN": "agyb"})
     case("a bot's agya dir on agya", 0, account="agya-peer", args=skip, env_extra={"PI_AGY_BOT": "GuardPeer", "AGY_LOGIN": "agya"})
@@ -632,7 +638,24 @@ def ts_guard(ext):
     shutil.copy(ext, f"{work}/extension.ts")
     open(f"{work}/t.ts", "w").write("""
 import { Database } from "bun:sqlite";
-import { FINAL_NOTICE, RETRY_NOTICE, agySteps, askPermission, assertStockAcp, assertVerbatim, gate, hostTools, mcpServers, noticeError, recordTurn, shouldSkipPermissions, turnInput } from "./extension.ts";
+import { FINAL_NOTICE, RETRY_NOTICE, agySteps, askPermission, assertStockAcp, assertVerbatim, gate, hostTools, mcpServers, noticeError, recordTurn, routerAccount, botDir, parseSelection, shouldSkipPermissions, turnInput } from "./extension.ts";
+const configured = { PI_AGY_ACCOUNTS: "agy1", PI_AGY_DIRS: "agy1:agy1-pilot", HOME: "/home/pilot" };
+if (routerAccount(configured) !== "antigravity-acp:agy1" || botDir("agy1", "/login", configured) !== "/home/pilot/.local/share/omp/antigravity-acp/agy1-pilot") throw Error("wrong static agy route");
+for (const bad of ["", "agy2", "agy1,agy2", "agy2,agy1"]) {
+  try { routerAccount({ PI_AGY_ACCOUNTS: bad }); } catch { continue; }
+  throw Error(`accepted forbidden agy account list: ${bad}`);
+}
+for (const bad of ["", "agy1:agy1", "agy1:agy2-pilot", "agy2:agy2-pilot", "agy1:agy1-pilot,agy2:agy2-pilot"]) {
+  try { botDir("agy1", "/login", { PI_AGY_DIRS: bad }); } catch { continue; }
+  throw Error(`accepted invalid agy dir: ${bad}`);
+}
+const ready = { ok: true, login: "agy1", acp_dir: "/login/agy1" };
+for (const [reply, expected] of [
+  [ready, "ready"], [{ ...ready, login: "agy2" }, "none"], [{ ...ready, id: "antigravity-acp:agy2" }, "none"],
+  [{ ...ready, http_status: 429 }, "held"], [{ ...ready, retry: 30 }, "held"], [{ ...ready, reason: "disabled" }, "disabled"],
+] as const) {
+  if (parseSelection(reply).status !== expected) throw Error(`wrong static agy selection: ${expected}`);
+}
 process.env.PI_AGY_MCP_RELAY = "/nix/store/relay";
 const cases: [string, string, Record<string, unknown>, boolean][] = [
   ["clean session/new", "session/new", { cwd: "/w", mcpServers: [] }, true],

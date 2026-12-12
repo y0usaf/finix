@@ -228,6 +228,7 @@
         Error,
         JSON,
         Map,
+        Number,
         Object,
         Parameters,
         Promise,
@@ -288,6 +289,7 @@
         Api,
         Model,
         streamSimple,
+        ProviderHttpError,
         ExtensionAPI,
         ExtensionContext,
         CHAT_KINDS,
@@ -303,6 +305,7 @@
         crest,
       }: [
         (import' [(typeOnly Api) (typeOnly Model) streamSimple] (str "@oh-my-pi/pi-ai"))
+        (import' [ProviderHttpError] (str "@oh-my-pi/pi-ai/error"))
         (import' (typeOnly [ExtensionAPI ExtensionContext]) (str "@oh-my-pi/pi-coding-agent"))
         blank
         (const (typed CHAT_KINDS (generic Readonly [(generic Record [string true])])) (obj [(prop "chat" true) (prop "tiny" true)]))
@@ -346,13 +349,28 @@
           provider,
           model,
           value,
+          secret,
+          error,
+          status,
+          cooling,
         }: (fn token (typed [(typed provider string) (typed model string)] (generic Promise [Token])) [
           (const (typed value (generic Record [string unknown])) (call (dot JSON "parse") [(await (call crestAuth [(str "token") provider model]))]))
+          (const secret (ternary (infix [(typeof (dot value "access")) "===" (str "string")]) (dot value "access") (ternary (infix [(typeof (dot value "key")) "===" (str "string")]) (dot value "key") undefined)))
+          (const error (ternary (infix [(typeof (dot value "error")) "===" (str "string")]) (dot value "error") undefined))
+          (const status (infix [(dot value "http_status") "??" (dot value "status")]))
+          (const cooling (infix (rows [
+            status "===" 429 "&&"
+            (typeof (dot value "retry")) "===" (str "number") "&&"
+            (call (dot Number "isSafeInteger") [(dot value "retry")]) "&&"
+            (dot value "retry") ">" 0 "&&"
+            [(dot value "reason") "===" undefined "||" (dot value "reason") "===" (str "limit")]
+          ])))
+          (if' (infix [secret "===" undefined "&&" (not cooling)]) (throw' (new Error [(infix [error "??" (tpl ["crest-auth json token " (sub provider) ": no credential"])])])))
           (return (obj (rows [
             (prop "login" (ternary (infix [(typeof (dot value "login")) "===" (str "string")]) (dot value "login") undefined))
-            (prop "secret" (ternary (infix [(typeof (dot value "access")) "===" (str "string")]) (dot value "access") (ternary (infix [(typeof (dot value "key")) "===" (str "string")]) (dot value "key") undefined)))
+            secret
             (prop "project" (ternary (infix [(typeof (dot value "project")) "===" (str "string")]) (dot value "project") undefined))
-            (prop "error" (ternary (infix [(typeof (dot value "error")) "===" (str "string")]) (dot value "error") undefined))
+            error
             (prop "retry" (ternary (infix [(typeof (dot value "retry")) "===" (str "number")]) (dot value "retry") undefined))
           ])))
         ])))
@@ -405,7 +423,11 @@
         }: (fn credential [(typed provider string) (typed model string)] [
           (return (async ({next}: (arrow [] [
             (const next (await (call token [provider model])))
-            (if' (infix [(dot next "secret") "===" undefined]) (throw' (new Error [(tpl ["usage_limit_reached: " (sub (infix [(dot next "error") "??" (tpl ["crest-auth json token " (sub provider) ": no credential"])]))])])))
+            (if' (infix [(dot next "secret") "===" undefined]) (throw' (new ProviderHttpError [
+              (tpl ["usage_limit_reached: " (sub (infix [(dot next "error") "??" provider]))])
+              429
+              (obj [(prop "code" (str "usage_limit_reached")) (prop "headers" (new (dot globalThis "Headers") [(obj [(prop (str "retry-after") (call String [(dot next "retry")]))])]))])
+            ])))
             (return (ternary (infix [provider "===" (str "google-gemini-cli")]) (call (dot JSON "stringify") [(obj [(prop "token" (dot next "secret")) (prop "projectId" (dot next "project"))])]) (dot next "secret")))
           ]))))
         ]))
@@ -435,7 +457,7 @@
               (if' (infix [(dot next "secret") "===" undefined]) [
                 (return (new Response [
                   (call (dot JSON "stringify") [(obj [(prop "type" (str "error")) (prop "error" (obj [(prop "type" (str "rate_limit_error")) (prop "code" (str "usage_limit_reached")) (prop "message" (dot next "error"))]))])])
-                  (obj [(prop "status" 429) (prop "headers" (obj [(prop (str "content-type") (str "application/json")) (prop (str "retry-after") (call String [(infix [(dot next "retry") "??" 60])]))]))])
+                  (obj [(prop "status" 429) (prop "headers" (obj [(prop (str "content-type") (str "application/json")) (prop (str "retry-after") (call String [(dot next "retry")]))]))])
                 ]))
               ])
               (call (dot headers "set") [carrier (ternary (infix [carrier "===" (str "authorization")]) (tpl ["Bearer " (sub (dot next "secret"))]) (dot next "secret"))])
@@ -570,9 +592,9 @@ in {
       description = "Host-only primary model override for y0usaf's interactive desktop OMP; host and boxed bots keep the shared catalog default.";
     };
     agyAccounts = lib.mkOption {
-      type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9_-]+");
+      type = lib.types.addCheck (lib.types.listOf (lib.types.enum ["agy1"])) (accounts: lib.length accounts <= 1);
       default = [];
-      description = "auth-router antigravity-acp accounts (Google logins) agy bots use, in order: a bot moves to the next one only while the earlier ones are in a usage-limit cooldown, never when one is disabled.";
+      description = "The single auth-router antigravity-acp login for bots and interactive sessions. Quota or suspension never selects another Google account.";
     };
     agyWorkDirs = lib.mkOption {
       type = lib.types.bool;

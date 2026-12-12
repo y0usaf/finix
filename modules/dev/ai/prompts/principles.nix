@@ -20,7 +20,7 @@
     - Ship requested changes (commit, push, bump ~/finix pin, switch, restart affected services) and clean up scratch/stale residue autonomously; ask only before destructive loss of unique user data, force-pushing shared history, spending money, or unrequested external/colleague-visible actions.
   '';
   hostRules = ''
-    - Never change agy's system prompt: no _meta/prompt fields; use stock agy binary, native tools, per-bot GEMINI.md, and agy2 only (agy1 parked).
+    - Never change agy's system prompt: no _meta/prompt fields; use stock agy binary, native tools, per-bot GEMINI.md, and agy1 only. Never rotate Google accounts on a quota limit.
   '';
   hostSection = lib.optionalString (host != []) ''
 

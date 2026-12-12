@@ -15,7 +15,9 @@ export const PROVIDER = "agy";
 export const API = "agy-native";
 const ROUTER_PROVIDER = "antigravity-acp";
 const PAYLOAD = "antigravityAgent";
-const SIGN_IN = "auth-router login antigravity-acp agy2";
+const ACCOUNT = "agy1";
+const ONLY = `${ROUTER_PROVIDER}:${ACCOUNT}`;
+const SIGN_IN = `auth-router login ${ROUTER_PROVIDER} ${ACCOUNT}`;
 const STARTUP_MS = 60_000;
 const CANCEL_MS = 5_000;
 const ROUTER_MS = 10_000;
@@ -135,7 +137,7 @@ function rateLimited(detail: string): ProviderHttpError {
 
 function held(retryAfterMs: number | undefined): ProviderHttpError {
 	const left = retryAfterMs && retryAfterMs > 0 ? ` for ${Math.ceil(retryAfterMs / 1000)}s` : "";
-	return unavailable(`auth-router holds every ${ROUTER_PROVIDER} account${left}; this turn goes to the next model and the next turn asks auth-router again`, ONE_TURN_MS);
+	return unavailable(`auth-router holds ${ONLY}${left}; this turn goes to the next model and the next turn asks auth-router again`, ONE_TURN_MS);
 }
 
 export function noticeError(body: string, notice: RegExp): Error | undefined {
@@ -159,15 +161,16 @@ function routerSocket(): string | undefined {
 	return fallback && fs.existsSync(fallback) ? fallback : undefined;
 }
 
-export function accounts(env: Record<string, string | undefined> = process.env): string[] {
-	return (env.PI_AGY_ACCOUNTS ?? "").split(",").map(name => name.trim()).filter(Boolean);
+export function routerAccount(env: Record<string, string | undefined> = process.env): string {
+	if (!env.PI_AGY_ACCOUNTS) throw noInstance("PI_AGY_ACCOUNTS names no account");
+	if (env.PI_AGY_ACCOUNTS !== ACCOUNT) throw noInstance(`PI_AGY_ACCOUNTS must name only ${ACCOUNT}`);
+	return ONLY;
 }
 
 export function botDir(login: string, acpDir: string, env: Record<string, string | undefined> = process.env): string {
-	const listed = (env.PI_AGY_DIRS ?? "").split(",").map(entry => entry.trim()).filter(Boolean);
-	if (listed.length === 0) return acpDir;
-	const own = listed.find(entry => entry.startsWith(`${login}:`))?.slice(login.length + 1) ?? "";
-	if (!DIR_NAME.test(own)) throw noInstance(`PI_AGY_DIRS names no agy dir for ${login}`);
+	const entry = env.PI_AGY_DIRS ?? "";
+	const own = entry.startsWith(`${login}:`) ? entry.slice(login.length + 1) : "";
+	if (login !== ACCOUNT || !own.startsWith(`${ACCOUNT}-`) || !DIR_NAME.test(own)) throw noInstance(`PI_AGY_DIRS must name one private agy dir for ${ACCOUNT}`);
 	return path.join(env.HOME ? path.join(env.HOME, ".local", "share", "omp", "antigravity-acp") : path.dirname(acpDir), own);
 }
 
@@ -284,15 +287,16 @@ export function parseSelection(reply: unknown): Selection {
 	const hostDir = text(reply.acp_dir);
 	const guestRoot = process.env.AUTH_ROUTER_ACP_DIR;
 	const acpDir = hostDir && guestRoot ? path.join(guestRoot, path.basename(hostDir)) : hostDir;
-	if (reply.ok === true && login && acpDir) {
-		const id = text(reply.id) || text(reply.credential_id) || `${ROUTER_PROVIDER}:${login}`;
-		return { status: "ready", instance: { id, login, acpDir } };
-	}
 	const seconds = positive(reply.retry_s) ?? positive(reply.retry);
 	const retryAfterMs =
 		positive(reply.retry_after_ms) ?? positive(reply.wait_ms) ?? positive(reply.retry_ms) ?? (seconds && seconds * 1000);
 	if (reply.reason === "disabled") return { status: "disabled", login: text(reply.held_id).replace(`${ROUTER_PROVIDER}:`, ""), retryAfterMs };
 	if (retryAfterMs !== undefined || reply.http_status === 429 || reply.status === 429) return { status: "held", retryAfterMs };
+	if (reply.ok === true && login && acpDir) {
+		const id = text(reply.id) || text(reply.credential_id) || `${ROUTER_PROVIDER}:${login}`;
+		if (login !== ACCOUNT || id !== ONLY) return { status: "none", detail: `auth-router did not return ${ONLY}` };
+		return { status: "ready", instance: { id, login, acpDir } };
+	}
 	return {
 		status: "none",
 		detail: text(reply.error) || (reply.ok === true ? "none signed in" : "auth-router refused the request"),
@@ -1436,9 +1440,7 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	gate(context, options);
 	const socket = routerSocket();
 	if (!socket) throw noInstance("auth-router's socket is not available");
-	const names = accounts();
-	if (names.length === 0) throw noInstance("PI_AGY_ACCOUNTS names no account");
-	const only = names.map(name => `${ROUTER_PROVIDER}:${name}`).join(",");
+	const only = routerAccount();
 	const sessionId = options.sessionId as string;
 	const ompCwd = options.cwd ?? sessions.get(sessionId)?.cwd;
 	const cwd = ompCwd ? await agyCwd(ompCwd) : ompCwd;
@@ -1455,7 +1457,6 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 	if (selection.status === "none") throw noInstance(`no signed-in auth-router ${ROUTER_PROVIDER} instance (${selection.detail})`, true);
 	const { instance } = selection;
 	reported.delete(instance.login);
-	if (!names.includes(instance.login)) throw noInstance(`auth-router offered ${instance.login}, not one of ${names.join(", ")}`);
 	const key = `${PROVIDER}:${instance.login}:${sessionId}`;
 	const kept = state?.get(key);
 	const host = kept instanceof NativeHost ? kept : new NativeHost(botDir(instance.login, instance.acpDir), instance.login, sessionId);
@@ -1484,7 +1485,7 @@ async function run(model: Model, context: Context, options: Options, writer: Ste
 			throw unavailable(`agy failed (${errorText(error)}); this turn goes to the next model`, ONE_TURN_MS);
 		}
 		if (status === 403) throw unavailable(disabledLine, ONE_TURN_MS);
-		if (status === 429) throw unavailable(`${instance.login} hit Google's usage limit; auth-router holds it, this turn goes to the next model and the next turn picks the account again`, ONE_TURN_MS);
+		if (status === 429) throw unavailable(`${instance.login} hit Google's usage limit; auth-router holds it, this turn goes to the next model and the next turn checks the same account again`, ONE_TURN_MS);
 		throw error;
 	} finally {
 		if (!state) host.close();

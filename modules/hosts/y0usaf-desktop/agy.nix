@@ -46,7 +46,7 @@ in {
   user.dev.omp = {
     agyPackage = agy;
     primaryModel = lib.mkIf (interactive != {}) "agy/gemini-4-neon";
-    agyAccounts = ["agy2"];
+    agyAccounts = ["agy1"];
     agyWorkDirs = true;
     agyBots = {
       Lloyd.identity = ''

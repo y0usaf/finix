@@ -58,7 +58,12 @@ apply_host() {
 write_manifest() {
   local f name path mode who tmp
   mkdir -p "$meta"
-  id -u >"$meta/host-uid"
+  if [[ ! -r $meta/host-uid || $(<"$meta/host-uid") != "$UID" ]]; then
+    tmp=$(mktemp "$meta/.host-uid.XXXXXX")
+    printf '%s\n' "$UID" >"$tmp"
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$meta/host-uid"
+  fi
   tmp=$(mktemp "$meta/.manifest.XXXXXX")
   for f in "$grants"/*; do
     [ -e "$f" ] || continue
